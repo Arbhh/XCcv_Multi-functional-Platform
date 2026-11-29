@@ -24,7 +24,7 @@ _EARLY = None  # 入口顶部 show_early() 预显示的加载卡；show_splash()
 
 def _alive(widget) -> bool:
     try:
-        from PyQt5 import sip
+        from .qt_sip import sip
 
         return widget is not None and not sip.isdeleted(widget) and widget.isVisible()
     except Exception:

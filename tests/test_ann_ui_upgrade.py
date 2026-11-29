@@ -59,7 +59,7 @@ class ThemeTokenTest(unittest.TestCase):
     def test_version_bumped(self):
         import xccv
 
-        self.assertEqual(xccv.__version__, "0.8.3")
+        self.assertEqual(xccv.__version__, "0.8.4")
 
     def test_launcher_has_deploy_family(self):
         from xccv.launcher import PLATFORMS
@@ -939,7 +939,16 @@ class StoppingStateMachineTest(unittest.TestCase):
     def test_start_clears_stopping(self):
         page = self._page()
         page._service_stopping = True
-        page._start_service()   # 端口未占用路径也会清 stopping
+        # 只验证「停止中态被清除」：拉起与配置落盘全部替身化，绝不真起服务
+        # （历史版本此处真实调用曾把 8600 服务留在门禁结束后）
+        with mock.patch.object(page, "_port_in_use", return_value=False), \
+                mock.patch("xccv.deploy_platform._load_service_cfg",
+                           return_value=mock.Mock(host="127.0.0.1",
+                                                  port=8600)), \
+                mock.patch("xccv.deploy_platform._save_service_cfg"), \
+                mock.patch("xccv.deploy_platform.subprocess.Popen") as popen:
+            popen.return_value = mock.Mock(poll=mock.Mock(return_value=None))
+            page._start_service()
         self.assertFalse(page._service_stopping)
 
 # == 来源模块：test_v06_b3_fixes ==
@@ -2019,7 +2028,7 @@ class PreflightWiringTest(_TempEnv):
 
     def test_info_only_preflight_starts_directly(self):
         """开发者选项关闭"提示级弹窗"时：仅提示不弹窗直接开始。"""
-        # 0.7.6 P-1 拆分：预检对话框装配随 _on_preflight_done 迁入
+        # 0.7.6 页级拆分：预检对话框装配随 _on_preflight_done 迁入
         # panels/train_page.py，patch 目标随迁
         import xccv.training.training_window as tw
         import xccv.training.panels.train_page as tp

@@ -88,7 +88,7 @@ class ClassifierModel(BaseModel):
         super().__init__(num_classes, device)
         self.arch = arch
         self.task = TaskType.CLASSIFICATION
-        # §三（V0.7.3）：分类分数 = softmax 概率（0~1）
+        # 分类分数 = softmax 概率（0~1）
         self.score_semantics = {
             "key": "prob", "name": "置信度", "range": [0.0, 1.0],
             "higher": "概率越高越可信",

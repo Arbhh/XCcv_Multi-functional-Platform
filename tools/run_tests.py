@@ -10,6 +10,11 @@ Windows 上单进程连跑全套 Qt 测试会撞 Win32 计时器/资源表上限
     python tools/run_tests.py --list          # 只列出模块
 
 任一模块失败时进程退出码为 1，并在末尾汇总失败清单。
+
+残留守卫：运行前后比对 python 进程差集——新增进程逐条报告身份；新增且
+命中推理服务签名（xccv.service.main 拉起形态 / 打包态服务 exe）的先做
+孤儿判定：父进程已死才清理（测试遗留），父进程存活的视为用户侧服务仅
+报告；历史遗留的孤儿服务一并清理，开始前已在运行的服务单独标注。
 """
 import argparse
 import os
@@ -75,10 +80,120 @@ def _child_env() -> dict:
     return env
 
 
+# 推理服务进程的命令行签名：-m 与 importlib 两种拉起形态均含前者，
+# 打包态为独立服务 exe（见 deploy_platform._service_exe_frozen）
+_SERVICE_SIGS = ("xccv.service.main", "XCcv推理服务.exe")
+
+
+def _python_procs() -> dict[int, tuple[str, int]]:
+    """枚举当前 python/pythonw 进程：pid → (命令行, 父进程 pid)。"""
+    try:
+        raw = subprocess.run(
+            ["wmic", "process", "where", "name='python.exe' or name='pythonw.exe'",
+             "get", "ProcessId,ParentProcessId,CommandLine", "/format:csv"],
+            capture_output=True, timeout=30).stdout
+    except Exception:
+        return {}
+    # 命令行可含非 UTF-8 字节（GBK 路径等）：宽解码，仅取 ASCII pid 与可读性
+    out = (raw or b"").decode("utf-8", "replace")
+    procs: dict[int, tuple[str, int]] = {}
+    for line in out.splitlines():
+        parts = line.strip().split(",")
+        # CSV 列按字母序：Node,CommandLine,ParentProcessId,ProcessId；
+        # CommandLine 自身可含逗号，从右取 pid、次右取父 pid
+        if len(parts) < 4 or not parts[-1].isdigit() or not parts[-2].isdigit():
+            continue
+        procs[int(parts[-1])] = (",".join(parts[1:-2]), int(parts[-2]))
+    return procs
+
+
+def _is_service_proc(cmdline: str) -> bool:
+    return any(sig in cmdline for sig in _SERVICE_SIGS)
+
+
+def _pid_alive(pid: int) -> bool:
+    """tasklist 单查任意进程是否存活（覆盖非 python 父进程，如打包态部署平台 exe）。"""
+    try:
+        raw = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"],
+                             capture_output=True, timeout=15).stdout
+    except Exception:
+        return False
+    out = (raw or b"").decode("utf-8", "replace")
+    for line in out.splitlines():
+        tokens = line.split()
+        if len(tokens) >= 2 and tokens[1] == str(pid):
+            return True
+    return False
+
+
+def _report_leaks(before: dict[int, tuple[str, int]]) -> None:
+    """门禁残留守卫：对比运行前后的 python 进程差集并给出处置。
+
+    新增且命中推理服务签名的进程先做孤儿判定——父进程已不存在才判定为
+    本次运行泄漏（taskkill /T /F 清理）；父进程仍存活的视为用户侧正在
+    使用的服务，只报告不清理，避免误杀门禁运行期间手动启动的服务。
+    其余新增进程逐条报告身份供人工确认；开始前已在运行的服务单独标注。
+    """
+    after = _python_procs()
+    if not before or not after:
+        print("leak-guard: python 进程枚举不可用（wmic 缺失），本次跳过")
+        return
+    known = set(before) | set(after)
+    cand: dict[int, tuple[str, int, str]] = {}
+    for pid, info in after.items():
+        if not _is_service_proc(info[0]):
+            continue
+        if pid not in before:
+            cand[pid] = (info[0], info[1], "本次运行泄漏")
+        elif not (info[1] in known or _pid_alive(info[1])):
+            # 开始前已在运行但父进程已死的孤儿服务（此前异常退出遗留），
+            # 同样纳入清理；父进程存活的（部署平台托盘等）保持不动
+            cand[pid] = (info[0], info[1], "历史遗留孤儿")
+    # 孤儿判定沿父链收敛：父 pid 也是候选时继承其判定（venv 重定向器父子对）
+    verdict: dict[int, bool] = {}
+
+    def _resolve(pid: int, stack: set) -> bool:
+        if pid in verdict:
+            return verdict[pid]
+        _cmd, ppid, _label = cand[pid]
+        if ppid in cand and ppid not in stack:
+            result = _resolve(ppid, stack | {pid})
+        else:
+            result = not (ppid in known or _pid_alive(ppid))
+        verdict[pid] = result
+        return result
+
+    for pid in cand:
+        _resolve(pid, set())
+    for pid, (cmd, ppid, label) in sorted(cand.items()):
+        if verdict[pid]:
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
+                           capture_output=True)
+            print(f"leak-guard: 已清理推理服务进程（{label}）"
+                  f"pid={pid} cmd={cmd[:120]}")
+        else:
+            print(f"leak-guard: 推理服务进程由存活进程拉起（疑似用户侧，"
+                  f"未清理）pid={pid} 父pid={ppid}")
+    for pid, (cmd, _ppid) in sorted(after.items()):
+        if pid in before or _is_service_proc(cmd):
+            continue
+        print(f"leak-guard: 本次运行新增 python 进程（未清理，请人工确认）"
+              f"pid={pid} cmd={cmd[:160]}")
+    for pid, (cmd, _ppid) in sorted(before.items()):
+        if _is_service_proc(cmd) and pid in after:
+            print(f"leak-guard: 门禁开始前已在运行的推理服务 pid={pid}"
+                  "（非本次泄漏，未处理）")
+
+
 def discover_modules() -> list[str]:
+    """递归收集 tests/ 下全部测试模块（含 tests/modules 行为锁）。"""
     mods = []
-    for p in sorted((ROOT / "tests").glob("test_*.py")):
-        mods.append(f"tests.{p.stem}")
+    for p in sorted((ROOT / "tests").rglob("test_*.py")):
+        rel = p.relative_to(ROOT).with_suffix("")
+        parts = [q for q in rel.parts]
+        if parts[-1] == "__init__":
+            continue
+        mods.append(".".join(parts))
     return mods
 
 
@@ -118,14 +233,18 @@ def main() -> int:
         return 0
 
     failed: list[str] = []
-    for i, m in enumerate(mods, 1):
-        ok, tail = run_one(m)
-        mark = "PASS" if ok else "FAIL"
-        print(f"[{i}/{len(mods)}] {mark}  {m}", flush=True)
-        if not ok:
-            failed.append(m)
-            for line in tail.splitlines():
-                print("      " + line, flush=True)
+    before = _python_procs()
+    try:
+        for i, m in enumerate(mods, 1):
+            ok, tail = run_one(m)
+            mark = "PASS" if ok else "FAIL"
+            print(f"[{i}/{len(mods)}] {mark}  {m}", flush=True)
+            if not ok:
+                failed.append(m)
+                for line in tail.splitlines():
+                    print("      " + line, flush=True)
+    finally:
+        _report_leaks(before)
 
     print("=" * 60)
     print(f"total {len(mods)}  failed {len(failed)}")

@@ -279,16 +279,22 @@ class ServiceIsland(QWidget):
         reply = self.sender()
         if reply is None:
             return
+        status, raw = None, b""
         try:
-            import sip
+            from .qt_sip import sip
 
             if sip.isdeleted(reply):
                 self._pending.pop(reply, None)
                 return
             status = reply.attribute(QNetworkRequest.HttpStatusCodeAttribute)
             raw = bytes(reply.readAll())
+        except RuntimeError:
+            log.debug("回复对象回收竞态（跳过本次详情刷新）")
         finally:
-            reply.deleteLater()
+            try:
+                reply.deleteLater()
+            except RuntimeError:
+                pass
         self._pending.pop(reply, None)
         if status != 200 or not raw:
             return

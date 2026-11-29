@@ -19,6 +19,23 @@ _MAGIC = b"XVAP"
 # model_path——收集/解包改写一律遍历本表，新增引用键时只改这里。
 MODEL_PARAM_KEYS = ("model_file", "model_path")
 
+# 解包收口：成员数 / 总长上限与成员名白名单（桌面与服务共用本层，恶意包
+# 在解析层即拒，防路径穿越写盘与资源放大）
+MAX_JSON_BYTES = 64 * 1024 * 1024
+MAX_MEMBERS = 128
+MAX_TOTAL_BYTES = 8 * 1024 * 1024 * 1024
+ALLOWED_MODEL_SUFFIXES = (".pt", ".engine", ".onnx")
+
+
+def _check_member_name(name: str) -> None:
+    """成员名净化：拒绝路径分隔符 / 穿越 / 绝对路径与非白名单后缀。"""
+    if (not name or name in (".", "..") or "/" in name or "\\" in name
+            or Path(name).is_absolute() or Path(name).name != name):
+        raise ValueError(f".xvap 成员名含路径穿越或分隔符: {name!r}")
+    if Path(name).suffix.lower() not in ALLOWED_MODEL_SUFFIXES:
+        raise ValueError(
+            f".xvap 成员后缀不在白名单 {ALLOWED_MODEL_SUFFIXES}: {name!r}")
+
 
 def _model_refs(node: dict) -> list[tuple[str, str]]:
     """节点里出现的模型引用 [(参数键, 值)]（按 MODEL_PARAM_KEYS 顺序去空）。"""
@@ -39,21 +56,42 @@ def pack_xvap(flow: dict, models: dict[str, bytes]) -> bytes:
 
 
 def unpack_xvap(payload: bytes) -> tuple[dict, dict[str, bytes]]:
-    """解析 .xvap 明文 payload → (流程图, {文件名: 模型字节})。"""
+    """解析 .xvap 明文 payload → (流程图, {文件名: 模型字节})。
+
+    成员名强制净化（拒绝穿越 / 分隔符 / 非白名单后缀），成员数与总长
+    上限收口。
+    """
     if not payload.startswith(_MAGIC):
         raise ValueError("不是有效的 .xvap 流程包（魔数不匹配）")
     n_json, n_models = struct.unpack_from("<II", payload, 4)
+    if n_json > MAX_JSON_BYTES or n_models > MAX_MEMBERS:
+        raise ValueError(".xvap 超出解包上限（JSON 长度 / 成员数）")
+    if len(payload) > MAX_JSON_BYTES + MAX_TOTAL_BYTES:
+        raise ValueError(".xvap 总长超出解包上限")
     off = 12
     flow = json.loads(payload[off:off + n_json].decode("utf-8"))
     off += n_json
     models: dict[str, bytes] = {}
+    total = 0
     for _ in range(n_models):
+        if off + 2 > len(payload):
+            raise ValueError(".xvap 成员区被截断")
         (n_name,) = struct.unpack_from("<H", payload, off)
         off += 2
+        if off + n_name > len(payload):
+            raise ValueError(".xvap 成员区被截断")
         name = payload[off:off + n_name].decode("utf-8")
         off += n_name
+        _check_member_name(name)
+        if off + 4 > len(payload):
+            raise ValueError(".xvap 成员区被截断")
         (n_data,) = struct.unpack_from("<I", payload, off)
         off += 4
+        total += n_data
+        if total > MAX_TOTAL_BYTES:
+            raise ValueError(".xvap 模型总长超出解包上限")
+        if off + n_data > len(payload):
+            raise ValueError(".xvap 模型数据被截断")
         models[name] = payload[off:off + n_data]
         off += n_data
     return flow, models
@@ -99,7 +137,7 @@ def unpack_to_dir(path) -> tuple[dict, "Path"]:
     out_dir = Path(path).parent / "流程模型"
     out_dir.mkdir(exist_ok=True)
     for name, data in models.items():
-        (out_dir / name).write_bytes(data)
+        (out_dir / Path(name).name).write_bytes(data)
     for n in flow.get("nodes", []):
         props = n.setdefault("properties", {})
         for key, name in _model_refs(n):

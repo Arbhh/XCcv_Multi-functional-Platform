@@ -227,7 +227,7 @@ class ThresholdPanel(QWidget):
         self.lbl_warn.setStyleSheet(f"color: {token('warn')};")
         lay.addWidget(self.lbl_warn)
 
-    # ---- 分数语义（§三，V0.7.3）：conf/prob 固定 0~1 轴；z 无上界动态轴 ----
+    # ---- 分数语义（0.7.3 起）：conf/prob 固定 0~1 轴；z 无上界动态轴 ----
     def _score_unbounded(self) -> bool:
         rng = (self._stats.get("score_semantics") or {}).get("range") or [0.0, 1.0]
         return len(rng) > 1 and rng[1] is None
@@ -373,7 +373,7 @@ class ThresholdPanel(QWidget):
 
     def _plan_axis(self, key: str) -> tuple:
         """固定轴规划 → (x 上限, 扫描点)。score 的 conf/prob 语义恒 [0,1]
-        按 0.05；z 语义（§三）与其余维度一样按数据动态规划（约 20 档、
+        按 0.05；z 语义与其余维度一样按数据动态规划（约 20 档、
         档宽取整，轴上限=档宽×档数，边界不越轴；无数据退默认上限）。"""
         if key == "score":
             _name, _dec, _step, default_max = self._score_spec()

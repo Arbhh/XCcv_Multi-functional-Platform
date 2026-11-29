@@ -437,9 +437,8 @@ class SetThemeTest(unittest.TestCase):
 
     def test_dead_widgets_skipped(self):
         """登记过的部件已销毁：切换不抛错（RuntimeError 被吞并出集）。"""
-        import sip
-
         import xccv.ui_style as us
+        from xccv.qt_sip import sip
 
         w = QWidget()
         us.apply_app_theme(w)
@@ -1086,7 +1085,7 @@ class BrightnessContrastDialogTest(unittest.TestCase):
 
 
 class OverlayMaskTest(unittest.TestCase):
-    """ToC4/ToE2 修复：几何/检出叠加为半透明蒙版（大面积变化，非细线）。"""
+    """修复：几何/检出叠加为半透明蒙版（大面积变化，非细线）。"""
 
     def test_circle_mask_fills_area(self):
         from xccv.engine.flow.snapshot import overlay_result

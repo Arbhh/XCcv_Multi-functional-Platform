@@ -45,7 +45,7 @@ class _ModFxPass(VisionNode):
 
 
 class BuiltinOpsRegistryTest(unittest.TestCase):
-    """内置算子注册表（README 对账脚本的数据源，P-3 联动）。"""
+    """内置算子注册表（README 对账脚本的数据源）。"""
 
     def test_builtin_ops_registered(self):
         names = set(registered_names())

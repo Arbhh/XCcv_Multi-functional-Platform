@@ -142,7 +142,7 @@ class AnomalyModel(BaseModel):
                  use_pretrained: bool = True):
         super().__init__(num_classes, device)
         self.task = TaskType.ANOMALY
-        # §三（V0.7.3）：图像分 = OK 分布标定 z（无上界），conf→z=1/conf−1
+        # 图像分 = OK 分布标定 z（无上界），conf→z=1/conf−1
         self.score_semantics = {
             "key": "z", "name": "图像分数", "range": [0.0, None],
             "higher": "分数越高越异常（OK 分布 z 标定）",
@@ -260,7 +260,7 @@ class AnomalyModel(BaseModel):
                 continue
             _, sc = self._patch_dists(img)
             ok_scores.append(sc)
-            if reporter is not None:      # §四 阶段化进度：2=标定
+            if reporter is not None:      # 阶段化进度：2=标定
                 reporter.on_train_progress(2, _ci, _n_cal)
         if len(ok_scores) >= 5:
             self.score_mu = float(np.mean(ok_scores))
@@ -276,7 +276,7 @@ class AnomalyModel(BaseModel):
                 scores.append(self._patch_dists(img)[1])
                 labels.append(1)
             _v_done += 1
-            if reporter is not None:      # §四 阶段化进度：3=验证评估
+            if reporter is not None:      # 阶段化进度：3=验证评估
                 reporter.on_train_progress(3, _v_done, _n_val)
         for s in val_ok:
             img = imread_unicode(s.image_path)

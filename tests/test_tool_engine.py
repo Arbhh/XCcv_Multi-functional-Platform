@@ -29,7 +29,7 @@ from xccv.engine.dataset.base import TaskType  # noqa: E402
 
 
 class EngineLoadWeightsTest(unittest.TestCase):
-    """P-06：.engine 元数据 str 不再做 .to(device)。"""
+    """.engine 元数据 str 不再做 .to(device)。"""
 
     def _load_with(self, model_attr):
         from xccv.engine.models.yolo import YoloModel
@@ -72,7 +72,7 @@ class EngineLoadWeightsTest(unittest.TestCase):
         self.assertEqual(m.num_classes, 2)
 
 # == 来源模块：test_v06_p07_engine_meta ==
-"""P-07 回归：矩形/分割模型 .engine 引擎链路（容器头 task/classes/imgsz 回填）。
+"""回归：矩形/分割模型 .engine 引擎链路（容器头 task/classes/imgsz 回填）。
 
 背景：ultralytics 直接加载 .engine 丢 task（分割引擎按检测解析→大量异常框），
 且导出请求尺寸被 stride 取整后未记录。修复：容器头记录引擎真实输入形状，

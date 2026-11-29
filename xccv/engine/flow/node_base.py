@@ -85,6 +85,11 @@ class RunContext:
     的节点（如 detection_source）在注入变化后自动失效，不会命中过期结果。
     """
 
+    # 会话计算缓存条数上限（超出按写入序淘汰最早项）——长驻会话（服务
+    # 流程池/画布整日不开窗）的保底容量护栏；模型加载等共享键在 _shared
+    # 不受影响。
+    CACHE_MAX = 256
+
     def __init__(self, snapshot_store=None):
         self._shared: dict = {}
         self._cache: dict = {}
@@ -122,7 +127,10 @@ class RunContext:
     def cache_get(self, key: str):
         return self._cache.get(key)
 
-    def cache_set(self, key: str, value) -> None:
+    def cache_set(self, key, value) -> None:
+        if len(self._cache) >= self.CACHE_MAX and key not in self._cache:
+            oldest = next(iter(self._cache))   # 写入序 FIFO 淘汰最早项
+            self._cache.pop(oldest, None)
         self._cache[key] = value
 
     def cache_clear(self) -> None:

@@ -56,10 +56,13 @@ namespace XCcv.Vision
     /// <summary>XCcv 推理服务客户端（薄封装；线程安全可复用）。</summary>
     public class XccvClient : IDisposable
     {
-        // 共享静态实例：每客户端 new HttpClient 会耗尽 socket（TIME_WAIT）
-        private static readonly HttpClient _sharedHttp = new HttpClient();
+        // 每客户端独立 HttpClient：Timeout 与默认请求头是实例级配置——共享
+        // 静态实例会让一个客户端的构造改写全局（另一客户端的 Key/超时被
+        // 覆盖或重复添加），Dispose 还会连坐所有客户端。长驻进程复用同一个
+        // XccvClient 即可避免 socket 翻倍（TIME_WAIT）。
         private readonly HttpClient _http;
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer();
+        private bool _disposed;
 
         public string BaseUrl { get; private set; }
 
@@ -73,8 +76,8 @@ namespace XCcv.Vision
         public XccvClient(string baseUrl, string apiKey, TimeSpan timeout)
         {
             BaseUrl = baseUrl.TrimEnd('/');
-            _http = _sharedHttp;
-            _sharedHttp.Timeout = timeout;
+            _http = new HttpClient();
+            _http.Timeout = timeout;
             if (!string.IsNullOrEmpty(apiKey))
                 _http.DefaultRequestHeaders.Add("X-XCcv-Key", apiKey);
         }
@@ -398,7 +401,10 @@ namespace XCcv.Vision
 
         public void Dispose()
         {
-            _http.Dispose();
+            if (_disposed)
+                return;
+            _disposed = true;
+            _http.Dispose();   // 只释放自有实例
         }
     }
 }

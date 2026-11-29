@@ -491,7 +491,7 @@ class _ToolWindow(QMainWindow):
         self._worker.failed.connect(self._on_task_failed)
         if on_progress is not None:
             self._worker.progress.connect(on_progress)
-        auto_cleanup_thread(self, "_worker", self._worker)  # A-3
+        auto_cleanup_thread(self, "_worker", self._worker)
         self._worker.start()
 
     def _set_running(self, running: bool):
@@ -1157,7 +1157,7 @@ class ModelToolsWindow(QMainWindow):
             window.raise_()
             return
         # 打开剪枝/加速窗口要加载深度学习组件（卡顿数秒）——顶部悬浮胶囊
-        # 提示（对齐训练平台打开项目横幅模式，U1）
+        # 提示（对齐训练平台打开项目横幅模式）
         banner = QLabel(tr("正在加载工具组件") + "…", self)
         banner.setObjectName("openProjectBanner")
         banner.setStyleSheet(

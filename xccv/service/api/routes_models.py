@@ -36,7 +36,7 @@ def load_model(req: LoadModelRequest, request: Request):
     except ModelNotFound:
         raise
     except Exception as e:
-        # 再抛为 HTTP 500：detail 承载异常上下文——P-2 登记
+        # 再抛为 HTTP 500：detail 承载异常上下文
         raise HTTPException(status_code=500,
                             detail=f"模型加载失败: {type(e).__name__}: {e}") from e
     items = [m for m in manager.list() if m["model_id"] == entry.model_id]

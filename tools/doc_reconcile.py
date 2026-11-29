@@ -1,8 +1,9 @@
 """文档发布对账工具：README/SECURITY 对外口径 vs 代码事实。
 
-- 算子数：流程引擎内置 ops 子模块实际注册数（不含自定义算子）；
+- 算子数：流程引擎内置 ops 子模块 @register_node 装饰类数（AST 静态解析，
+  不 import 模型/引擎层——纯文档改动也无需安装 torch 即可对账）；
 - 节点数：内置 ops + 旧链兼容委托节点的总和（前端画布展示口径）；
-- 模型数：engine models 注册表 list_models() 全量数；
+- 模型数：models/registry.py 的 MODEL_SPECS 字面量键数；
 - SECURITY.md 支持版本表须含当前支持线（0.8.x）；
 - 版本矩阵：torch/torchvision 安装口径在 README（中英）/ requirements.txt
   注释 / ci.yml 三方一致（requirements.txt 本身不含 torch——对账的是
@@ -13,14 +14,10 @@
 并打印应写入的数字（人工/脚本按输出修正文档后重跑应全绿）。
 """
 import argparse
+import ast
 import re
 import sys
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from xccv.engine.flow.registry import registered_names  # noqa: E402
-from xccv.engine.models.registry import list_models  # noqa: E402
 
 BUILTIN_OPS_MODULES = ("ai_bridge", "crop", "det_filters", "external_ops",
                        "listops", "locate", "logic", "measure", "output",
@@ -34,19 +31,43 @@ TORCHVISION_VERSION = "0.24.1"
 CPU_INDEX_URL = "https://download.pytorch.org/whl/cpu"
 
 
-def builtin_ops_count() -> int:
-    import xccv.engine.flow.ops as ops_pkg
+def _count_registered(path: Path) -> int:
+    """文件内 @register_node 装饰类数（AST 静态）。"""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    n = 0
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ClassDef):
+            continue
+        for dec in node.decorator_list:
+            name = dec.id if isinstance(dec, ast.Name) else (
+                dec.attr if isinstance(dec, ast.Attribute) else "")
+            if name == "register_node":
+                n += 1
+                break
+    return n
 
-    for m in BUILTIN_OPS_MODULES:
-        __import__(f"xccv.engine.flow.ops.{m}")
-    return len(registered_names())
+
+def builtin_ops_count(root: Path) -> int:
+    return sum(_count_registered(root / "xccv" / "engine" / "flow" / "ops"
+                                 / f"{m}.py") for m in BUILTIN_OPS_MODULES)
 
 
-def all_nodes_count() -> int:
+def all_nodes_count(root: Path) -> int:
     """内置 ops + 旧链兼容委托节点（前端节点库总数）。"""
-    builtin_ops_count()
-    __import__("xccv.engine.flow.legacy_adapter")
-    return len(registered_names())
+    return builtin_ops_count(root) + _count_registered(
+        root / "xccv" / "engine" / "flow" / "legacy_adapter.py")
+
+
+def builtin_models_count(root: Path) -> int:
+    """MODEL_SPECS 字面量键数（AST 静态）。"""
+    path = root / "xccv" / "engine" / "models" / "registry.py"
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.AnnAssign) \
+                and getattr(node.target, "id", "") == "MODEL_SPECS" \
+                and isinstance(node.value, ast.Dict):
+            return len(node.value.keys)
+    raise RuntimeError("MODEL_SPECS 字典字面量未找到")
 
 
 def check_dependency_matrix(root: Path, problems: list) -> None:
@@ -102,9 +123,9 @@ def main() -> int:
     args = ap.parse_args()
     root = Path(args.root)
 
-    ops_n = builtin_ops_count()
-    nodes_n = all_nodes_count()
-    models_n = len(list_models())
+    ops_n = builtin_ops_count(root)
+    nodes_n = all_nodes_count(root)
+    models_n = builtin_models_count(root)
     print(f"代码事实：内置算子 {ops_n} 个；画布节点 {nodes_n} 个；内置模型 {models_n} 种")
 
     problems = []
@@ -150,4 +171,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

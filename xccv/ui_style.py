@@ -671,7 +671,7 @@ def bind_style(widget, make_qss) -> None:
 
 def _set_sheet(w, qss: str) -> None:
     """重设样式表。未显示过的部件上二次 setStyleSheet 会被 Qt 忽略（仍按首次
-    样式渲染；Fusion 样式下"先清空再设"也不够——P173 实测），对未显示部件
+    样式渲染；Fusion 样式下"先清空再设"也不够），对未显示部件
     显式 unpolish/polish 整个子树；已显示部件 Qt 自行重抛光，免重复开销。"""
     if w.isVisible():
         w.setStyleSheet(qss)

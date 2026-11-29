@@ -1,5 +1,6 @@
 # UI 框架（GPL v3，如需闭源分发请改用 PySide6 并自行调整 import，或购买 Riverbank 商业许可）
 PyQt5==5.15.9
+PyQt5-sip==12.19.0
 PyQtWebEngine==5.15.7
 
 # 深度学习（torch/torchvision 不在本文件内，请先按官方源单独安装，版本矩阵：
@@ -8,7 +9,7 @@ PyQtWebEngine==5.15.7
 #   本地按显卡选源（示例为 CUDA 12.8）：
 #   pip install torch==2.9.1 torchvision==0.24.1 --index-url https://download.pytorch.org/whl/cu128
 #   较旧驱动可退 cu126；无 NVIDIA 显卡用 --index-url https://download.pytorch.org/whl/cpu
-#   （CI 即此 CPU 源口径）；或直接运行根目录 安装XCcv环境.bat 自动选择）
+#   （CI 即此 CPU 源口径）；或直接运行根目录 install.bat 自动选择）
 ultralytics==8.4.7
 onnxruntime==1.19.2
 

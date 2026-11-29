@@ -38,7 +38,7 @@ from ..i18n import tr  # 模块级：动态文案站点直接用（方法级导�
 from ..training.dataset_stats import collect_stats
 from ..training.project import list_projects, load_project
 from ..ui_style import APP_QSS, ACCENT, apply_app_theme, icon_path  # noqa: F401
-from .review_logic import image_score_of, is_conf_like, score_semantics_of
+from .review_logic import EVAL_IOU, image_score_of, is_conf_like, score_semantics_of
 
 ensure_console_streams()
 
@@ -195,7 +195,7 @@ class _BatchThread(QThread):
                 result = {"file": p.name, "path": str(p),
                           "width": w, "height": h,
                           "detections": detections}
-                # §二（V0.7.3）：图像级口径逐图附加值（batch_match 分支消费）
+                # 图像级口径逐图附加值（batch_match 分支消费）
                 if str(self._task) == "anomaly" and pred.probs:
                     result["image_score"] = round(float(pred.probs[0]), 4)
                 if str(self._task) == "classification" and pred.labels \
@@ -213,7 +213,7 @@ class _BatchThread(QThread):
                 if self._save_images and self._out_dir is not None:
                     self._save_rendered(p, img, pred)
                 results.append(result)
-                # 仪表化（ToE3 排查）：慢图告警 + 定期进度，若再出现"卡死"
+                # 仪表化排查：慢图告警 + 定期进度，若再出现"卡死"
                 # 可从日志定位到具体那张图
                 _cost = _time.perf_counter() - _t0
                 self._costs_ms.append(round(_cost * 1000, 1))
@@ -235,9 +235,10 @@ class _BatchThread(QThread):
                 from ..engine.metrics.batch_match import collect_match_stats
 
                 self.summary["match_stats"] = collect_match_stats(
-                    results, iou_thr=self._iou, task=self._task,
+                    results, iou_thr=EVAL_IOU, task=self._task,
                     score_semantics=getattr(self._model, "score_semantics",
                                             None))
+                self.summary["eval_iou"] = EVAL_IOU
             except Exception:  # noqa: BLE001  统计失败不影响批量结果
                 log.warning("批量 GT 匹配统计失败", exc_info=True)
             if self._save_json and self._out_dir is not None:
@@ -711,7 +712,7 @@ class TestingWindow(QMainWindow):
         slider = QSlider(Qt.Horizontal)
         slider.setRange(vmin, vmax)
         slider.setValue(value)
-        slider._xccv_label = label      # §三：模型加载时按分数语义改题
+        slider._xccv_label = label      # 模型加载时按分数语义改题
         slider._xccv_title = tr(title)
         slider._xccv_scale = 100.0      # 标签数值刻度（分数语义滑条改 10）
         slider._xccv_edit = edit
@@ -880,7 +881,7 @@ class TestingWindow(QMainWindow):
         self._load_thread.done.connect(
             lambda model, p=path: self._on_model_loaded(p, model))
         self._load_thread.failed.connect(self._on_model_load_failed)
-        auto_cleanup_thread(self, "_load_thread", self._load_thread)  # A-3
+        auto_cleanup_thread(self, "_load_thread", self._load_thread)
         self._load_thread.start()
 
     def _materialize_xvap(self, path: Path) -> tuple[Path, dict]:
@@ -1158,7 +1159,7 @@ class TestingWindow(QMainWindow):
                     f"{tr('批量运行')} {done} / {total} …"))
             self._batch_thread.finished_ok.connect(self._on_xcv_batch_done)
             self._batch_thread.failed.connect(self._on_batch_failed)
-            auto_cleanup_thread(self, "_batch_thread", self._batch_thread)  # A-3
+            auto_cleanup_thread(self, "_batch_thread", self._batch_thread)
             self._batch_thread.start()
             return
         self._batch_thread = _BatchThread(
@@ -1174,7 +1175,7 @@ class TestingWindow(QMainWindow):
                 f"{tr('批量推理')} {done} / {total}　{name}"))
         self._batch_thread.finished_ok.connect(self._on_batch_done)
         self._batch_thread.failed.connect(self._on_batch_failed)
-        auto_cleanup_thread(self, "_batch_thread", self._batch_thread)  # A-3
+        auto_cleanup_thread(self, "_batch_thread", self._batch_thread)
         self._batch_thread.start()
 
     def _on_xcv_batch_done(self, out_dir: str):

@@ -2,9 +2,10 @@
 // 布局：顶部工具区 + 左侧「运行结果」（摘要 + 逐条检出
 // + JSON 原文）+ 右侧图像预览（推理叠加图直接可视化）。
 //
-// C# 5 语法（系统自带 csc.exe 可编译）；启动参数：--url <base> --key <apiKey>
-// --lang zh|en（部署平台「C# 测试程序」卡片自动传入；缺省中文，
-// 界面语言与平台设置联动）。
+// C# 5 语法（系统自带 csc.exe 可编译）；启动参数：--url <base> --lang zh|en
+// （部署平台「C# 测试程序」卡片自动传入；缺省中文，界面语言与平台设置联动）。
+// API Key 不走命令行（进程列表可见）：优先环境变量 XCCV_API_KEY，
+// 其次标准输入一行（调用方重定向 stdin 传入）；都不在则手工填入 Key 框。
 
 using System;
 using System.Collections;
@@ -31,8 +32,16 @@ namespace XCcvDemo
             for (int i = 0; i < args.Length - 1; i++)
             {
                 if (args[i] == "--url") url = args[i + 1];
-                if (args[i] == "--key") key = args[i + 1];
                 if (args[i] == "--lang") lang = args[i + 1];
+            }
+            key = Environment.GetEnvironmentVariable("XCCV_API_KEY") ?? "";
+            if (key.Length == 0)
+            {
+                try
+                {
+                    if (Console.IsInputRedirected) key = (Console.ReadLine() ?? "").Trim();
+                }
+                catch (Exception) { }
             }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);

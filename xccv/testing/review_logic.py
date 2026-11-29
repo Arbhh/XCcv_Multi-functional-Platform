@@ -17,6 +17,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+# GT 匹配评估口径（常量）：precision/recall 等统计按固定 0.5 IoU 匹配真值；
+# 推理侧 NMS 滑条只影响推理输出——同数据拖滑条不改变评估结果
+EVAL_IOU = 0.5
+
 # per_image.dets 记录列序（与 batch_match.collect_match_stats 写入一致）
 DET_SCORE, DET_MATCHED, DET_AREA, DET_SHORT, DET_LONG, DET_FG, DET_GRAY = range(7)
 
@@ -40,7 +44,7 @@ def _entry_from_per_image(img: dict, thresholds: dict,
                           mode: str = "detection") -> dict:
     """按阈值现算单图统计 → 分组条目。
 
-    mode="classification"（§二）：徽章「过」改「错」（错预测 = 目录真值
+    mode="classification"：徽章「过」改「错」（错预测 = 目录真值
     不符；分组键不变，复盘页把过检组改题"错误"）。
     """
     dets = img.get("dets") or []
@@ -122,7 +126,7 @@ def sweep_group_counts(match_stats: dict, dim: str, xs,
     **图数**，与右侧分组/统计行完全同口径（过检 > 漏检 > 正确 优先级）。
 
     已评估范围（有 GT 图 + OK 图）；未评估生产图不进三类曲线（OK/NG
-    图数曲线走 sweep_unjudged，本就是图口径）。§二：分类任务"过"组 =
+    图数曲线走 sweep_unjudged，本就是图口径）。分类任务"过"组 =
     错预测（组名由复盘页改题）。
     返回 {"xs", "correct", "missed", "over"}（与 xs 等长）。"""
     mode = str((match_stats or {}).get("task") or "detection")
@@ -154,7 +158,7 @@ def stats_line(groups: dict, scope: str = "evaluated",
                mode: str = "detection") -> str:
     """统计行人话（复盘页底部）。scope=unjudged 给 OK/NG 行。
 
-    §二：mode="classification" 把「过检」改「错误」（对/错分组语义）。"""
+    mode="classification" 把「过检」改「错误」（对/错分组语义）。"""
     from ..i18n import tr
 
     if scope == "unjudged":

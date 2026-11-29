@@ -115,13 +115,17 @@ scripts\run_defectgen.bat    :: 缺陷样本合成
 
 推理服务也可直接以命令行启动：`python -m xccv.service.main --host 127.0.0.1 --port 8600`
 （首次启动自动生成 API Key，保存在 `platform_data/service/config.json`；接口文档见
-`http://127.0.0.1:8600/docs`）。C# Demo：`xccv\service\csharp\build_demo.bat` 一键编译
+`http://127.0.0.1:8600/docs`；`/metrics` 端点输出 Prometheus 运行指标，只读凭据详见
+部署指引）。C# Demo：`xccv\service\csharp\build_demo.bat` 一键编译
 （使用系统自带 .NET Framework csc，无第三方依赖）。
 
 详细上手文档见 [docs/quickstart.md](docs/quickstart.md)（English: [docs/quickstart_EN.md](docs/quickstart_EN.md)）。
 
 **文档索引**：项目简介见 [docs/XCcv多功能视觉平台_项目简介.docx](docs/XCcv多功能视觉平台_项目简介.docx)
 （English: [docs/XCcv多功能视觉平台_项目简介_EN.docx](docs/XCcv多功能视觉平台_项目简介_EN.docx)）；
+跨机部署、TLS 反向代理与监控接入见
+[docs/推理服务跨机部署指引.md](docs/推理服务跨机部署指引.md)
+（English: [docs/推理服务跨机部署指引_EN.md](docs/推理服务跨机部署指引_EN.md)）；
 安装环境、权重获取、标注、训练、部署等问题见
 [docs/FAQ.md](docs/FAQ.md)（English: [docs/FAQ_EN.md](docs/FAQ_EN.md)）。
 
@@ -162,7 +166,7 @@ XCcv-Multi-functional-Platform/
 │   │   └── flow/          #     流程图引擎（类型化端口 IR / 执行器 / 57 算子）
 │   └── assets/            #   图标资源
 ├── labelme/               # vendored labelme 5.8.1（GPLv3，修改清单见 MODIFICATIONS.md）
-├── tests/                 # 39 个领域测试模块 + tests/modules 行为锁
+├── tests/                 # 38 个领域测试模块 + tests/modules 行为锁
 ├── scripts/               # 各平台启动脚本（自动回溯仓库根）+ run_tools.py
 ├── tools/                 # 安装器 / 权重下载 / 环境体检 / 文档对账 / 测试运行器
 ├── docs/                  # 快速上手 / FAQ / 使用文档 / 配图

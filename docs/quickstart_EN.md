@@ -103,6 +103,8 @@ Click "Deployment" in the workbench's left navigation — three cards:
      single-frame / batch inference and overlay rendering;
    - `POST /v1/flows/load` + `POST /v1/flows/run`: resident flow packages;
    - `WS /v1/ws/infer`: WebSocket binary-frame streaming inference;
+   - `GET /v1/health`: liveness probe; `GET /metrics`: Prometheus runtime
+     metrics (read-only credential);
    - `GET /docs`: self-hosted offline Swagger documentation;
 2. **Model Loading**: load models / flow packages as resident APIs from a window — no code
    needed (status table refreshes every 2 s);

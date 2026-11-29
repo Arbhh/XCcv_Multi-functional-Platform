@@ -28,7 +28,7 @@ from PyQt5.QtWidgets import (QComboBox, QDoubleSpinBox, QFileDialog,
 
 from ..app_paths import app_root
 from ..engine.dataset.base import IMAGE_EXTS
-from .review_logic import classify_images, stats_line
+from .review_logic import EVAL_IOU, classify_images, stats_line
 
 log = logging.getLogger(__name__)
 
@@ -69,7 +69,7 @@ class ReviewThread(QThread):
             classes = list(model.classes or [])
             task = getattr(model, "task", None)
             task_v = str(getattr(task, "value", task) or "") if task is not None else ""
-            # §二（V0.7.3）：ANOMALY/分类按数据集目录当弱 GT——类别目录名
+            # ANOMALY/分类按数据集目录当弱 GT——类别目录名
             # 集合由数据集扫描得出（与训练平台 scan_classification_dataset 同源）
             weak_classes = None
             if task_v in ("anomaly", "classification"):
@@ -139,7 +139,7 @@ class ReviewThread(QThread):
                     dets.append(det)
                 entry = {"file": p.name, "path": str(p),
                          "width": w, "height": h, "detections": dets}
-                # §二：图像级口径逐图附加值（batch_match 分支消费）
+                # 图像级口径逐图附加值（batch_match 分支消费）
                 if task_v == "anomaly" and pred.probs:
                     entry["image_score"] = round(float(pred.probs[0]), 4)
                 if task_v == "classification" and pred.labels \
@@ -157,7 +157,7 @@ class ReviewThread(QThread):
                 self.progress.emit(i, total, p.name)
 
             stats = collect_match_stats(
-                results, iou_thr=self._iou, task=task,
+                results, iou_thr=EVAL_IOU, task=task,
                 score_semantics=getattr(model, "score_semantics", None),
                 weak_classes=weak_classes)
             self._save_cache(stats)
@@ -175,6 +175,7 @@ class ReviewThread(QThread):
                 "dataset_dir": str(self._dataset),
                 "project_dir": str(self._project_dir),
                 "conf": self._conf, "iou": self._iou,
+                "eval_iou": EVAL_IOU,
                 "match_stats": stats,
             }, ensure_ascii=False), encoding="utf-8")
         except OSError:
@@ -198,7 +199,7 @@ class ProjectReviewPage(QWidget):
         self._classes: list = []
         self._weights: str = ""
         self._project_dir: Path | None = None
-        self._task_mode = "detection"   # §二：detection/anomaly/classification
+        self._task_mode = "detection"   # 按任务口径：detection/anomaly/classification
         self._thread = None
         self._thumb_worker = None
         self._icons: OrderedDict = OrderedDict()
@@ -377,7 +378,7 @@ class ProjectReviewPage(QWidget):
             self._regroup(self.threshold_panel.enabled_dims())
 
     def _apply_task_mode(self, mode: str, semantics: dict | None = None):
-        """§二：按模型任务口径调整复盘 UI（组名/行可见性/阈值提示）。
+        """按模型任务口径调整复盘 UI（组名/行可见性/阈值提示）。
 
         detection=检测/分割（GT 框口径，默认布局不动）；anomaly=图像级
         弱 GT（三组语义不变，阈值面板换图像分数轴）；classification=对/
@@ -579,7 +580,7 @@ class ProjectReviewPage(QWidget):
         self._weights = weights
         # V0.7.4 二.2：按路径索引结果（双击渲染直接取用，零重推理）
         self._result_by_path = {str(r.get("path")): r for r in results}
-        # §二：按本次模型任务口径调整组名/行可见性（stats.task 为准）
+        # 按本次模型任务口径调整组名/行可见性（stats.task 为准）
         self._apply_task_mode(str(stats.get("task") or "detection"),
                               stats.get("score_semantics"))
         total_det = sum(len(r["detections"]) for r in results)

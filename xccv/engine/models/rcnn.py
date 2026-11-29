@@ -21,7 +21,7 @@ import torchvision
 from torchvision.ops import sigmoid_focal_loss
 
 from ..dataset.base import TaskType
-from ..dataset.converters import _clipped_bbox, _seg_points
+from ..dataset.converters import _clipped_bbox, _seg_points, shift_shapes
 from ..dataset.transforms import maybe_apply_ops
 from ..io_utils import imread_unicode
 from ..metrics.detection import detection_confusion_matrix
@@ -140,12 +140,13 @@ class RcnnDataset(Dataset):
             if crop.size == 0:
                 raise ValueError(
                     f"切图窗口越界: tile=({e_x},{e_y},{tile}) 图={W}x{H}")
-        # 先裁剪后增强（修复：resize 增强可能把图缩到比规划窗口小，
-        # 原顺序裁出空数组 → cvtColor 断言崩）；几何增强在 tile 内进行，
-        # 标签点同步变换后无需再平移（同窗内）
+        # 增强前先把标注平移到 tile 本地坐标（增强算子以传入图像原点为
+        # 基准同步变换标签点）；归属判定仍用原图坐标口径（box_ids 语义不变）
+        local = (shift_shapes(shapes, -e_x, -e_y) if e.x is not None
+                 else list(shapes))
         if self.ops:
-            crop, shapes = maybe_apply_ops(crop, shapes, self.ops,
-                                           probs=self.op_probs)
+            crop, local = maybe_apply_ops(crop, local, self.ops,
+                                          probs=self.op_probs)
         th2, tw2 = crop.shape[:2]
         if (th2, tw2) != (tile, tile) and e.x is not None:
             # 几何增强改变了 tile 尺寸（resize 类）：标签平移量不变，
@@ -160,13 +161,13 @@ class RcnnDataset(Dataset):
         # 归属判定必须用【原始图坐标】（e.box_ids 由规划期基于原始坐标生成，
         # 增强会改变尺寸/翻转，索引语义只在原坐标系成立）
         raws, metas = [], []
-        for sh in shapes:
+        for sh, sh_local in zip(shapes, local):
             ci = self.classes.index(sh.label) if sh.label in self.classes else -1
             raw = _clipped_bbox(sh, W, H)
             if ci < 0 or raw is None:
                 continue
             raws.append(raw)
-            metas.append((ci, sh))
+            metas.append((ci, sh_local))
         from ..dataset.tiling import crop_target_boxes
 
         if e.x is None:  # 整图混入条目：全部框原样（box_ids=全量）
@@ -178,9 +179,8 @@ class RcnnDataset(Dataset):
         ch, cw = crop.shape[:2]   # 增强后的 tile 尺寸
         for raw_i in keep_ids:
             ci, sh = metas[raw_i]
-            # 标签几何在【增强后 crop 坐标】内重算（增强已同步变换
-            # shapes 点；不再减 e_x/e_y——原实现混用新旧坐标系产生
-            # 负宽框 / 掩膜错位）
+            # 标签几何在【tile 本地坐标】内重算：无增强即原坐标减偏移，
+            # 几何增强后为本地点同步变换结果，两种情况均与 crop 对齐
             bbox = _clipped_bbox(sh, cw, ch)
             if bbox is None:
                 continue
@@ -829,8 +829,7 @@ class RCNNModel(BaseModel):
         if not resume:
             if cfg.industrial_opt != self.industrial:
                 self.industrial = cfg.industrial_opt
-            # 锚框自适应默认关闭（B2 实测 1280/1920 底径 16/24 均未获益，
-            # 见 runs/_trainres R2/R3）；勾选「小目标锚框」经 cfg.anchor_small 启用
+            # 锚框自适应默认关闭（实测 1280/1920 底径 16/24 均未获益）；勾选「小目标锚框」经 cfg.anchor_small 启用
             self.net = self._build(self.arch, self.num_classes, size, cfg.use_pretrained,
                                    cfg.industrial_opt, cfg.freeze_backbone, cfg.rpn_reduced,
                                    cfg.mask_head_light, max_size=max_size,
@@ -1106,7 +1105,7 @@ class RCNNModel(BaseModel):
                 "classes": data.classes,
             }
         finally:
-            # P92 兜底：NaN 中止/任何异常路径也必须恢复进程全局损失补丁，
+            # 兜底：NaN 中止/任何异常路径也必须恢复进程全局损失补丁，
             # 否则残留会污染后续关闭工业优化的训练（正常路径已在收尾处恢复，幂等）
             if cfg.industrial_opt:
                 _restore_rcnn_loss_patches()

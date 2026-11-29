@@ -9,16 +9,16 @@
 # == 来源模块：test_v050_fixes ==
 """v0.5.0 修复测试（本轮全量代码审查发现）：
 
-- P86 测试平台 _peek_xcv_flow 读取传统流程 .json 不再 NameError（json 未导入
+- 测试平台 _peek_xcv_flow 读取传统流程 .json 不再 NameError（json 未导入
   被 except 吞掉，流程被误当权重加载）；
-- P87 .xvap 打包/解包同时识别 model_file（旧链）与 model_path（新引擎 AI 节点），
+- .xvap 打包/解包同时识别 model_file（旧链）与 model_path（新引擎 AI 节点），
   打包校验与权重收集口径一致，AI 流程不再打包出不含权重的空包；
-- P88 工作台组合链连接上游实际匹配类型的输出槽（多输出节点非首位输出）；
-- P89 执行器缓存键纳入 ctx 修订号（注入检出变化后不再命中过期缓存）；
-- P90 detection_to_measure 空检出 + 容差 → 判不通过；
-- P91 分类 Prediction 经「保存结果」节点导出 classifications；
-- P92 RCNN fit 工业损失补丁以 try/finally 兜底恢复；
-- P93 项目窗口关闭被拒（训练中）时取消删除项目目录。
+- 工作台组合链连接上游实际匹配类型的输出槽（多输出节点非首位输出）；
+- 执行器缓存键纳入 ctx 修订号（注入检出变化后不再命中过期缓存）；
+- detection_to_measure 空检出 + 容差 → 判不通过；
+- 分类 Prediction 经「保存结果」节点导出 classifications；
+- RCNN fit 工业损失补丁以 try/finally 兜底恢复；
+- 项目窗口关闭被拒（训练中）时取消删除项目目录。
 """
 
 import json
@@ -363,13 +363,13 @@ class ProjectDeleteGuardTest(unittest.TestCase):
 # -*- coding: utf-8 -*-
 """V0.6.0 安装实测缺陷修复回归。
 
-- P-01 剪枝 worker done 行崩溃：pretrain_prune 返回的 result 含 "ckpt"
+- 剪枝 worker done 行崩溃：pretrain_prune 返回的 result 含 "ckpt"
   （整个网络对象），worker `_emit(event="done")` 的 json.dumps 崩溃 →
   子进程 exit 1、UI 报失败（而产物其实已落盘）。修复=emit 前剥离
   ckpt + `_emit` 对不可序列化对象降级兜底。
   回归：pre 模式端到端（真实子进程，分类小数据集）必须 returncode=0、
   done.result 不含 ckpt、dst 落盘——修复前该用例必现复现缺陷。
-- P-02 加速导出签名：modeltools `_export_engine` wrapper 缺 progress
+- 加速导出签名：modeltools `_export_engine` wrapper 缺 progress
   形参而调用处已传 → 必现 TypeError。回归=签名含 progress 且透传
   到引擎层 export_engine。
 """
@@ -393,7 +393,7 @@ from tests.synthetic import make_classification_dataset  # noqa: E402
 
 
 class EmitFallbackTest(unittest.TestCase):
-    """P-01a：_emit 遇不可序列化对象降级而不是崩溃。"""
+    """_emit 遇不可序列化对象降级而不是崩溃。"""
 
     def test_emit_tensor_result_degrades(self):
         import torch
@@ -421,7 +421,7 @@ class EmitFallbackTest(unittest.TestCase):
 
 
 class PreModeEndToEndTest(unittest.TestCase):
-    """P-01b：pre 模式端到端（真实子进程）——done 行与产物落盘。"""
+    """pre 模式端到端（真实子进程）——done 行与产物落盘。"""
 
     @classmethod
     def setUpClass(cls):
@@ -453,12 +453,12 @@ class PreModeEndToEndTest(unittest.TestCase):
         self.assertEqual(len(dones), 1)
         res = dones[0]["result"]
         self.assertEqual(res["status"], "applied")
-        self.assertNotIn("ckpt", res)  # P-01：网络对象不得走 stdout
+        self.assertNotIn("ckpt", res)  # 网络对象不得走 stdout
         self.assertTrue(dst.is_file())  # 产物落盘
 
 
 class ExportEngineWrapperTest(unittest.TestCase):
-    """P-02：加速导出 wrapper 接受并透传 progress。"""
+    """加速导出 wrapper 接受并透传 progress。"""
 
     def test_signature_accepts_progress(self):
         import inspect

@@ -229,6 +229,23 @@ class Executor:
                 if isinstance(v, (ImageList, ResultList)) and len(v) != 1}
 
     @staticmethod
+    def _scalarize_singletons(inputs: dict) -> dict:
+        """单元素集合解包：对齐"单张=ImageData"端口契约。
+
+        ImageList len==1 → 其首项（ImageData）；ResultList len==1 → 该项
+        value（剥掉 ResultItem 壳）。0 张/多张保持集合，交并行映射处理。
+        """
+        out = {}
+        for k, v in inputs.items():
+            if isinstance(v, ImageList) and len(v) == 1:
+                out[k] = v.items[0]
+            elif isinstance(v, ResultList) and len(v) == 1:
+                out[k] = v.items[0].value
+            else:
+                out[k] = v
+        return out
+
+    @staticmethod
     def _in_roi(inputs: dict, k: int) -> list | None:
         """第 k 张对应的原图矩形（优先取图像集合项的 roi_rect）。"""
         for v in inputs.values():
@@ -251,8 +268,9 @@ class Executor:
         return v
 
     def _invoke_node(self, cls, inputs: dict, params: dict) -> dict:
-        """节点调用入口：需要时先做多张集合的逐张映射（并行输入语义）。"""
+        """节点调用入口：先解包单元素集合，多张集合再逐张映射（并行输入语义）。"""
         if not getattr(cls, "HANDLES_LIST", False):
+            inputs = self._scalarize_singletons(inputs)
             bundles = self._bundles(inputs)
             if bundles:
                 return self._map_over(cls, inputs, params, bundles)
@@ -283,7 +301,7 @@ class Executor:
             try:
                 out = cls().run(sub, params, self.ctx)
             except Exception as e:
-                # 再抛（上下文并入消息，由上层统一转译）——P-2 登记
+                # 再抛（上下文并入消息，由上层统一转译）
                 raise ValueError(f"第 {k} 张执行失败：{e}") from None
             for name, v in out.items():
                 is_image = any(p.name == name and p.type == "image"

@@ -395,7 +395,7 @@ class TrainingWindowLockTest(unittest.TestCase):
         self.assertIn("min_ms: int = 700", src)
 
     def test_per_class_table_no_stretch(self):
-        # 0.7.6 P-1 拆分：逐类表构建在 panels/train_page.py（锁随迁）
+        # 0.7.6 页级拆分：逐类表构建在 panels/train_page.py（锁随迁）
         src = Path("xccv/training/panels/train_page.py").read_text(
             encoding="utf-8")
         self.assertIn("setStretchLastSection(False)", src)
@@ -403,7 +403,7 @@ class TrainingWindowLockTest(unittest.TestCase):
         self.assertIn("ScrollPerPixel", src)
 
     def test_split_donut_live_rebind(self):
-        # 0.7.6 P-1 拆分：划分环状图实时重绘在 panels/info_page.py（锁随迁）
+        # 0.7.6 页级拆分：划分环状图实时重绘在 panels/info_page.py（锁随迁）
         src = Path("xccv/training/panels/info_page.py").read_text(
             encoding="utf-8")
         self.assertIn("par_train_ratio.valueChanged.connect("
@@ -479,12 +479,12 @@ class PerClassTableOffscreenTest(unittest.TestCase):
         from PyQt5.QtWidgets import QApplication
 
         _app = QApplication.instance() or QApplication([])
-        # 0.7.6 P-1 拆分：锁随迁到逐类表所在面板
+        # 0.7.6 页级拆分：锁随迁到逐类表所在面板
         src = Path("xccv/training/panels/train_page.py").read_text(
             encoding="utf-8")
         self.assertNotIn("setStretchLastSection(True)", src)
         # offscreen 不构建 ProjectWindow（matplotlib 重）；以源码锁为准，
-        # 行为断言在实测验收（清单 §九）执行
+        # 行为断言在实测验收清单执行
 
 
 class PreviewOpsTest(unittest.TestCase):
@@ -934,7 +934,7 @@ class TextTrimLockTest(unittest.TestCase):
 
 
 class TrImportLockTest(unittest.TestCase):
-    """P248 回归锁：复判与回流 / A/B 比对对话框在 zh 模式构造即崩
+    """回归锁：复判与回流 / A/B 比对对话框在 zh 模式构造即崩
     （tr 漏导入 NameError 导致的崩溃）。
     构造即触发 _reload_table→_refresh_stats 与 lbl_a 文案两条崩溃路径。"""
 

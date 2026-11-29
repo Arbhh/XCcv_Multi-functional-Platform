@@ -1,0 +1,365 @@
+# -*- coding: utf-8 -*-
+"""V0.8.4 服务硬化契约：metrics 只读凭据 / health 分级 / WS 限帧限速 /
+跨机脱敏 / config ACL / defectgen 会话令牌 / C# Demo Key 不走命令行。
+
+全部离线 CPU（假模型直插 manager 池），不依赖真实权重与 GPU。
+"""
+
+import inspect
+import os
+import threading
+import time
+import unittest
+from dataclasses import asdict
+from pathlib import Path
+from unittest import mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import numpy as np
+from fastapi.testclient import TestClient
+
+from xccv.service.api import deps
+from xccv.service.config import ServiceConfig, tighten_file_acl
+from xccv.service.main import create_app
+from xccv.service.core.model_manager import ModelEntry
+from xccv.service.security import sanitize_error
+
+_KEY = "harden-key"
+_MKEY = "metrics-readonly-key"
+_LOOPBACK = {"127.0.0.1", "localhost", "::1", "testclient"}
+
+
+class _FakeModel:
+    task = "detection"
+
+    def predict(self, image, conf=0.25, iou=0.45):
+        from xccv.engine.models.base import Prediction
+
+        h, w = image.shape[:2]
+        return Prediction(labels=[1], scores=[0.9],
+                          boxes=[[w * 0.25, h * 0.25, w * 0.5, h * 0.5]],
+                          masks=None)
+
+
+def _cfg(**kw) -> ServiceConfig:
+    kw.setdefault("api_key", _KEY)
+    kw.setdefault("metrics_key", _MKEY)
+    return ServiceConfig(**kw)
+
+
+def _register(app, model_id="t-1") -> None:
+    app.state.manager._entries[model_id] = ModelEntry(
+        model_id=model_id, alias="t", path="fake.pt", model=_FakeModel(),
+        task="detection", classes=["a"], device="cpu", loaded_at=time.time())
+
+
+def _png_bytes(w=32, h=32) -> bytes:
+    import cv2
+
+    ok, buf = cv2.imencode(".png", np.zeros((h, w, 3), np.uint8))
+    assert ok
+    return buf.tobytes()
+
+
+class MetricsEndpointTest(unittest.TestCase):
+    """/metrics：只读凭据保护 + Prometheus 文本契约。"""
+
+    def setUp(self):
+        self.app = create_app(_cfg())
+        _register(self.app)
+        self.c = TestClient(self.app)
+
+    def test_auth(self):
+        r = self.c.get("/metrics")
+        self.assertEqual(r.status_code, 401)
+        r = self.c.get("/metrics", headers={"X-XCcv-Key": "wrong"})
+        self.assertEqual(r.status_code, 401)
+        self.assertEqual(self.c.get(
+            "/metrics", headers={"X-XCcv-Key": _MKEY}).status_code, 200)
+        # 主 Key 亦可读（运维便利），但只读 Key 不能反过来调业务端点
+        self.assertEqual(self.c.get(
+            "/metrics", headers={"X-XCcv-Key": _KEY}).status_code, 200)
+        r = self.c.get("/v1/models/status", headers={"X-XCcv-Key": _MKEY})
+        self.assertEqual(r.status_code, 401)
+
+    def test_bearer_authorization(self):
+        """Prometheus/Grafana 生态默认的 Authorization: Bearer 通道。"""
+        r = self.c.get("/metrics",
+                       headers={"Authorization": f"Bearer {_MKEY}"})
+        self.assertEqual(r.status_code, 200)
+        r = self.c.get("/metrics", headers={"Authorization": "Bearer wrong"})
+        self.assertEqual(r.status_code, 401)
+
+    def test_prometheus_text_shape(self):
+        self.c.get("/v1/health")
+        body = self.c.get("/metrics", headers={"X-XCcv-Key": _MKEY}).text
+        self.assertIn("# TYPE xccv_requests_total counter", body)
+        self.assertIn('xccv_requests_total{endpoint="/v1/health"', body)
+        self.assertIn("# TYPE xccv_models_loaded gauge", body)
+        self.assertIn(f"xccv_models_loaded 1", body)
+        self.assertIn("uptime_seconds", body)
+
+    def test_infer_histogram_recorded(self):
+        r = self.c.post("/v1/infer/image", headers={"X-XCcv-Key": _KEY},
+                        files={"image": ("a.png", _png_bytes(), "image/png")},
+                        data={"model_id": "t-1"})
+        self.assertEqual(r.status_code, 200)
+        body = self.c.get("/metrics", headers={"X-XCcv-Key": _MKEY}).text
+        self.assertIn("# TYPE xccv_infer_seconds histogram", body)
+        self.assertIn('xccv_infer_seconds_count{endpoint="image"} 1', body)
+        self.assertIn("# TYPE xccv_model_load_seconds histogram", body)
+
+    def test_reject_counter(self):
+        self.app.state.gate = threading.BoundedSemaphore(1)
+        self.app.state.gate.acquire()   # 占满单槽闸门（模拟推理执行中）
+        try:
+            r = self.c.post("/v1/infer/image", headers={"X-XCcv-Key": _KEY},
+                            files={"image": ("a.png", _png_bytes(), "image/png")},
+                            data={"model_id": "t-1"})
+            self.assertEqual(r.status_code, 429)
+        finally:
+            self.app.state.gate.release()
+        body = self.c.get("/metrics", headers={"X-XCcv-Key": _MKEY}).text
+        self.assertIn('xccv_rejected_total{reason="queue_full"}', body)
+
+
+class HealthTierTest(unittest.TestCase):
+    """/v1/health 详情分级：回环全量 / 跨机剥离 / 可选整体上锁。"""
+
+    def _client(self, cfg):
+        app = create_app(cfg)
+        _register(app)
+        return TestClient(app)
+
+    def test_auto_strips_for_remote(self):
+        h = self._client(_cfg()).get("/v1/health").json()
+        self.assertEqual(h["detail"], "minimal")
+        self.assertNotIn("gpu", h)
+        self.assertNotIn("device", h)
+        # 探活兼容：存活信号与版本恒在
+        self.assertEqual(h["status"], "ok")
+        self.assertEqual(h["api_version"], 1)
+        self.assertTrue(h["version"])
+
+    def test_auto_full_for_loopback(self):
+        app = create_app(_cfg())
+        _register(app)
+        c = TestClient(app)
+        with mock.patch.object(deps, "_LOOPBACK_HOSTS", _LOOPBACK):
+            h = c.get("/v1/health").json()
+        self.assertEqual(h["detail"], "full")
+        self.assertIn("device", h)
+        self.assertIn("loaded_models", h)
+
+    def test_forced_modes(self):
+        h = self._client(_cfg(health_detail="full")).get("/v1/health").json()
+        self.assertEqual(h["detail"], "full")
+        self.assertIn("gpu", h)
+        app = create_app(_cfg(health_detail="minimal"))
+        c = TestClient(app)
+        with mock.patch.object(deps, "_LOOPBACK_HOSTS", _LOOPBACK):
+            h = c.get("/v1/health").json()
+        self.assertEqual(h["detail"], "minimal")
+        self.assertNotIn("gpu", h)
+
+    def test_require_key_mode(self):
+        app = create_app(_cfg(health_require_key=True))
+        c = TestClient(app)
+        self.assertEqual(c.get("/v1/health").status_code, 401)
+        self.assertEqual(c.get(
+            "/v1/health", headers={"X-XCcv-Key": _MKEY}).status_code, 200)
+        self.assertEqual(c.get(
+            "/v1/health", headers={"X-XCcv-Key": _KEY}).status_code, 200)
+
+    def test_config_defaults(self):
+        d = asdict(ServiceConfig())
+        for k in ("metrics_key", "health_detail", "health_require_key",
+                  "ws_max_frame_mb", "ws_rate_limit"):
+            self.assertIn(k, d)
+        self.assertEqual(d["health_detail"], "auto")
+        self.assertFalse(d["health_require_key"])
+
+
+class SanitizeErrorTest(unittest.TestCase):
+    """跨机脱敏：绝对路径不外泄，回环原文保留。"""
+
+    def test_masks_paths(self):
+        self.assertNotIn("E:", sanitize_error(
+            "路径不在白名单内：E:\\secret\\dir（允许目录：D:\\models）"))
+        self.assertNotIn("C:", sanitize_error("open failed: C:/Users/fox/a.pt"))
+        self.assertNotIn("\\\\server", sanitize_error("unc \\\\server\\share\\m.pt"))
+        self.assertNotIn("/home", sanitize_error("missing /home/user/weights.pt"))
+        self.assertIn("<path>", sanitize_error("加载失败: D:\\x\\y.pt 不存在"))
+
+    def test_keeps_plain_text(self):
+        self.assertEqual(sanitize_error("模型未加载或已卸载: t-1"),
+                         "模型未加载或已卸载: t-1")
+
+    def test_unhandled_sanitized_for_remote(self):
+        app = create_app(_cfg(model_dirs=[r"D:\models"], allow_any_path=False))
+        c = TestClient(app)
+        r = c.post("/v1/models/load", headers={"X-XCcv-Key": _KEY},
+                   json={"path": r"E:\其他目录\ghost.pt"})
+        self.assertEqual(r.status_code, 403)
+        self.assertNotIn(":", r.json()["message"].replace("<path>", ""))
+        # 白名单目录本身也不下发
+        self.assertNotIn("D:\\models", r.json()["message"])
+
+
+class WsHardeningTest(unittest.TestCase):
+    """WS 通道：帧体积/帧率超限按语义码断连；gate 释放不抛裸异常。"""
+
+    def _connect(self, cfg, **limits):
+        app = create_app(_cfg(**limits))
+        _register(app)
+        return TestClient(app)
+
+    def test_oversize_frame_closed_1009(self):
+        c = self._connect(_cfg, ws_max_frame_mb=0.001)
+        with c.websocket_connect("/v1/ws/infer") as ws:
+            ws.send_text('{"api_key": "%s", "model_id": "t-1"}' % _KEY)
+            self.assertTrue(ws.receive_json().get("ok"))
+            ws.send_bytes(b"x" * 4096)
+            denial = ws.receive_json()
+            self.assertEqual(denial.get("code"), 1009)
+            with self.assertRaises(Exception) as ctx:
+                while True:
+                    ws.receive_json()
+            self.assertEqual(getattr(ctx.exception, "code", None), 1009)
+
+    def test_rate_limit_closed_1013(self):
+        c = self._connect(_cfg, ws_rate_limit=2)
+        with c.websocket_connect("/v1/ws/infer") as ws:
+            ws.send_text('{"api_key": "%s", "model_id": "t-1"}' % _KEY)
+            self.assertTrue(ws.receive_json().get("ok"))
+            for _ in range(2):   # 前两帧走正常路径（假图失败也计数入窗）
+                ws.send_bytes(b"not-an-image")
+                self.assertIsNone(ws.receive_json().get("code"))
+            ws.send_bytes(b"third")
+            denial = ws.receive_json()
+            self.assertEqual(denial.get("code"), 1013)
+            with self.assertRaises(Exception) as ctx:
+                while True:
+                    ws.receive_json()
+            self.assertEqual(getattr(ctx.exception, "code", None), 1013)
+
+    def test_unlimited_when_zero(self):
+        c = self._connect(_cfg, ws_rate_limit=0, ws_max_frame_mb=0)
+        with c.websocket_connect("/v1/ws/infer") as ws:
+            ws.send_text('{"api_key": "%s", "model_id": "t-1"}' % _KEY)
+            self.assertTrue(ws.receive_json().get("ok"))
+            # 无上限：不因体积断连（解码失败仅回错误帧）
+            ws.send_bytes(b"x" * 8192)
+            self.assertIsNotNone(ws.receive_json())
+
+
+class ConfigAclTest(unittest.TestCase):
+    """密钥落盘文件 ACL 收紧：Windows 生效，其它平台安全跳过。"""
+
+    def test_tighten_best_effort(self):
+        import tempfile
+
+        p = Path(tempfile.gettempdir()) / "xccv_acl_probe.json"
+        p.write_text('{"k": "v"}', encoding="utf-8")
+        try:
+            ok = tighten_file_acl(p)
+            if os.name == "nt":
+                self.assertTrue(ok)
+                self.assertEqual(p.read_text(encoding="utf-8"), '{"k": "v"}')
+            else:
+                self.assertFalse(ok)
+        finally:
+            p.unlink(missing_ok=True)
+
+
+class DefectgenTokenTest(unittest.TestCase):
+    """缺陷生成工作台会话令牌：默认开启，握手确认，/api/health 恒开放。"""
+
+    @classmethod
+    def setUpClass(cls):
+        import xccv.defectgen.backend.app as dg
+
+        cls.dg = dg
+        cls.c = TestClient(dg.app)
+
+    def test_token_enforced_and_handshake(self):
+        self.dg.set_session_token("sess-tok")
+        try:
+            r = self.c.get("/api/sam_status")
+            self.assertEqual(r.status_code, 401)
+            r = self.c.get("/api/sam_status",
+                           headers={"X-XCcv-Session": "wrong"})
+            self.assertEqual(r.status_code, 401)
+            r = self.c.get("/api/sam_status",
+                           headers={"X-XCcv-Session": "sess-tok"})
+            self.assertEqual(r.status_code, 200)
+            # 探活恒开放；握手端点带令牌返回 200
+            self.assertEqual(self.c.get("/api/health").status_code, 200)
+            r = self.c.get("/api/session",
+                           headers={"X-XCcv-Session": "sess-tok"})
+            self.assertEqual(r.status_code, 200)
+            self.assertTrue(r.json()["token_required"])
+        finally:
+            self.dg.set_session_token(None)
+
+    def test_token_disabled_open(self):
+        self.dg.set_session_token(None)
+        r = self.c.get("/api/sam_status")
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(self.c.get("/api/session").json()["token_required"])
+
+
+class BindSecurityTest(unittest.TestCase):
+    """非回环绑定二次收口：CLI --host 覆盖在 __post_init__ 之后，
+    最终绑定地址必须重新判定 allow_any_path。"""
+
+    def test_loopback_keeps_semantics(self):
+        from xccv.service.main import enforce_bind_security
+
+        cfg = _cfg(allow_any_path=True)
+        enforce_bind_security(cfg, "127.0.0.1")
+        self.assertTrue(cfg.allow_any_path)
+
+    def test_non_loopback_forces_whitelist(self):
+        from xccv.service.main import enforce_bind_security
+
+        cfg = _cfg(allow_any_path=True, model_dirs=[])
+        enforce_bind_security(cfg, "0.0.0.0")
+        self.assertFalse(cfg.allow_any_path)
+        # 显式白名单语义不受影响
+        cfg2 = _cfg(allow_any_path=True, model_dirs=["D:\\pub"])
+        enforce_bind_security(cfg2, "0.0.0.0")
+        self.assertFalse(cfg2.allow_any_path)
+
+    def test_main_calls_guard(self):
+        src = inspect.getsource(
+            __import__("xccv.service.main", fromlist=["main"]).main)
+        self.assertIn("enforce_bind_security(cfg, host)", src)
+
+
+class DemoKeyDispatchTest(unittest.TestCase):
+    """源码锁：C# Demo 的 Key 只走环境变量/stdin，命令行不再透传。"""
+
+    def test_launch_env_helper(self):
+        from xccv import deploy_platform
+
+        env = deploy_platform._demo_env("abc")
+        self.assertEqual(env["XCCV_API_KEY"], "abc")
+        self.assertIn("PATH", env)
+
+    def test_no_key_on_command_line(self):
+        import xccv.deploy_platform as dp
+
+        src = inspect.getsource(dp)
+        self.assertNotIn('"--key"', src)
+        cs = (Path(__file__).resolve().parents[1]
+              / "xccv" / "service" / "csharp" / "Demo" / "XCcvDemo.cs")
+        text = cs.read_text(encoding="utf-8")
+        self.assertNotIn('"--key"', text)
+        self.assertIn("XCCV_API_KEY", text)
+        self.assertIn("IsInputRedirected", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

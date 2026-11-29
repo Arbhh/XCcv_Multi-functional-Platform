@@ -18,6 +18,7 @@ import logging
 log = logging.getLogger(__name__)
 import base64
 import glob
+import hmac
 import importlib.util
 import json
 import math
@@ -78,6 +79,49 @@ _JOBS_LOCK = threading.Lock()
 JOB_TTL_S = 2 * 3600        # 已完成作业保留时长（过期在下次启动作业时清理）
 JOB_TABLE_CAP = 100         # 作业表条目上限（超出先丢最旧的已完成作业）
 MAX_RUNNING_JOBS = 2        # 并发批量作业上限（超出 429）
+
+
+# ---------------------------------------------------------------- 会话令牌
+# 本地合成工作台的数据接口防误触：Qt 壳每次开窗生成一次性令牌，经 URL 片段
+# 注入页面，前端全部 /api 请求带头 X-XCcv-Session；令牌不落盘、窗口关闭即失效。
+# 同机其它进程/页面拿不到片段值，无法调用数据接口。platform_data/defectgen/
+# config.json 的 session_token=false 可整体关闭（默认开）。
+
+_SESSION_TOKEN: str | None = None   # None=未启用
+
+
+def set_session_token(token: str | None) -> None:
+    """Qt 壳在服务开始监听前注入；None 关闭校验。"""
+    global _SESSION_TOKEN
+    _SESSION_TOKEN = token
+
+
+def _read_studio_config() -> dict:
+    """工作台配置：platform_data/defectgen/config.json，缺字段走默认。"""
+    try:
+        from ...app_paths import app_root
+
+        p = app_root() / "platform_data" / "defectgen" / "config.json"
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def session_token_enabled() -> bool:
+    return bool(_read_studio_config().get("session_token", True))
+
+
+@app.middleware("http")
+async def session_guard(request, call_next):
+    """/api 数据接口会话校验；/api/health 与静态页面保持开放（探活/加载 UI）。"""
+    if _SESSION_TOKEN and request.url.path.startswith("/api/") \
+            and request.url.path != "/api/health":
+        provided = request.headers.get("X-XCcv-Session", "")
+        if not hmac.compare_digest(provided, _SESSION_TOKEN):
+            return JSONResponse({"detail": "会话令牌缺失或无效，请从平台窗口打开"},
+                                status_code=401)
+    return await call_next(request)
 
 
 # ---------------------------------------------------------------- SAM 三档引擎
@@ -766,6 +810,14 @@ def _purge_jobs_locked() -> None:
         _JOBS.pop(oldest, None)
 
 
+def _sanitize_upload_name(name) -> str:
+    """files 模式上传文件名净化：剥掉路径成分（防穿越写盘），缺名给默认值。"""
+    s = os.path.basename(str(name or "").replace("\\", "/")).strip()
+    if not s or s in (".", ".."):
+        s = "bg.png"
+    return s
+
+
 def _run_batch(job_id: str, req: BatchReq):
     job = _JOBS[job_id]
     try:
@@ -782,8 +834,9 @@ def _run_batch(job_id: str, req: BatchReq):
                 p = _paths[idx]
                 return cv2.imdecode(np.fromfile(p, dtype=np.uint8), cv2.IMREAD_COLOR), os.path.basename(p)
         else:
-            items = [(b64_to_img(f["b64"]), f["name"]) for f in req.background.get("files", [])]
-            paths = [f["name"] for f in req.background.get("files", [])]
+            items = [(b64_to_img(f["b64"]), _sanitize_upload_name(f.get("name")))
+                     for f in req.background.get("files", [])]
+            paths = [b for _img, b in items]
 
             def load(idx, _items=items):
                 return _items[idx]
@@ -814,7 +867,7 @@ def _run_batch(job_id: str, req: BatchReq):
                     continue
                 notes: list = []
                 out = render_scene(img, assets, insts, notes)
-                stem = os.path.splitext(bname)[0]
+                stem = os.path.splitext(bname)[0] or "bg"   # bname 已净化无路径成分
                 data, ext, _ = encode_image(out, req.format, req.quality)
                 out_path = os.path.join(req.output_dir, stem + "_synth" + ext)
                 with open(out_path, "wb") as f:
@@ -882,6 +935,12 @@ async def api_batch_cancel(jid: str):
 @app.get("/api/health")
 async def health():
     return {"ok": True}
+
+
+@app.get("/api/session")
+async def api_session():
+    """会话握手：令牌校验通过即 200（前端启动期确认数据通道就绪）。"""
+    return {"ok": True, "token_required": bool(_SESSION_TOKEN)}
 
 
 # ---------------------------------------------------------------- 静态前端（必须最后挂载，避免遮蔽 /api 路由）

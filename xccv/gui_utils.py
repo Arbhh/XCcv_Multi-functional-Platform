@@ -8,6 +8,7 @@ GUI 入口统一先调用 ensure_console_streams() 兜底重定向。
 
 import os
 import sys
+import threading
 from datetime import datetime
 from pathlib import Path
 import logging
@@ -70,16 +71,22 @@ def apply_app_font(app) -> None:
 
 
 def install_excepthook(context: str) -> None:
-    """未捕获异常写入 crash.log 与平台日志并弹窗提示，避免 GUI 进程静默失败。"""
+    """未捕获异常写入 crash.log 与平台日志并弹窗提示，避免 GUI 进程静默失败。
+
+    仅主线程弹模态：后台线程的未捕获异常（threading.excepthook 不接管
+    QThread/裸线程的场景）若也弹窗会从非 GUI 线程弹模态——阻塞或崩溃，
+    只记日志留痕。
+    """
 
     def _hook(tp, val, tb):
         import logging
+        import threading
         import traceback
 
         text = "".join(traceback.format_exception(tp, val, tb))
         try:
             logging.getLogger("xccv.crash").critical(
-                f"未捕获异常（{context}）\n{text}")
+                f"未捕获异常（{context}，线程={threading.current_thread().name}）\n{text}")
         except Exception:
             pass  # 三有豁免：崩溃上报自身失败不得再抛（防递归）
         path = crash_log_path()
@@ -91,7 +98,8 @@ def install_excepthook(context: str) -> None:
         try:
             from PyQt5.QtWidgets import QApplication, QMessageBox
 
-            if QApplication.instance() is not None:
+            if QApplication.instance() is not None and \
+                    threading.current_thread() is threading.main_thread():
                 QMessageBox.critical(
                     None, "XCcv 发生错误",
                     f"{context}\n\n{tp.__name__}: {val}\n\n详细堆栈已保存到：\n{path}")
@@ -99,6 +107,11 @@ def install_excepthook(context: str) -> None:
             pass  # 三有豁免：崩溃弹窗失败无更高层兜底（防递归）
 
     sys.excepthook = _hook
+    if hasattr(threading, "excepthook"):
+        def _thread_hook(args):
+            _hook(args.exc_type, args.exc_value, args.exc_traceback)
+
+        threading.excepthook = _thread_hook
 
 
 def install_freeze_watchdog(threshold_ms: int = 200, heartbeat_ms: int = 50):
@@ -107,9 +120,9 @@ def install_freeze_watchdog(threshold_ms: int = 200, heartbeat_ms: int = 50):
     心跳：主线程 QTimer 每 heartbeat_ms 触发一次喂 threading.Event；
     监视线程：超过 threshold_ms 没等到心跳即判定卡顿——开始时记录一次
     "卡顿开始"+主线程栈顶三帧，心跳恢复时补记"卡顿结束+时长"
-    （写入 logs/freeze_watchdog.log，异常必须留痕，P75 纪律）。
+    （写入 logs/freeze_watchdog.log，异常必须留痕）。
 
-    负载纪律（R3 约定）：一个 50ms 级 daemon 线程 + 主线程低频 QTimer，
+    负载纪律：一个 50ms 级 daemon 线程 + 主线程低频 QTimer，
     无轮询数据库/文件，不构成常驻性能负载；主要入口统一装配。
     返回 stop() 卸载函数（测试用）。
 
@@ -213,7 +226,7 @@ _WATCHDOG_KEEPALIVE: list = []  # [(QTimer, Thread, state)]；state["armed"] 供
 
 
 def auto_cleanup_thread(owner, attr: str, thread):
-    """QThread 卫生收尾（A-3 模式）。
+    """QThread 卫生收尾。
 
     finished→安全置 None（owner 线程队列投递；owner 先亡自动断开）+
     finished→deleteLater 释放 Qt 底层对象。thread 参数须显式传入

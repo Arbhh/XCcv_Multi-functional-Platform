@@ -1,11 +1,11 @@
-"""训练平台测试：3 个历史测试模块的合并模块。
+"""训练平台测试：4 个历史测试模块的合并模块。
 
 由以下模块按域合并而成，用例逐段原样迁移、断言未改：
 - test_training_platform
 - test_training_history
 - test_qt_slots
+- test_trn_service_misc（拆并）
 """
-
 
 # == 来源模块：test_training_platform ==
 """训练平台测试：项目存取、数据集统计、训练线程端到端（真实训练 1 轮）、窗口构建。"""
@@ -880,6 +880,30 @@ class PhaseStatusMessageTest(unittest.TestCase):
         self.assertEqual(d.phase_status.text(), "")
         self.assertTrue(d.phase_status.isHidden())
 
+
+if __name__ == '__main__':
+    unittest.main()
+
+# == 来源模块：test_trn_service_misc（拆并） ==
+class TrainingWaitDialogTest(unittest.TestCase):
+    """打开项目改为顶部悬浮胶囊提示（对齐标注平台横幅）。
+
+    弹窗样式要求：两行模态弹窗不符预期——单行提示、去"首次加载"字样、
+    半透明、颜色与标注平台微差（training_window._open_project）。
+    """
+
+    def test_wait_dialog_in_open_project(self):
+        import xccv.training.training_window as tw
+
+        src = Path(tw.__file__).read_text(encoding="utf-8")
+        # V0.7.2 i18n：横幅文案走 tr()——锁 tr 键与插值结构
+        self.assertIn("{tr('正在打开项目')}「{name}」…", src)
+        self.assertIn("openProjectBanner", src)
+        self.assertIn("rgba(", src)                      # 半透明背景
+        self.assertIn("border-radius: 12px", src)        # 圆角胶囊
+        self.assertIn("QApplication.processEvents()", src)
+        self.assertNotIn("首次打开需加载深度学习组件", src)  # 字样去除
+        self.assertNotIn("QDialog(self)", src)           # 不再是模态弹窗
 
 if __name__ == '__main__':
     unittest.main()

@@ -265,7 +265,7 @@ class PreflightTest(unittest.TestCase):
 
 # == 来源模块：test_data_contracts ==
 """数据契约测试：labelme JSON → 内部标注 → YOLO 行的往返一致性，
-以及流程图 IR 的端口 schema 拒绝语义（评审建议的契约回归锁）。
+以及流程图 IR 的端口 schema 拒绝语义（契约回归锁）。
 
 这些测试锁住"标注格式"与"流程图结构"两条对外数据契约：
 改动任何一侧的序列化/校验行为时，必须显式更新本文件并说明原因。
@@ -439,13 +439,13 @@ class FlowSchemaContract(unittest.TestCase):
             Executor(g).validate()
 
 # == 来源模块：test_v073_round16 ==
-"""回归锁：遗留待办 §二/§三/§四 + SubspaceAD。
+"""回归锁：复盘口径/分数语义/免训练范式 + SubspaceAD。
 
-- §二 复盘统一口径：batch_match ANOMALY 图像级弱 GT（OK 过检/NG 漏检/
+- 复盘统一口径：batch_match ANOMALY 图像级弱 GT（OK 过检/NG 漏检/
   NG 检出=正确）、分类对错分组；review_logic 徽章/统计行随任务改字；
-- §三 分数语义：BaseModel.score_semantics 元数据、ANOMALY z 语义覆写、
+- 分数语义：BaseModel.score_semantics 元数据、ANOMALY z 语义覆写、
   阈值面板动态轴（无上界）、result_json additive 键；
-- §四 免训练范式：registry MODEL_META、阶段化进度编码（1/2/3）、
+- 免训练范式：registry MODEL_META、阶段化进度编码（1/2/3）、
   TrainConfig.model_params、阶段化进度回调；
 - SubspaceAD：PCA 数学核心（两遍流式拟合/重构残差）、层选择、聚合、
   发现链、注册项（骨干权重缺失时数学项照测）。
@@ -510,7 +510,7 @@ def _res(path: str, score=None, dets=None, classifications=None):
 
 
 class AnomalyImageLevelTest(unittest.TestCase):
-    """§二：ANOMALY 图像级口径（来源目录 = 弱 GT）。"""
+    """ANOMALY 图像级口径（来源目录 = 弱 GT）。"""
 
     def test_ok_ng_groups(self):
         results = [
@@ -562,7 +562,7 @@ class AnomalyImageLevelTest(unittest.TestCase):
 
 
 class ClassificationImageLevelTest(unittest.TestCase):
-    """§二：分类对/错分组（预测类别 vs 目录真值）。"""
+    """分类对/错分组（预测类别 vs 目录真值）。"""
 
     def test_correct_wrong_groups(self):
         results = [
@@ -592,7 +592,7 @@ class ClassificationImageLevelTest(unittest.TestCase):
 
 
 class ScoreSemanticsTest(unittest.TestCase):
-    """§三：分数语义元数据。"""
+    """分数语义元数据。"""
 
     def test_base_default(self):
         from xccv.engine.models.base import BaseModel
@@ -651,7 +651,7 @@ class ScoreSemanticsTest(unittest.TestCase):
 
 
 class FreeTrainModeTest(unittest.TestCase):
-    """§四：免训练范式引擎侧契约。"""
+    """免训练范式引擎侧契约。"""
 
     def test_train_config_model_params(self):
         from xccv.engine.models.base import TrainConfig

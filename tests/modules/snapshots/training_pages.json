@@ -366,6 +366,7 @@
   "QLabel“—”",
   "QLabel“—”",
   "QProgressBar",
+  "QLabel[hint]",
   "QGroupBox“训练曲线”",
   "QLabel[hint]“mAP/mAR：R-CNN 族为 IoU 0.<N>/<M>.<N>/<M>.50 三档平均；YOLO 族为 AP@50 与召回率；分类为 Top-1”",
   "QLabel[hint]“免训练范式无损失曲线；下方指标曲线为 AUROC”",

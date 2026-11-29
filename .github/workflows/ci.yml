@@ -5,12 +5,10 @@ on:
     branches: [master]
     paths-ignore:
       - 'docs/**'
-      - '**.md'
   pull_request:
     branches: [master]
     paths-ignore:
       - 'docs/**'
-      - '**.md'
   workflow_dispatch:
 
 jobs:
@@ -56,6 +54,10 @@ jobs:
       # 逐模块子进程隔离（单进程连跑全套 Qt 测试在 Windows 上会撞资源表上限）
       - name: Run unit tests
         run: python tools/run_tests.py
+
+      # 文档对账（README/SECURITY 口径 + 版本矩阵；纯静态解析不依赖 torch）
+      - name: Doc reconcile
+        run: python tools/doc_reconcile.py
 
       # i18n 对账审计（报告制，不阻断；报告随日志输出供增量补表）
       - name: i18n audit (report, non-blocking)

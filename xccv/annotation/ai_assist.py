@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
 """AI 智能标注引擎：SAM2 / MobileSAM 经 ultralytics 预测器直连。
 
-选型（R4 修订：GPU 环境已到位，onnxruntime 仅 CPU EP——改为 ultralytics 原生
+选型（GPU 环境已到位，onnxruntime 仅 CPU EP——改为 ultralytics 原生
 SAM 预测器，编码走 GPU/CPU 均可，与训练/推理共用同一依赖，无新 wheels）：
 - 默认质量档 **SAM2.1 Hiera-Tiny**（引擎权重目录 sam/sam2.1_t.pt，~74MB）；
 - 轻量档 **MobileSAM**（引擎权重目录 sam/mobile_sam.pt，~40MB）。
 档位权重缺失时仍可选中（界面标注"未下载，选中后自动下载"），选中后经统一下
 载器运行时补齐（多源/超时/校验与训练链路同口径）；接管失败给原中文指引。
 
-性能契约（G-8 验收口径）：
+性能契约：
 - **编码器按图缓存**：predictor.set_image 一次，之后逐次点提示只跑轻量解码器
   （canvas 侧再按 image.tobytes() 缓存嵌入，切图才重算）；
 - 解码（点提示）毫秒~百毫秒级；编码 GPU ~百毫秒级 / CPU 数秒（一次性）。

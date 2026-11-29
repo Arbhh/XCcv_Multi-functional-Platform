@@ -1,4 +1,4 @@
-"""训练平台窗口（组合根，0.7.6 P-1 页级拆分）：
+"""训练平台窗口（组合根，0.7.6 页级拆分）：
 - TrainingWindow：项目列表窗口（项目卡片墙：创建 / 打开 / 删除）
 - ProjectWindow：项目窗口（组合根：信息页/Quick 面板/训练页/历史视图经
   panels 包 mixin 继承装配），每个项目一个独立窗口，支持多开；
@@ -368,7 +368,7 @@ class TrainingWindow(QMainWindow):
             window.raise_()
             return
         # 打开项目要加载深度学习组件（渲染卡数秒）——顶部悬浮胶囊提示
-        # （U1：对齐标注平台横幅样式，单行/半透明/圆角；颜色与标注平台
+        # （对齐标注平台横幅样式，单行/半透明/圆角；颜色与标注平台
         # 的琥珀底作微差取暗暖灰；V0.7）
         from ..i18n import tr
 
@@ -391,7 +391,7 @@ class TrainingWindow(QMainWindow):
         self._project_windows[name] = window
 
     def _show_busy_banner(self, text: str):
-        """顶部悬浮胶囊等待提示（打开项目/新建项目共用，U1 模式）。
+        """顶部悬浮胶囊等待提示（打开项目/新建项目共用）。
 
         返回 (banner, t0)；长任务结束后以 _finish_busy_banner 收尾。
         """
@@ -522,7 +522,7 @@ class TrainingWindow(QMainWindow):
     # ---- 创建 ----
     def _create_project(self):
         # 新建项目对话框要构建模型清单（触发深度学习组件加载，卡顿数秒）——
-        # 与打开项目同款悬浮提示（U1 模式复用）
+        # 与打开项目同款悬浮提示（复用）
         banner, t0 = self._show_busy_banner(tr("正在准备新建项目") + "…")
         try:
             dialog = CreateProjectDialog(self)

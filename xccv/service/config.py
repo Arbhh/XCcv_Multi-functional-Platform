@@ -4,11 +4,15 @@
 """
 
 import json
+import logging
+import os
 import secrets
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from ..app_paths import app_root
+
+log = logging.getLogger(__name__)
 
 SERVICE_DATA_DIR = app_root() / "platform_data" / "service"
 CONFIG_PATH = SERVICE_DATA_DIR / "config.json"
@@ -39,6 +43,11 @@ class ServiceConfig:
     max_batch: int = 32                     # 批量推理单请求张数上限（超出 400）
     max_upload_mb: float = 100.0            # 单请求体体积上限 MB（超出 413）
     max_pixels: int = 50_000_000            # 单图像素上限 w*h（超出 413）
+    metrics_key: str = ""                   # /metrics 只读凭据（空=首次启动自动生成）
+    health_detail: str = "auto"             # /v1/health 详情分级：auto/full/minimal
+    health_require_key: bool = False        # True 时健康检查也需凭据（探活方须带 Key）
+    ws_max_frame_mb: float = 64.0           # WS 单帧体积上限 MB（超出断连 1009；0=不限）
+    ws_rate_limit: int = 60                 # WS 单连接每秒帧数上限（超出断连 1013；0=不限）
 
     def __post_init__(self):
         # 非回环绑定强制收口：必须白名单 + 关闭任意路径放行（安全红线）
@@ -57,26 +66,71 @@ def load_config() -> ServiceConfig:
               "max_loaded_models", "queue_size", "infer_conf", "infer_iou",
               "timing_enabled", "max_infer_side", "min_loaded_models",
               "access_log", "log_level", "max_batch", "max_upload_mb",
-              "max_pixels"):
+              "max_pixels", "metrics_key", "health_detail", "health_require_key",
+              "ws_max_frame_mb", "ws_rate_limit"):
         if f in data:
             try:
                 setattr(cfg, f, data[f])
             except (TypeError, ValueError):
                 pass  # 坏值回退默认（留痕）
     cfg.__post_init__()
-    if not cfg.api_key:
-        cfg.api_key = generate_api_key()
+    if not cfg.api_key or not cfg.metrics_key:
+        if not cfg.api_key:
+            cfg.api_key = generate_api_key()
+        if not cfg.metrics_key:
+            cfg.metrics_key = generate_api_key()
         save_config(cfg)
     return cfg
 
 
 def save_config(cfg: ServiceConfig) -> None:
+    """原子写：先落临时文件再 os.replace——读侧（load_config/服务启动）永不
+    见到半截 JSON（GUI 与服务双写竞态下尤其重要）。"""
     SERVICE_DATA_DIR.mkdir(parents=True, exist_ok=True)
-    CONFIG_PATH.write_text(json.dumps(asdict(cfg), ensure_ascii=False, indent=1),
-                           encoding="utf-8")
+    tmp = CONFIG_PATH.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(asdict(cfg), ensure_ascii=False, indent=1),
+                   encoding="utf-8")
+    os.replace(tmp, CONFIG_PATH)
+    tighten_file_acl(CONFIG_PATH)
 
 
 def generate_api_key() -> str:
     return secrets.token_hex(16)
+
+
+def tighten_file_acl(path: Path) -> bool:
+    """密钥落盘文件权限收紧：去掉 ACL 继承，仅保留当前用户/SYSTEM/管理员组。
+
+    Windows icacls 实现；非 Windows 或命令不可用返回 False（尽力而为不阻断，
+    跨机部署的强约束由 TLS/反代文档另行交代）。
+    """
+    if os.name != "nt":
+        return False
+    try:
+        import subprocess
+
+        def _out(proc) -> str:
+            raw = proc.stdout or b""
+            for enc in ("utf-8", "mbcs"):
+                try:
+                    return raw.decode(enc).strip()
+                except (UnicodeDecodeError, LookupError):
+                    continue
+            return ""
+
+        who = _out(subprocess.run(["whoami"], capture_output=True, timeout=5))
+        if not who:
+            return False
+        r = subprocess.run(
+            ["icacls", str(path), "/inheritance:r", "/grant:r",
+             f"{who}:F", "*S-1-5-18:F", "*S-1-5-32-544:F"],
+            capture_output=True, timeout=15)
+        if r.returncode != 0:
+            log.debug("ACL 收紧未生效: %s",
+                      (r.stderr or b"").decode("utf-8", "ignore").strip()[:120])
+        return r.returncode == 0
+    except Exception:
+        log.debug("ACL 收紧失败（跳过）", exc_info=True)
+        return False
 
 

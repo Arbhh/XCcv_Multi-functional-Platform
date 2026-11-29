@@ -2,7 +2,7 @@
 
 线程安全约定：FastAPI sync 端点在线程池中并发执行——池级 RLock 保护
 注册表；每个模型自带 lock 串行其推理（同 model_id 同时只有一次 GPU 推理，
-与测试平台「批量期间禁 UI 线程并发推理」的 ToE3 防护同语义）。
+与测试平台「批量期间禁 UI 线程并发推理」防护同语义）。
 加载/推理一律经 engine.models.registry.load_model / model.predict，
 不复制任何引擎逻辑（服务是引擎的消费者，非改造者）。
 """
@@ -111,8 +111,9 @@ def _restore_prediction(pred, orig, scaled):
 
 
 class ModelManager:
-    def __init__(self, max_loaded: int = 3):
+    def __init__(self, max_loaded: int = 3, metrics=None):
         self._max = max(1, int(max_loaded))
+        self._metrics = metrics
         self._lock = threading.RLock()
         self._entries: dict[str, ModelEntry] = {}
         self._seq = itertools.count(1)
@@ -126,7 +127,7 @@ class ModelManager:
                 "model_id": e.model_id, "alias": e.alias, "task": e.task,
                 "device": e.device, "path": e.path, "params_mb": e.params_mb,
                 "loaded_at": e.loaded_at, "last_used": e.last_used,
-                # §三（V0.7.3）：对外分数语义随模型状态透出（additive）
+                # 对外分数语义随模型状态透出（追加契约键）
                 "score_semantics": dict(getattr(e.model, "score_semantics",
                                                 None) or {}),
             } for e in items]
@@ -197,6 +198,9 @@ class ModelManager:
             log.info("模型已加载: %s（%s，task=%s，%.1fs，约 %.1f MB 参数）%s",
                      entry.model_id, path.name, task, time.perf_counter() - t0,
                      entry.params_mb, _vram_line())
+            if self._metrics is not None:
+                self._metrics.observe("model_load_seconds", (),
+                                      time.perf_counter() - t0)
             if warmup:
                 self._warmup(entry)
             return entry

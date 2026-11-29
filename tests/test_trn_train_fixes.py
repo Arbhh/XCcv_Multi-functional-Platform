@@ -201,6 +201,7 @@ class DatasetTiledTest(unittest.TestCase):
 
         class _Sh:
             label = "sq"
+            shape_type = "rectangle"
             points = [[100.0, 100.0], [200.0, 200.0]]
 
             def bbox(self):
@@ -240,6 +241,52 @@ class DatasetTiledTest(unittest.TestCase):
             self.assertIsInstance(img, torch.Tensor)
             self.assertIn(img.shape[1], (300, 800))  # tile 或整图混入
             self.assertEqual(target["boxes"].reshape(-1, 4).shape[1], 4)
+
+    def test_tiled_boxes_shift_to_tile_local(self):
+        """偏移窗口内目标框 == 原坐标 − 偏移，且归属目标不丢失。"""
+        import cv2
+        import torch
+
+        from xccv.engine.models.rcnn import RcnnDataset
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            img = np.zeros((600, 800, 3), np.uint8)
+            cv2.rectangle(img, (350, 150), (550, 400), (255, 255, 255), -1)
+            p = root / "a.png"
+            cv2.imwrite(str(p), img)
+
+            class _Sh:
+                label = "sq"
+                shape_type = "rectangle"
+                points = [[350.0, 150.0], [550.0, 400.0]]
+
+                def bbox(self):
+                    return (350.0, 150.0, 550.0, 400.0)
+
+            class _S:
+                pass
+
+            s = _S()
+            s.image_path = str(p)
+            s.width, s.height = 800, 600
+            s.shapes = [_Sh()]
+            ds = RcnnDataset([s], ["sq"], TaskType.DETECTION, train=True,
+                             tiling={"tile": 300, "overlap": 0.0,
+                                     "bg_tile_keep": 0.0,
+                                     "mix_full_view": 0.0,
+                                     "min_visibility": 0.3})
+            checked = 0
+            for idx in range(len(ds)):
+                e = ds._entries[idx]
+                if e.x is None or (e.x, e.y) != (300, 0):
+                    continue
+                boxes = ds[idx][1]["boxes"].reshape(-1, 4).tolist()
+                checked += 1
+                self.assertEqual([[round(v) for v in b] for b in boxes],
+                                 [[50, 150, 250, 300]],
+                                 f"窗口 (300,0) 内框应为原坐标减偏移: {boxes}")
+            self.assertEqual(checked, 1, "x=300,y=0 的偏移窗口应恰好一次")
 
 
 

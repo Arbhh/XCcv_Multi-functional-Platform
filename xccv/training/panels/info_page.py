@@ -2,7 +2,7 @@
 增强策略/训练参数表单的构建与行为，以及数据统计、数据体检、
 rotate90 守卫、免训练范式 UI 适配。
 
-0.7.6 P-1 页级拆分：方法体与拆分前 training_window.py 完全一致
+0.7.6 页级拆分：方法体与拆分前 training_window.py 完全一致
 （逐行搬运）；组合根 ProjectWindow 经 mixin 继承装配。
 """
 
@@ -287,7 +287,7 @@ class InfoPageMixin:
         self.par_wd = _DoubleSpin()
         self.par_wd.setDecimals(6)
         self.par_wd.setRange(0.0, 1.0)
-        # §四（V0.7.3）：免训练范式自有参数（仅声明 support_k_shot 的模型显示）
+        # 免训练范式自有参数（仅声明 support_k_shot 的模型显示）
         self.par_kshot = _Spin()
         self.par_kshot.setRange(1, 12)
         self.par_kshot.setValue(4)
@@ -476,7 +476,7 @@ class InfoPageMixin:
         self.sec_basic = CollapsibleSection(tr("基础配置"), expanded=True)
         fb = QFormLayout()
         fb.setContentsMargins(0, 0, 0, 0)
-        self._form_basic = fb                     # §四：free 行隐藏用
+        self._form_basic = fb                     # free 行隐藏用
         fb.addRow("训练模型", self.par_model)
         fb.addRow(self.par_transfer)
         fb.addRow("模型文件", transfer_row)
@@ -485,7 +485,7 @@ class InfoPageMixin:
         fb.addRow("学习率", self.par_lr)
         fb.addRow("权重衰减", self.par_wd)
         fb.addRow("训练设备", self.par_device)
-        fb.addRow(self.lbl_kshot, self.par_kshot)     # §四：仅 SubspaceAD 显示
+        fb.addRow(self.lbl_kshot, self.par_kshot)     # 仅 SubspaceAD 显示
         fb.addRow(self.lbl_augcount, self.par_augcount)
         self.sec_basic.add_layout(fb)
         v4.addWidget(self.sec_basic)
@@ -494,7 +494,7 @@ class InfoPageMixin:
         self.sec_data = CollapsibleSection("数据与验证", expanded=False)
         fd = QFormLayout()
         fd.setContentsMargins(0, 0, 0, 0)
-        self._form_data = fd                      # §四：free 行隐藏用
+        self._form_data = fd                      # free 行隐藏用
         fd.addRow("训练输入尺寸", self.input_size_hint)
         fd.addRow("网络输入尺寸（可选）", self.par_train_input)
         fd.addRow(self.par_tiling)
@@ -513,7 +513,7 @@ class InfoPageMixin:
         self.sec_adv = CollapsibleSection("工业与加速优化", expanded=False)
         fa = QFormLayout()
         fa.setContentsMargins(0, 0, 0, 0)
-        self._form_adv = fa                       # §四：free 整区隐藏
+        self._form_adv = fa                       # free 整区隐藏
         fa.addRow(self.par_industrial)
         fa.addRow(self.par_freeze)
         fa.addRow(self.par_rpn)
@@ -717,7 +717,7 @@ class InfoPageMixin:
             "device": self.par_device.currentData(),
         }
         self._clear_recommended()
-        self._apply_train_mode_ui()   # §四：按项目模型形态调整参数区
+        self._apply_train_mode_ui()   # 按项目模型形态调整参数区
     def _collect_augment_ops(self):
         """从界面控件收集增强策略与每算子启用概率（勾选的算子才生效）。"""
         ops = {}
@@ -788,7 +788,7 @@ class InfoPageMixin:
         p.use_negatives = self.par_neg.isChecked()
         p.color_mode = "gray" if self.par_gray.isChecked() else "color"
         p.deterministic = self.par_det.isChecked()
-        # §四：免训练范式自有参数（k-shot 上限 12，既定口径）
+        # 免训练范式自有参数（k-shot 上限 12，既定口径）
         p.k_shot = int(self.par_kshot.value())
         p.aug_count = int(self.par_augcount.value())
         if p.train_input > 960:
@@ -811,7 +811,7 @@ class InfoPageMixin:
         if hasattr(self, "augment_controls"):
             self._refresh_input_size_hint()   # P2 显存提示只对 YOLO 模型显示
         self._apply_train_mode_ui()
-    # ---- §四（V0.7.3）：免训练范式 UI 适配 ----
+    # ---- 免训练范式 UI 适配 ----
     def _train_mode_of(self, name) -> str:
         """模型训练形态：free（免训练）/ epoch（默认轮次式）。"""
         try:
@@ -839,7 +839,7 @@ class InfoPageMixin:
         if lbl is not None:
             lbl.setVisible(visible)
     def _apply_train_mode_ui(self):
-        """按所选模型的 train_mode 调整参数区（§四：免训练范式
+        """按所选模型的 train_mode 调整参数区（免训练范式
         不再展示轮次类参数，避免"进度按 50 轮爬行/Loss 判读 6 轮"式歧义）。
 
         free：隐藏 批量/轮次/学习率/权重衰减 与 倍增/早停/评估间隔/逐轮
@@ -1056,7 +1056,7 @@ class InfoPageMixin:
         self._health_worker = _PreflightWorker(self.project)
         self._health_worker.done.connect(self._on_health_done)
         self._health_worker.failed.connect(self._on_health_failed)
-        auto_cleanup_thread(self, "_health_worker", self._health_worker)  # A-3
+        auto_cleanup_thread(self, "_health_worker", self._health_worker)
         self._health_worker.start()
     def _on_health_done(self, result: dict):
         from ...i18n import tr

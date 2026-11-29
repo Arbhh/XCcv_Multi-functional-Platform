@@ -13,6 +13,7 @@
 import logging
 log = logging.getLogger(__name__)
 import os
+import secrets
 import threading
 
 # QtWebEngine 初始化纪律（同 flowgraph_web_window）
@@ -77,21 +78,25 @@ def _release_port(port: int) -> None:
 
 class _UvicornThread(threading.Thread):
     """uvicorn 服务线程：优先固定端口（资产持久化），失败回退动态端口；
-    daemon=True 不阻退出。"""
+    daemon=True 不阻退出。token=每会话令牌，None 关闭校验。"""
 
-    def __init__(self):
+    def __init__(self, token: str | None = None):
         super().__init__(daemon=True, name="defectgen-uvicorn")
+        self._token = token
         self._port = _pick_port()
-        self.server = self._make_server(self._port)
+        self.server = self._make_server(self._port, token)
 
     @staticmethod
-    def _make_server(port: int):
+    def _make_server(port: int, token: str | None = None):
         import uvicorn
 
-        from .backend.app import create_app
+        from .backend import app as backend_app
 
+        # 令牌在监听开始前注入（监听后注入会有未授权窗口期）
+        backend_app.set_session_token(token)
         return uvicorn.Server(uvicorn.Config(
-            create_app(), host="127.0.0.1", port=port, log_level="warning"))
+            backend_app.create_app(), host="127.0.0.1", port=port,
+            log_level="warning"))
 
     def run(self):
         try:
@@ -103,7 +108,7 @@ class _UvicornThread(threading.Thread):
                 if self._port and not self.server.should_exit:
                     _release_port(self._port)
                     self._port = 0
-                    self.server = self._make_server(0)
+                    self.server = self._make_server(0, self._token)
                     self.server.run()
         finally:
             _release_port(self._port)
@@ -136,7 +141,11 @@ class DefectGenWindow(QMainWindow):
         self.setWindowIcon(QIcon(str(icon_path("defectgen.png"))))
         self.resize(1360, 860)
 
-        self._server = _UvicornThread()
+        from .backend.app import session_token_enabled
+
+        # 每会话令牌：默认开启，config.json session_token=false 可关闭
+        self._token = secrets.token_urlsafe(24) if session_token_enabled() else None
+        self._server = _UvicornThread(self._token)
         self._server.start()
 
         self.page = _Page(self)
@@ -166,9 +175,13 @@ class DefectGenWindow(QMainWindow):
         self.port = port
         self.status.setText(
             f"{tr('服务已就绪：')}127.0.0.1:{port}{tr('（关闭窗口即停止）')}")
-        # EN 模式经 URL 参数传语言（web 层脚本加载期即生效，早于 ES 模块）
+        # EN 模式经 URL 参数传语言（web 层脚本加载期即生效，早于 ES 模块）；
+        # 会话令牌走 URL 片段——不进服务端日志，前端读取一次后自行清除
         lang_q = "?lang=en" if lang() == "en" else ""
-        self.page.setUrl(QUrl(f"http://127.0.0.1:{port}/{lang_q}"))
+        url = f"http://127.0.0.1:{port}/{lang_q}"
+        if self._token:
+            url += f"#token={self._token}"
+        self.page.setUrl(QUrl(url))
 
     # ---------- 导出保存 ----------
     def _on_download(self, item):

@@ -315,7 +315,7 @@ class CifIntegrationTest(unittest.TestCase):
 
 
 class CollectStatsAnomalyTest(unittest.TestCase):
-    """P252 回归锁：ANOMALY 数据集（OK/NG 子目录纯图）统计必须非零。"""
+    """回归锁：ANOMALY 数据集（OK/NG 子目录纯图）统计必须非零。"""
 
     def test_collect_stats_counts_plain_image_dirs(self):
         import tempfile

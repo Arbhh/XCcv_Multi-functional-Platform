@@ -27,7 +27,7 @@ from .gui_utils import ensure_console_streams, install_excepthook
 
 ensure_console_streams()
 
-from .i18n import tr  # 模块级：P246 教训——嵌套函数/多处文案统一走顶层导入
+from .i18n import tr  # 模块级导入：嵌套函数/多处文案统一走顶层
 
 # 平台 key -> 加载中界面图标（assets/ 下；缺失时回退 app.png）
 _SPLASH_ICONS = {

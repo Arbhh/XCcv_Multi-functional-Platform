@@ -685,7 +685,7 @@ class OperatorWorkbench(QWidget):
             lambda summary: self._finish_run(on_done, summary, None))
         self._run_thread.failed.connect(
             lambda msg: self._finish_run(on_done, None, msg))
-        self._run_thread.finished.connect(self._run_thread.deleteLater)  # A-3 纪律
+        self._run_thread.finished.connect(self._run_thread.deleteLater)
         self._run_thread.finished.connect(self._clear_run_thread)
         self._run_thread.start()
         return True

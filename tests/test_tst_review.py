@@ -473,7 +473,7 @@ class TrainingWindowWiringTest(unittest.TestCase):
     """UI 接线源码锁：表格构建 + 三处调用点（开始清空/历史详情/训练完成）。"""
 
     def test_call_sites_present(self):
-        # 0.7.6 P-1 拆分：逐类表构建在 panels/train_page.py，刷新逻辑与
+        # 0.7.6 页级拆分：逐类表构建在 panels/train_page.py，刷新逻辑与
         # 导入在 panels/history_view.py——锁改为跨两文件计数（口径不变）
         train_src = Path("xccv/training/panels/train_page.py").read_text(
             encoding="utf-8")

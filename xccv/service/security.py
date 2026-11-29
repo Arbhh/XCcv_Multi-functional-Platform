@@ -1,6 +1,7 @@
-"""API Key 校验与模型路径白名单（服务端硬闸，全部在此收口）。"""
+"""API Key 校验、模型路径白名单、跨机响应脱敏（服务端硬闸，全部在此收口）。"""
 
 import hmac
+import re
 from pathlib import Path
 
 
@@ -18,6 +19,23 @@ def verify_key(provided: str | None, expected: str) -> bool:
         return True
     return hmac.compare_digest((provided or "").encode("utf-8"),
                                str(expected).encode("utf-8"))
+
+
+# 绝对路径形态：盘符路径 / UNC / POSIX 常见根（用于跨机响应脱敏）
+_PATH_RES = (
+    re.compile(r"(?<![A-Za-z])[A-Za-z]:[\\/][^\s\"'<>|：]*"),
+    re.compile(r"\\\\[^\s\"'<>|：]+"),
+    re.compile(r"(?<![\w:])/(?:home|Users|root|tmp|var|opt|mnt|etc|srv|data)"
+               r"[^\s\"'<>|：]*"),
+)
+
+
+def sanitize_error(msg: str) -> str:
+    """跨机响应脱敏：服务端本地路径替换为 <path> 并截断（回环保持原文便于排障）。"""
+    out = str(msg)
+    for pat in _PATH_RES:
+        out = pat.sub("<path>", out)
+    return out[:300]
 
 
 def ensure_path_allowed(path: str | Path, cfg) -> Path:

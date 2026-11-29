@@ -21,7 +21,7 @@ recall=TP/gt_total、ok_fp_per_img=OK 误检框/OK 图数。
 另收集 dims与 dims_missed（漏检 GT 框的
 面积/短边/长边）——阈值面板"漏检"曲线的数据源。
 
-V0.7.3 §二：task="anomaly"/"classification" 走图像级口径
+V0.7.3 复盘统一口径：task="anomaly"/"classification" 走图像级口径
 （来源目录=弱 GT；与训练平台统一）——见 collect_match_stats 与两个
 _collect_* 分支；per_image/dims 结构三口径同构（只增不改）。
 """
@@ -170,7 +170,7 @@ def _det_record(det: dict, matched: bool) -> list:
 
 
 def _new_match_stats(score_semantics: dict | None = None, task: str = "detection") -> dict:
-    """match_stats 骨架（三口径共用；score_semantics/task 为 §二/§三 additive 键）。"""
+    """match_stats 骨架（三口径共用；score_semantics/task 为追加契约键）。"""
     return {"gt_total": 0, "n_gt_images": 0, "n_ok_images": 0,
             "n_unmatched": 0, "green": [], "red_defect": [], "red_ok": [],
             "per_image": [],
@@ -184,7 +184,7 @@ def _new_match_stats(score_semantics: dict | None = None, task: str = "detection
 
 
 def _weak_dir_names(path: Path, weak_classes) -> tuple[bool, bool]:
-    """图片路径父目录 → (是 OK 图, 是 NG 图)：来源目录当弱 GT（§二口径）。
+    """图片路径父目录 → (是 OK 图, 是 NG 图)：来源目录当弱 GT（图像级口径）。
 
     OK = 任一父目录命中负样本名（NEGATIVE_DIR_NAMES，与训练平台同源）；
     NG = 任一父目录命中类别目录名（weak_classes 优先；缺省退"直接父目录
@@ -199,7 +199,7 @@ def _weak_dir_names(path: Path, weak_classes) -> tuple[bool, bool]:
 
 
 def _collect_anomaly_stats(results: list, score_semantics, weak_classes) -> dict:
-    """§二：ANOMALY 图像级复盘口径（与训练平台 OK 留出 + NG 验证统一）。
+    """ANOMALY 图像级复盘口径（与训练平台 OK 留出 + NG 验证统一）。
 
     OK 图有图像级检出=过检、NG 图零检出=漏检、NG 图有检出=正确（阈值
     复用/分组逻辑零改动：一图一条检出记录 [图像分, matched(NG 恒 True),
@@ -258,7 +258,7 @@ def _collect_anomaly_stats(results: list, score_semantics, weak_classes) -> dict
 
 def _collect_classification_stats(results: list, score_semantics,
                                   weak_classes) -> dict:
-    """§二：分类图像级口径——预测类别 vs 数据集目录真值（子文件夹=GT）。
+    """分类图像级口径——预测类别 vs 数据集目录真值（子文件夹=GT）。
 
     对/错分组（错预测进"错误"组，复盘页按任务改组名）；分数 = softmax
     概率；一图一条检出记录 [prob, matched(预测=目录名), 无几何维度]。
@@ -317,7 +317,7 @@ def collect_match_stats(results: list, iou_thr: float = 0.5, task=None,
     results 每项需含 "path" 与 "detections"（label/score/bbox，批量线程
     既有产出）。无任何同名 GT json 时返回 {"gt_available": False}。
 
-    V0.7.3 §二（复盘与训练平台统一口径）：
+    V0.7.3 复盘与训练平台统一口径：
     - task="anomaly"：图像级判定（来源目录=弱 GT）→ _collect_anomaly_stats；
     - task="classification"：预测类别 vs 目录真值 → _collect_classification_stats；
     - 其余（检测/分割）：labelme json GT 框匹配（既有口径）。

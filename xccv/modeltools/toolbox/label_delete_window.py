@@ -51,10 +51,10 @@ class LabelDeleteWindow(DataToolWindow):
         mode_lay.addRow(self.mode_images)
         form.addRow(tr("模式"), mode_lay)
 
-        self.backup_box = QCheckBox(tr("删除前备份到指定目录（默认关闭）"))
+        self.backup_box = QCheckBox(tr("删除前备份到指定目录"))
+        self.backup_box.setChecked(True)
         form.addRow(self.backup_box)
         self.backup_row = DirRow(tr("备份目录"))
-        self.backup_row.setVisible(False)
         form.addRow(self.backup_row)
         self.backup_box.toggled.connect(self.backup_row.setVisible)
         lay.addWidget(opts)
@@ -146,8 +146,12 @@ class LabelDeleteWindow(DataToolWindow):
         self._set_running(False)
         self._plan = []
         self.exec_btn.setEnabled(False)
-        self.hint.setText(tr("删除完成：{s} 处形状 / {j} 个 json / {i} 张图片").format(
-            s=result["shapes"], j=result["jsons"], i=result["images"]))
+        skipped = int(result.get("skipped") or 0)
+        text = tr("删除完成：{s} 处形状 / {j} 个 json / {i} 张图片").format(
+            s=result["shapes"], j=result["jsons"], i=result["images"])
+        if skipped:
+            text += tr("；{k} 个文件执行期已变化，按保护口径跳过").format(k=skipped)
+        self.hint.setText(text)
         self.table.set_rows([])
 
     def _set_running(self, running: bool):
@@ -162,6 +166,6 @@ register(ToolSpec(
     desc="按标签删除形状或整图过滤，执行前可备份",
     color="#ef4444", icon="toolbox_tool.png",
     keywords="delete label 删除 标签 过滤 整图",
-    tooltip="只删匹配形状保留图片，或整图过滤删除图片与标注。删空的 json 按平台语义移除；备份目录默认关闭。",
+    tooltip="只删匹配形状保留图片，或整图过滤删除图片与标注。删空的 json 按平台语义移除；默认备份且防同名覆盖。",
     factory=LabelDeleteWindow,
 ))

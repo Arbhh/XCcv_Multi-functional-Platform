@@ -1,4 +1,4 @@
-"""训练平台窗口共享件（0.7.6 P-1 页级拆分）：模块级助手/控件类/预检线程/项目卡。
+"""训练平台窗口共享件（0.7.6 页级拆分）：模块级助手/控件类/预检线程/项目卡。
 
 内容与拆分前 training_window.py 完全一致（逐行搬运）：
 - 常量：_TASK_MODEL_ICON/_TASK_BADGES、DEFAULT_LR、AUGMENT_ROWS、

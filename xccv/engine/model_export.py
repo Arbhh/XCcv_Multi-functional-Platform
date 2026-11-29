@@ -252,6 +252,8 @@ def _write_engine(engine_bytes: bytes, dst: Path,
         engine_bytes = pack_engine_blob(meta, engine_bytes, extra)
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_bytes(engine_bytes)
+    if not dst.is_file() or dst.stat().st_size <= 0:
+        raise RuntimeError(f"引擎落盘校验失败（文件缺失或为空）: {dst}")
 
 
 def _safe_progress(progress, frac: float, text: str) -> None:
@@ -298,6 +300,16 @@ def _engine_input_hw(engine_bytes: bytes) -> list[int] | None:
     return None
 
 
+def _cleanup_export_sidecar(engine: Path, dst: Path) -> None:
+    """清理 ultralytics 构建中间产物；落点与目标同路径时保留。
+
+    ultralytics 把引擎写在权重同目录（同主干 .engine）——落点与 dst 相同
+    时 unlink 会删掉刚写入的产物（导出自删缺陷）。
+    """
+    if engine.resolve() != dst.resolve():
+        engine.unlink(missing_ok=True)
+
+
 def _export_yolo_engine(src: Path, dst: Path, imgsz, device: str, half: bool = False,
                         meta: dict | None = None, progress=None):
     """YOLO：ultralytics 原生 engine 导出。
@@ -323,7 +335,9 @@ def _export_yolo_engine(src: Path, dst: Path, imgsz, device: str, half: bool = F
             meta["imgsz"] = hw
         _write_engine(engine.read_bytes(), dst, meta=meta)
     finally:
-        engine.unlink(missing_ok=True)  # 清理 ultralytics 构建中间产物
+        _cleanup_export_sidecar(engine, dst)
+    if not dst.is_file():
+        raise RuntimeError(f"TensorRT 导出产物缺失（导出中断或被清理）: {dst}")
 
 
 def _resolve_yolo_imgsz(imgsz, y) -> "int | list[int]":

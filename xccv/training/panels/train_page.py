@@ -1,7 +1,7 @@
 """页 1「训练可视化」页（TrainPageMixin）：页面构建（历史列表+进度+
 曲线+逐类表+参数回显）、训练启动（预检流程）、停止与输出目录。
 
-0.7.6 P-1 页级拆分：方法体与拆分前 training_window.py 完全一致
+0.7.6 页级拆分：方法体与拆分前 training_window.py 完全一致
 （逐行搬运）；组合根 ProjectWindow 经 mixin 继承装配。
 """
 
@@ -155,7 +155,7 @@ class TrainPageMixin:
             "YOLO 族为 AP@50 与召回率；分类为 Top-1")
         self.metric_hint.setObjectName("hint")
         v1.addWidget(self.metric_hint)
-        # §四（V0.7.3）：免训练范式 Loss 区口径提示（无损失曲线语义）
+        # 免训练范式 Loss 区口径提示（无损失曲线语义）
         self.loss_free_hint = QLabel(
             tr("免训练范式无损失曲线；下方指标曲线为 AUROC"))
         self.loss_free_hint.setObjectName("hint")
@@ -242,7 +242,7 @@ class TrainPageMixin:
         self._preflight_worker = _PreflightWorker(self.project)   # 无父：见 info_page 同注
         self._preflight_worker.done.connect(self._on_preflight_done)
         self._preflight_worker.failed.connect(self._on_preflight_failed)
-        auto_cleanup_thread(self, "_preflight_worker", self._preflight_worker)  # A-3
+        auto_cleanup_thread(self, "_preflight_worker", self._preflight_worker)
         self._preflight_worker.start()
     def _apply_preflight_value(self, key, value):
         """预检「一键应用」：把建议值写回训练表单（保存发生在开始训练时）。"""
@@ -328,7 +328,7 @@ class TrainPageMixin:
         self._clear_phase_status()
         self.train_status.setText(tr("训练中…"))
         self.btn_start.setEnabled(False)
-        # YOLO 训练由引擎控制，不支持中途停止；§四 免训练范式无轮次概念
+        # YOLO 训练由引擎控制，不支持中途停止；免训练范式无轮次概念
         # （stop_requested 仅分类/R-CNN 检查），停止键置灰防误导
         self.btn_stop.setEnabled(not p.model_name.startswith("yolo")
                                  and getattr(self, "_train_mode", "epoch")
@@ -341,7 +341,7 @@ class TrainPageMixin:
         self.thread.batch_progress.connect(self._on_batch_progress)
         self.thread.train_finished.connect(self._on_train_finished)
         self.thread.status_message.connect(self._on_status_message)
-        auto_cleanup_thread(self, "thread", self.thread)  # A-3
+        auto_cleanup_thread(self, "thread", self.thread)
         self.thread.start()
         self._switch_detail(1)  # 跳转到训练可视化页（刷新历史列表并选中本次训练）
         self._live_timer.start()

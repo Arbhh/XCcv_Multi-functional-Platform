@@ -183,8 +183,9 @@ def _rename_flag_key(entry: ReplaceEntry, data, scope: str, old_key: str, new_ke
 class DeleteEntry:
     """一条删除预览。
 
-    mode="shapes"：删除指定 json 内的匹配形状（matches 为形状序号列表；
-    labels 为命中的目标标签，执行时同步清除同名图片级 flags 键）；
+    mode="shapes"：删除指定 json 内的匹配形状（matches 为形状序号列表，
+    labels 为命中的目标标签，执行时按标签重匹配并同步清除同名图片级
+    flags 键；shapes_total 为规划期形状总数，执行期不符即跳过防误删）；
     mode="images"：整图过滤，删除图片与 json（has_image 表示图片文件是否存在）。
     """
 
@@ -195,12 +196,17 @@ class DeleteEntry:
     labels_seen: list = field(default_factory=list)
     labels: list = field(default_factory=list)
     has_image: bool = True
+    shapes_total: int = 0
 
 
 def plan_delete(pairs: list, labels: list, mode: str = "shapes") -> list:
-    """生成删除预览。labels 为精确标签集合；images 模式按"含任一标签"整图命中。"""
+    """生成删除预览。labels 为精确标签集合；images 模式按"含任一标签"整图命中。
+
+    shapes 模式按 json_path 去重聚合：同名不同扩展名的图共用一份 json 时
+    只出一条预览（聚合命中序号），防执行期索引重放错位误删。
+    """
     want = set(labels)
-    entries = []
+    entries: dict = {}
     for pair in pairs:
         if not pair.labeled:
             continue
@@ -211,51 +217,73 @@ def plan_delete(pairs: list, labels: list, mode: str = "shapes") -> list:
         shape_labels = [s.get("label") or "" for s in data.get("shapes", [])]
         if mode == "shapes":
             matches = [i for i, lab in enumerate(shape_labels) if lab in want]
-            if matches:
-                entries.append(DeleteEntry(
+            if not matches:
+                continue
+            hit = want & set(shape_labels)
+            old = entries.get(pair.json)
+            if old is None:
+                entries[pair.json] = DeleteEntry(
                     mode=mode, json_path=pair.json, image_path=pair.image,
                     matches=matches, labels_seen=sorted(set(shape_labels)),
-                    labels=sorted(want & set(shape_labels))))
+                    labels=sorted(hit), shapes_total=len(shape_labels))
+            else:
+                old.matches = sorted(set(old.matches) | set(matches))
+                old.labels = sorted(set(old.labels) | hit)
         else:
+            key = (pair.json, pair.image)
+            if key in entries:
+                continue
             if any(lab in want for lab in shape_labels):
-                entries.append(DeleteEntry(
+                entries[key] = DeleteEntry(
                     mode=mode, json_path=pair.json, image_path=pair.image,
-                    labels_seen=sorted(set(shape_labels)), has_image=pair.image.exists()))
-    return entries
+                    labels_seen=sorted(set(shape_labels)),
+                    has_image=pair.image.exists())
+    return list(entries.values())
 
 
 def apply_delete(entries: list, backup_dir: Path | None = None) -> dict:
-    """执行删除。backup_dir 给定时先复制待删文件再删（可选，默认直接删）。
+    """执行删除。backup_dir 给定时先复制待删文件再删（建议开启）。
 
-    shapes 模式删空后（无形状且图片级 flags 全 False）按平台语义删除空 json。
+    shapes 模式按标签重匹配并校验形状总数——与规划期不符（文件被其他
+    工具/会话改写）即跳过该文件，防索引重放误删；删空后（无形状且图片级
+    flags 全 False）按平台语义删除空 json。
+    备份目录防同名覆盖：同名文件追加 _N 序号。
     """
-    n_shapes = n_json = n_images = 0
+    n_shapes = n_json = n_images = n_skipped = 0
 
     def _backup(path: Path) -> None:
         if backup_dir is None:
             return
         bdir = Path(backup_dir)
         bdir.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, bdir / path.name)
+        target = bdir / path.name
+        if target.exists():
+            n = 1
+            while (bdir / f"{path.stem}_{n}{path.suffix}").exists():
+                n += 1
+            target = bdir / f"{path.stem}_{n}{path.suffix}"
+        shutil.copy2(path, target)
 
     for entry in entries:
         if entry.mode == "shapes":
             data = _load_json(entry.json_path)
-            keep = [s for i, s in enumerate(data.get("shapes", []))
-                    if i not in set(entry.matches)]
-            n_shapes += len(entry.matches)
+            shapes = data.get("shapes", [])
+            if entry.shapes_total and len(shapes) != entry.shapes_total:
+                n_skipped += 1
+                continue
+            want = set(entry.labels)
+            keep = [s for s in shapes if (s.get("label") or "") not in want]
+            n_shapes += len(shapes) - len(keep)
             data["shapes"] = keep
             flags = data.get("flags") or {}
             for lab in entry.labels:      # 同名图片级 flags 键一并清除
                 flags.pop(lab, None)
+            _backup(entry.json_path)
             if not keep and not any(flags.values()):
-                _backup(entry.json_path)
                 entry.json_path.unlink()
-                n_json += 1
             else:
-                _backup(entry.json_path)
                 _dump_json(entry.json_path, data)
-                n_json += 1
+            n_json += 1
         else:
             if entry.has_image and entry.image_path and entry.image_path.exists():
                 _backup(entry.image_path)
@@ -265,7 +293,8 @@ def apply_delete(entries: list, backup_dir: Path | None = None) -> dict:
                 _backup(entry.json_path)
                 entry.json_path.unlink()
                 n_json += 1
-    return {"shapes": n_shapes, "jsons": n_json, "images": n_images}
+    return {"shapes": n_shapes, "jsons": n_json, "images": n_images,
+            "skipped": n_skipped}
 
 
 # ---------------------------------------------------------------- 迁移

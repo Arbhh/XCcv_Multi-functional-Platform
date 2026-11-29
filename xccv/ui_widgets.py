@@ -167,7 +167,7 @@ class _ToastFrame(QLabel):
         self._anim.start()
 
     def _play_out(self):
-        import sip
+        from .qt_sip import sip
 
         if sip.isdeleted(self):   # 窗口已销毁本条（竞态：停留定时器晚于 close_now）
             return

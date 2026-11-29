@@ -735,7 +735,7 @@ class YoloModel(BaseModel):
             image_bgr = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
         kw = {"conf": conf, "iou": iou, "device": self.device, "verbose": False}
         engine_sz = getattr(self, "_engine_imgsz", None)
-        if engine_sz:  # 引擎按导出形状推理（矩形引擎必须精确匹配，P-07）
+        if engine_sz:  # 引擎按导出形状推理（矩形引擎必须精确匹配）
             kw["imgsz"] = engine_sz
         res = self.model.predict(image_bgr, **kw)[0]
         boxes = res.boxes.xyxy.cpu().numpy().tolist() if res.boxes is not None else []
@@ -769,7 +769,7 @@ class YoloModel(BaseModel):
                     "TensorRT 的机器上使用，或改用未加速的模型文件（.pt）。") from e
             raise
         # .engine 加载后 model.model 是引擎元数据（str）而非网络，
-        # 仅对真正的 nn.Module 做 device 迁移（P-06：str 无 .to 崩溃）
+        # 仅对真正的 nn.Module 做 device 迁移（str 类型无 .to 方法，强转会崩）
         import torch as _torch
 
         if isinstance(self.model.model, _torch.nn.Module):
@@ -784,7 +784,14 @@ class YoloModel(BaseModel):
         names = self.model.names
         self.num_classes = len(names)
         self.classes = list(names.values())
-        self.task = TaskType.DETECTION if self.model.task == "detect" else TaskType.SEGMENTATION
+        # ultralytics 任务名 → 平台任务：detect/segment/classify 三态显式
+        # 映射（旧实现 detect 之外一律 SEGMENTATION，classify 权重被误标为
+        # 分割任务——引擎导出 meta 与 UI 任务判定随之失真）
+        self.task = {
+            "detect": TaskType.DETECTION,
+            "segment": TaskType.SEGMENTATION,
+            "classify": TaskType.CLASSIFICATION,
+        }.get(str(self.model.task), TaskType.DETECTION)
 
     def apply_engine_meta(self, meta: dict | None) -> None:
         """把引擎容器头元数据回填到引擎加载结果。

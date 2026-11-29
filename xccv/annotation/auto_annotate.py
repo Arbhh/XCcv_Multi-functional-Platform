@@ -64,7 +64,7 @@ def prediction_to_shapes(pred, classes: list, eps_ratio: float = 0.002) -> list:
                                if i < len(scores) else None})
                 continue
         shapes.append({"label": label,
-                       "points": [[x1, y1], [x2, y1], [x2, y2], [x1, y2]],
+                       "points": [[x1, y1], [x2, y2]],
                        "group_id": None, "shape_type": "rectangle",
                        "flags": {}, "description": "",
                        "score": round(float(scores[i]), 4)
@@ -72,8 +72,22 @@ def prediction_to_shapes(pred, classes: list, eps_ratio: float = 0.002) -> list:
     return shapes
 
 
+def validate_shapes(shapes: list) -> None:
+    """落盘前形状合法性校验：rectangle=2 点、polygon≥3 顶点，违者报错。"""
+    for i, s in enumerate(shapes):
+        st = s.get("shape_type") or ""
+        pts = s.get("points") or []
+        if st == "rectangle" and len(pts) != 2:
+            raise ValueError(
+                f"形状 #{i}（{s.get('label')}）rectangle 须为 2 角点，得到 {len(pts)}")
+        if st == "polygon" and len(pts) < 3:
+            raise ValueError(
+                f"形状 #{i}（{s.get('label')}）polygon 须 ≥3 顶点，得到 {len(pts)}")
+
+
 def write_labelme_json(path: Path, image_path: Path, shapes: list) -> None:
     """labelme JSON（不内嵌 imageData；label_file.load 按 imagePath 回读）。"""
+    validate_shapes(shapes)
     from PIL import Image
 
     with Image.open(image_path) as im:

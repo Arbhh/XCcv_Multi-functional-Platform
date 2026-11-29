@@ -1,4 +1,4 @@
-"""已加载流程端点（B2：流程包常驻为可寻址 API，加载一次多次推理）。
+"""已加载流程端点：流程包常驻为可寻址 API，加载一次多次推理）。
 
 与按次 /v1/flow/run 的关系：按次适合无状态调用；常驻适合上位机启动时
 加载、产线连续推理（流程内 AI 模型仅首次加载，后续复用会话缓存）。
@@ -9,6 +9,7 @@ log = logging.getLogger(__name__)
 
 import shutil
 import tempfile
+import time
 from pathlib import Path
 
 import cv2
@@ -21,6 +22,7 @@ from ...engine.flow.snapshot import overlay_result
 from ..core.flow_manager import FlowNotFound
 from .deps import acquire_gate, get_config, release_gate, require_key
 from .routes_flow import run_flow_payload
+from .routes_infer import _observe_infer
 
 router = APIRouter(prefix="/v1/flows", tags=["flows"],
                    dependencies=[Depends(require_key)])
@@ -59,7 +61,7 @@ def load_flow(req: LoadFlowBody, request: Request):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
-        # 再抛为 HTTP 500：detail 承载异常上下文——P-2 登记
+        # 再抛为 HTTP 500：detail 承载异常上下文
         raise HTTPException(status_code=500,
                             detail=f"流程加载失败: {type(e).__name__}: {e}") from e
     items = [f for f in get_flow_manager(request).list()
@@ -95,8 +97,10 @@ def run_loaded_flow(request: Request, flow_id: str = Form(...),
             raise HTTPException(status_code=400,
                                 detail="缺少图片：请上传 image 或给 image_path")
         try:
+            t0 = time.perf_counter()
             payload, session, base = get_flow_manager(request).run(
                 flow_id, src_img, src_img.name)
+            _observe_infer(request, "flows", t0)
         except FlowNotFound as e:
             raise HTTPException(status_code=404, detail=str(e)) from e
         if render:

@@ -10,14 +10,16 @@ import time
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 
 from .. import __version__
 from ..logsetup import setup_logging
-from .api.deps import make_gate
+from .api.deps import is_loopback_client, make_gate, require_key, require_read_key
 from .api.schemas import error_envelope
-from .config import load_config
+from .config import _LOOPBACK_HOSTS, load_config
+from .core.metrics import Registry
 from .core.model_manager import ModelManager
+from .security import sanitize_error
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +31,19 @@ def body_over_limit(content_length: str | None, limit_mb: float) -> bool:
     return int(content_length) > int(max(1.0, float(limit_mb)) * 1024 * 1024)
 
 
+def enforce_bind_security(cfg, host: str) -> None:
+    """按最终绑定地址强制安全口径：allow_any_path 仅回环绑定语义。
+
+    CLI --host 覆盖发生在 ServiceConfig.__post_init__（按配置文件 host 判定）
+    之后——0.0.0.0 命令行启动会把跨机可见服务留在"任意本地路径可加载"态，
+    此处按解析后的绑定地址二次收口（跨机加载一律走 model_dirs 白名单）。
+    """
+    if host not in _LOOPBACK_HOSTS and cfg.allow_any_path:
+        cfg.allow_any_path = False
+        log.warning("非回环绑定 %s：已强制关闭 allow_any_path"
+                    "（跨机加载走 model_dirs 白名单）", host)
+
+
 def create_app(config=None) -> FastAPI:
     """应用组装（config 可注入便于测试；生产走 load_config()）。"""
     cfg = config or load_config()
@@ -37,6 +52,11 @@ def create_app(config=None) -> FastAPI:
 
         cfg.api_key = generate_api_key()
         save_config(cfg)
+    if not cfg.metrics_key:
+        # 只读凭据兜底：load_config 已持久化，此处仅覆盖测试/编程注入形态（不落盘）
+        from .config import generate_api_key
+
+        cfg.metrics_key = generate_api_key()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -54,6 +74,7 @@ def create_app(config=None) -> FastAPI:
         version=__version__,
         lifespan=lifespan,
         docs_url=None, redoc_url=None,   # 自托管静态资源（离线环境 CDN 不可达）
+        openapi_url=None,                # /openapi.json 改自托管并挂鉴权
         description="XCcv 模型推理 HTTP 接口（响应=统一检出 JSON schema_version=1，"
                     "字段说明见 docs/result_schema.md）",
     )
@@ -70,6 +91,18 @@ def create_app(config=None) -> FastAPI:
                 "请压缩图片或分批调用"))
         return await call_next(request)
 
+    # ---- 请求计数（/metrics 数据源；413/401 等同样计入） ----
+    @app.middleware("http")
+    async def _count_requests(request: Request, call_next):
+        response = await call_next(request)
+        route = request.scope.get("route")
+        endpoint = getattr(route, "path", None) or request.url.path
+        request.app.state.metrics.inc(
+            "requests_total",
+            (("endpoint", endpoint), ("method", request.method),
+             ("code", str(response.status_code))))
+        return response
+
     # ---- /docs 自托管（A3：默认 swagger 资源走 CDN，离线客户环境空白） ----
     from pathlib import Path as _Path
 
@@ -81,7 +114,14 @@ def create_app(config=None) -> FastAPI:
         app.mount("/docs-static",
                   StaticFiles(directory=str(_static_dir)), name="docs-static")
 
-    @app.get("/docs", include_in_schema=False)
+    @app.get("/openapi.json", include_in_schema=False,
+             dependencies=[Depends(require_key)])
+    def openapi_spec():
+        """契约原文（挂 Key——接口面即攻击面信息，不下发未认证方）。"""
+        return JSONResponse(app.openapi())
+
+    @app.get("/docs", include_in_schema=False,
+             dependencies=[Depends(require_key)])
     def swagger_docs():
         if not (_static_dir / "swagger-ui-bundle.js").is_file():
             from fastapi.responses import HTMLResponse
@@ -99,7 +139,8 @@ def create_app(config=None) -> FastAPI:
             swagger_css_url="/docs-static/swagger-ui.css",
         )
 
-    @app.get("/docs-lite", include_in_schema=False)
+    @app.get("/docs-lite", include_in_schema=False,
+             dependencies=[Depends(require_key)])
     def docs_lite():
         """自包含接口一览页（服务端渲染，无 JS 依赖——浏览器必定非空）。"""
         import html as _html
@@ -135,35 +176,87 @@ def create_app(config=None) -> FastAPI:
             f"<table><tr><th>方法</th><th>路径</th><th>说明</th>"
             f"<th>分组</th></tr>{''.join(rows)}</table></body></html>")
     app.state.config = cfg
-    app.state.manager = ModelManager(max_loaded=cfg.max_loaded_models)
-    app.state.gate = make_gate(cfg.queue_size)
     app.state.started = time.time()
+    # ---- 运行指标（/metrics；进程内自采集，仪表惰性现取现报） ----
+    metrics = Registry()
+    app.state.metrics = metrics
+    metrics.describe("requests_total", "counter", "HTTP 请求计数")
+    metrics.describe("infer_seconds", "histogram", "推理耗时（秒）")
+    metrics.describe("model_load_seconds", "histogram", "模型加载耗时（秒）")
+    metrics.describe("rejected_total", "counter", "推理准入拒绝计数")
+
+    def _gpu_mb(kind: str):
+        def _v():
+            try:
+                import torch
+
+                if torch.cuda.is_available():
+                    free, total = torch.cuda.mem_get_info()
+                    return round((total - free if kind == "used" else total)
+                                 / 2**20, 1)
+            except Exception:
+                pass
+            return None
+        return _v
+
+    metrics.gauge("models_loaded", lambda: len(app.state.manager.list()),
+                  "当前已加载模型数")
+    metrics.gauge("models_max_loaded", lambda: cfg.max_loaded_models,
+                  "模型池驻留上限")
+    metrics.gauge("gpu_memory_used_mb", _gpu_mb("used"),
+                  "GPU 显存占用 MB")
+    metrics.gauge("gpu_memory_total_mb", _gpu_mb("total"), "GPU 显存总量 MB")
+    metrics.gauge("uptime_seconds",
+                  lambda: round(time.time() - app.state.started, 1), "服务运行时长秒")
+    app.state.manager = ModelManager(max_loaded=cfg.max_loaded_models,
+                                     metrics=metrics)
+    app.state.gate = make_gate(cfg.queue_size)
     from .core.flow_manager import FlowManager
 
     app.state.flow_manager = FlowManager(max_loaded=cfg.max_loaded_models)
 
-    # ---- health（唯一免 Key 端点：供服务监控/NSSM 探活） ----
-    from fastapi import Depends
+    # ---- health（免 Key 供服务监控/NSSM 探活；health_require_key 可整体上锁） ----
+    from .api.deps import get_manager
 
-    from .api.deps import get_manager, require_key
-
-    @app.get("/v1/health", tags=["health"])
+    @app.get("/v1/health", tags=["health"],
+             dependencies=([Depends(require_read_key)]
+                           if cfg.health_require_key else []))
     def health(request: Request):
-        import torch
+        """详情分级：auto=回环全量/跨机剥离，full/minimal 强制口径。
 
-        gpu = {}
-        try:
-            if torch.cuda.is_available():
-                free, total = torch.cuda.mem_get_info()
-                gpu = {"free_mb": round(free / 2**20, 1),
-                       "total_mb": round(total / 2**20, 1)}
-        except Exception:
-            log.debug("健康检查显存探测失败")
-        return {"status": "ok", "version": __version__,
+        剥离形态仅保留存活信号与版本（NSSM/探活兼容），
+        GPU 详情与模型池规模不下发跨机。
+        """
+        cfg_ = request.app.state.config
+        full = (cfg_.health_detail == "full"
+                or (cfg_.health_detail != "minimal"
+                    and is_loopback_client(request)))
+        info = {"status": "ok", "version": __version__, "api_version": 1,
                 "uptime_s": round(time.time() - request.app.state.started, 1),
-                "device": "cuda" if torch.cuda.is_available() else "cpu",
-                "gpu": gpu, "api_version": 1,
-                "loaded_models": len(get_manager(request).list())}
+                "detail": "full" if full else "minimal"}
+        if full:
+            import torch
+
+            gpu = {}
+            try:
+                if torch.cuda.is_available():
+                    free, total = torch.cuda.mem_get_info()
+                    gpu = {"free_mb": round(free / 2**20, 1),
+                           "total_mb": round(total / 2**20, 1)}
+            except Exception:
+                log.debug("健康检查显存探测失败")
+            info["device"] = "cuda" if torch.cuda.is_available() else "cpu"
+            info["gpu"] = gpu
+            info["loaded_models"] = len(get_manager(request).list())
+        return info
+
+    @app.get("/metrics", tags=["health"],
+             dependencies=[Depends(require_read_key)])
+    def prometheus_metrics():
+        """Prometheus 文本格式运行指标：请求计数/429/推理耗时直方图/
+        模型池与显存/加载耗时；metrics 只读 Key 或主 Key 皆可访问。"""
+        return PlainTextResponse(app.state.metrics.render(),
+                                 media_type="text/plain; version=0.0.4; charset=utf-8")
 
     @app.get("/v1/config", tags=["health"], dependencies=[Depends(require_key)])
     def get_runtime_config(request: Request):
@@ -211,18 +304,24 @@ def create_app(config=None) -> FastAPI:
                             args=(server, "should_exit", True)).start()
         return {"ok": True}
 
-    # ---- 统一错误信封（SDK 映射 XccvException） ----
+    # ---- 统一错误信封（SDK 映射 XccvException；跨机响应脱敏） ----
     @app.exception_handler(HTTPException)
     async def _http_exc(request: Request, exc: HTTPException):
+        msg = str(exc.detail)
+        if not is_loopback_client(request):
+            msg = sanitize_error(msg)   # 白名单目录等服务端内部路径不外泄
         return JSONResponse(status_code=exc.status_code, content=error_envelope(
-            f"error_{exc.status_code}", str(exc.detail),
+            f"error_{exc.status_code}", msg,
             str(getattr(exc, "headers", "") or "")))
 
     @app.exception_handler(Exception)
     async def _unhandled(request: Request, exc: Exception):
         log.error("服务内部错误: %s", exc, exc_info=True)
+        msg = f"{type(exc).__name__}: {exc}"
+        if not is_loopback_client(request):
+            msg = sanitize_error(msg)   # 回环保留原文便于排障
         return JSONResponse(status_code=500, content=error_envelope(
-            "internal_error", f"{type(exc).__name__}: {exc}"))
+            "internal_error", msg))
     return app
 
 
@@ -255,6 +354,7 @@ def main(argv=None) -> None:
     cfg = load_config()
     host = args.host or cfg.host
     port = args.port or cfg.port
+    enforce_bind_security(cfg, host)
     app = create_app(cfg)
     # 单进程单 worker：多 worker 会各自初始化 CUDA context（显存翻倍/冲突）；
     # 自持 Server 实例以支持 /v1/admin/shutdown 优雅退出

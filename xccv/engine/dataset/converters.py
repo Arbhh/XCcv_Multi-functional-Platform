@@ -157,6 +157,12 @@ def _seg_points(shape: Shape, w: int, h: int) -> list[list[float]] | None:
     return pts if len(pts) >= 3 else None
 
 
+def shift_shapes(shapes: list[Shape], dx: float, dy: float) -> list[Shape]:
+    """整组标注平移到新坐标系（切图训练：原坐标 → tile 本地坐标）。"""
+    return [Shape(s.label, s.shape_type,
+                  [[x + dx, y + dy] for x, y in s.points]) for s in shapes]
+
+
 def _yolo_det_line(shape: Shape, w: int, h: int, cls: int) -> str | None:
     bbox = _clipped_bbox(shape, w, h)
     if bbox is None:

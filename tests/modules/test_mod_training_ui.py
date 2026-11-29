@@ -119,7 +119,7 @@ class HealthDialogAssemblyTest(unittest.TestCase):
 
 
 class TrainingPageSnapshotTest(unittest.TestCase):
-    """P-1 拆分前置：信息页/训练页结构快照（页级组合根契约）。
+    """页级拆分前置：信息页/训练页结构快照（页级组合根契约）。
 
     ProjectWindow.training_window 拆分为 panels/* 时，以本快照核对
     页面组合未漂移。有意变更页面结构时：跑 runs/gen_page_snapshot19.py
@@ -211,7 +211,7 @@ class TrainingPageSnapshotTest(unittest.TestCase):
             got = self._page_sig(stack.widget(idx))
             self.assertEqual(
                 got, snap[key],
-                f"{key} 页结构与快照不一致（P-1 拆分漂移或有意变更——"
+                f"{key} 页结构与快照不一致（拆分漂移或有意变更——"
                 f"跑 runs/gen_page_snapshot19.py 重生成并登记）")
 
     def test_quick_panel_present(self):

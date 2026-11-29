@@ -1,11 +1,11 @@
-"""部署服务测试：3 个历史测试模块的合并模块。
+"""部署服务测试：4 个历史测试模块的合并模块。
 
 由以下模块按域合并而成，用例逐段原样迁移、断言未改：
 - test_v06_freeze_watchdog
 - test_v06_batch4_fixes
 - test_offline
+- test_trn_service_misc（拆并）
 """
-
 
 # == 来源模块：test_v06_freeze_watchdog ==
 """主线程卡顿看门狗 + auto_cleanup_thread。
@@ -434,6 +434,55 @@ class OfflineWeightsTest(unittest.TestCase):
     def test_yolo_no_pretrained_still_yaml(self):
         m = YoloModel("yolo11n", TaskType.DETECTION, 2, use_pretrained=False)
         self.assertEqual(m.init_weight, "yolo11n.yaml")
+
+if __name__ == '__main__':
+    unittest.main()
+
+# == 来源模块：test_trn_service_misc（拆并） ==
+import sys
+
+from unittest import mock
+
+class WinQosTest(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "仅 Windows")
+    def test_opt_out_sets_high_qos(self):
+        from xccv.win_qos import opt_out_power_throttling, power_throttling_state
+
+        self.assertTrue(opt_out_power_throttling())
+        state = power_throttling_state()
+        if state is None:
+            self.skipTest("系统不支持查询进程节流状态")
+        control, st = state
+        self.assertTrue(control & 0x1, "EXECUTION_SPEED 位应被显式接管")
+        self.assertEqual(st & 0x1, 0, "StateMask=0 即 HighQoS（不节流）")
+
+    def test_opt_out_idempotent_and_safe(self):
+        from xccv.win_qos import opt_out_power_throttling
+
+        first = opt_out_power_throttling()
+        self.assertEqual(opt_out_power_throttling(), first)
+
+    def test_run_platform_opts_out(self):
+        """所有平台进程入口（run_platform）都声明 HighQoS。"""
+        from PyQt5.QtWidgets import QApplication, QWidget
+
+        from xccv import platform_entry
+
+        _ = QApplication.instance() or QApplication([])
+        with mock.patch("xccv.win_qos.opt_out_power_throttling",
+                        return_value=True) as m, \
+                mock.patch.object(sys, "argv", ["x", "--selftest"]), \
+                mock.patch("xccv.taskbar.set_process_app_user_model_id"):
+            platform_entry.run_platform("unit_qos", "单测", lambda: QWidget(),
+                                        enable_logging=False)
+        m.assert_called_once()
+
+    def test_main_and_service_entries_opt_out(self):
+        """主界面与推理服务入口同样声明（源码锁：两处均为进程入口）。"""
+        app_src = (Path(__file__).resolve().parents[1] / "xccv" / "app.py").read_text(encoding="utf-8")
+        svc_src = (Path(__file__).resolve().parents[1] / "xccv" / "service" / "main.py").read_text(encoding="utf-8")
+        self.assertIn("opt_out_power_throttling()", app_src)
+        self.assertIn("opt_out_power_throttling()", svc_src)
 
 if __name__ == '__main__':
     unittest.main()

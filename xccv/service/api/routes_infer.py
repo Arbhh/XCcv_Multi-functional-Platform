@@ -40,6 +40,29 @@ def decode_image(data: bytes, name: str = "image",
     return img
 
 
+def read_upload_limited(fileobj, limit_mb: float, name: str = "image") -> bytes:
+    """流式读取上传体并计量——无 Content-Length 声明的分块上传同样受
+    max_upload_mb 约束（此前仅声明体积被拦，流式上传可整包进内存）。
+    超限即 413，不整包驻留。"""
+    limit = int(max(0.0, float(limit_mb)) * 1024 * 1024)
+    if limit <= 0:
+        return fileobj.read()
+    chunks = []
+    total = 0
+    while True:
+        chunk = fileobj.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            raise HTTPException(
+                status_code=413,
+                detail=f"上传体超过上限 {limit_mb:g} MB（max_upload_mb），"
+                       "请压缩图片或分批调用")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 def decode_upload_name(name: str | None) -> str:
     """还原上传文件名：.NET HttpClient 对非 ASCII 文件名做 RFC2047 编码
     （=?utf-8?B?...?=），解码回可读名（source.file 契约字段保持人话）。"""
@@ -73,6 +96,14 @@ def _attach_timing(resp, timer: StageTimer | None, request: Request) -> None:
 
 def _stage(timer, name):
     return timer.stage(name) if timer is not None else contextlib.nullcontext()
+
+
+def _observe_infer(request: Request, endpoint: str, t0: float) -> None:
+    """推理耗时上报（/metrics 直方图；无指标注册表时静默跳过）。"""
+    m = getattr(request.app.state, "metrics", None)
+    if m is not None:
+        m.observe("infer_seconds", (("endpoint", endpoint),),
+                  time.perf_counter() - t0)
 
 
 def _infer_one(request: Request, image: np.ndarray, filename: str,
@@ -121,10 +152,14 @@ def infer_image(request: Request, image: UploadFile = File(...),
     try:
         name = decode_upload_name(image.filename)
         with _stage(timer, "decode"):
-            img = decode_image(image.file.read(), name,
+            data = read_upload_limited(image.file,
+                                       get_config(request).max_upload_mb, name)
+            img = decode_image(data, name,
                                max_pixels=get_config(request).max_pixels)
+        t0 = time.perf_counter()
         payload, _entry, _pred = _infer_one(request, img, name, model_id,
                                             conf, iou, tiled=tiled, timer=timer)
+        _observe_infer(request, "image", t0)
         resp = JSONResponse(content=payload)
         _attach_timing(resp, timer, request)
         return resp
@@ -154,11 +189,14 @@ def infer_batch(request: Request, images: list[UploadFile] = File(...),
         for f in images:
             try:
                 fname = decode_upload_name(f.filename)
-                img = decode_image(f.file.read(), fname,
+                data = read_upload_limited(f.file, cfg.max_upload_mb, fname)
+                img = decode_image(data, fname,
                                    max_pixels=cfg.max_pixels)
+                t0 = time.perf_counter()
                 payload, _e, _p = _infer_one(request, img, fname,
                                              model_id, conf, iou,
                                              tiled=tiled, timer=timer)
+                _observe_infer(request, "batch", t0)
                 out.append(payload)
             except HTTPException as e:
                 # 单张失败不中断批量（与平台批量线程同语义）
@@ -188,10 +226,14 @@ def render_overlay(request: Request, image: UploadFile = File(...),
 
         name = decode_upload_name(image.filename)
         with _stage(timer, "decode"):
-            img = decode_image(image.file.read(), name,
+            data = read_upload_limited(image.file,
+                                       get_config(request).max_upload_mb, name)
+            img = decode_image(data, name,
                                max_pixels=get_config(request).max_pixels)
+        t0 = time.perf_counter()
         payload, entry, pred = _infer_one(request, img, name, model_id, conf,
                                           iou, timer=timer)
+        _observe_infer(request, "overlay", t0)
         with _stage(timer, "render"):
             try:
                 rendered = draw_predictions(img, pred, entry.classes,

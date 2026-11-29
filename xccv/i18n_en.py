@@ -7,7 +7,7 @@
 """
 
 TABLE = {
-    # ---- 等待横幅（打开项目/新建项目/工具开窗共用 U1 模式） ----
+    # ---- 等待横幅（打开项目/新建项目/工具开窗共用） ----
     "正在准备新建项目": "Preparing new project…",
     "正在加载工具组件": "Loading tool components…",
     # ---- 模型工具（剪枝/加速） ----
@@ -2269,7 +2269,7 @@ TABLE = {
     "目标标签": "Target labels",
     "只删匹配形状（保留图片）": "Delete matching shapes only (keep images)",
     "整图过滤（删除图片与标注）": "Filter whole images (delete image and annotation)",
-    "删除前备份到指定目录（默认关闭）": "Back up before deleting into a chosen folder (off by default)",
+    "删除前备份到指定目录": "Back up before deleting into a chosen folder",
     "备份目录": "Backup folder",
     "先扫描预览，确认后执行": "Scan a preview first; execute after confirmation",
     "执行删除": "Delete",
@@ -2279,6 +2279,7 @@ TABLE = {
     "将从 {n} 个文件删除 {s} 处形状。继续？": "Delete {s} shapes from {n} files? Continue?",
     "将整图删除 {n} 个文件（图片+标注）。继续？": "Delete {n} files entirely (image + annotation)? Continue?",
     "删除完成：{s} 处形状 / {j} 个 json / {i} 张图片": "Deleted: {s} shapes / {j} JSONs / {i} images",
+    "；{k} 个文件执行期已变化，按保护口径跳过": "; {k} files changed since planning and were skipped for safety",
     "命中 {n} 个文件的 {s} 处形状；确认后执行": "Matched {s} shapes in {n} files; execute after confirmation",
     "命中 {n} 个文件（整图删除图片与标注）；确认后执行": "Matched {n} files (whole-image delete of image + annotation); execute after confirmation",
     "处形状": "shapes",
@@ -2335,7 +2336,7 @@ TABLE = {
     "按标签名批量替换数据集标注，先预览再执行": "Batch-rename dataset labels by name; preview before applying",
     "支持正则整词匹配，同步改写形状标签与 flags 键名。执行前不备份，建议先复制数据集副本。": "Supports full-word regex matching and rewrites shape labels plus flags keys. No backup is made; copy the dataset first.",
     "按标签删除形状或整图过滤，执行前可备份": "Delete shapes by label or filter whole images; optional backup",
-    "只删匹配形状保留图片，或整图过滤删除图片与标注。删空的 json 按平台语义移除；备份目录默认关闭。": "Delete matching shapes and keep images, or filter whole images and remove both image and annotation. Emptied JSON files follow platform semantics; backup is off by default.",
+    "只删匹配形状保留图片，或整图过滤删除图片与标注。删空的 json 按平台语义移除；默认备份且防同名覆盖。": "Delete matching shapes and keep images, or filter whole images and remove both image and annotation. Emptied JSON files follow platform semantics; backup is on by default with collision-safe naming.",
     "按标签或关键字成对迁移图片与标注": "Move image and annotation pairs by label or keyword",
     "图片与同名 JSON 成对移动，可同时移动未标注图片。目标目录同名文件跳过并计数。": "Moves images with their same-name JSON files; unlabeled images can be included. Same-name files in the destination are skipped and counted.",
     "大图滑窗切块，标注同步切分导出": "Tile large images and export split annotations",

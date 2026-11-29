@@ -84,6 +84,7 @@
      单帧 / 批量推理与叠加图渲染；
    - `POST /v1/flows/load` + `POST /v1/flows/run`：流程包常驻化运行；
    - `WS /v1/ws/infer`：WebSocket 二进制帧流推理；
+   - `GET /v1/health`：存活探针；`GET /metrics`：Prometheus 运行指标（只读凭据）；
    - `GET /docs`：自托管离线 Swagger 文档（无需外网）；
 2. **模型加载**：不写代码，用窗口把模型 / 流程包加载为常驻 API（2s 自动刷新状态表）；
 3. **C# 测试**：一键编译运行 WinForms Demo（`xccv\service\csharp\build_demo.bat` 同款），

@@ -447,7 +447,7 @@ class FlowGraphWebWindow(QMainWindow):
         if query:  # 调试开关：nort=禁用连续渲染循环；nolg=不加载 litegraph.js
             url.setQuery("&".join(query))
         self.page.setUrl(url)
-        # 英文模式：页面加载完成即注入翻译表（与握手注入双保险，P243 时序）
+        # 英文模式：页面加载完成即注入翻译表（与握手注入双保险）
         self.page.loadFinished.connect(
             lambda _ok: _inject_web_i18n(self.page))
         self.setCentralWidget(view)

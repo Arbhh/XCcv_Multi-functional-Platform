@@ -50,16 +50,41 @@ def _local_predict(model_path: Path, image_path: Path,
         prediction=pred, classes=list(getattr(model, "classes") or []))
 
 
+def _resolve_model_id(base_url: str, api_key: str, model_path: Path,
+                      timeout: float = 30) -> str:
+    """按路径查服务侧 model_id（model_id 是加载别名序号，不是文件路径）。
+
+    先查 /v1/models/status 的已加载条目按 path 匹配；未加载时经
+    /v1/models/load 加载并取返回条目的 model_id（同路径幂等）。
+    """
+    key = str(model_path.resolve())
+    h = {"X-XCcv-Key": api_key}
+    base = base_url.rstrip("/")
+    r = requests.get(f"{base}/v1/models/status", headers=h, timeout=timeout)
+    r.raise_for_status()
+    for m in (r.json().get("models") or []):
+        if str(m.get("path") or "") == key and m.get("model_id"):
+            return str(m["model_id"])
+    r = requests.post(f"{base}/v1/models/load", headers=h,
+                      json={"path": str(model_path)}, timeout=timeout)
+    r.raise_for_status()
+    body = r.json()
+    if not body.get("model_id"):
+        raise ValueError(f"服务侧模型加载失败（未返回 model_id）: {model_path}")
+    return str(body["model_id"])
+
+
 def _http_predict(base_url: str, api_key: str, model_path: Path,
                   image_path: Path, conf: float, iou: float,
                   timeout: float = 120) -> dict:
     """经部署服务推理（与 C# 上位机同一条链路）。"""
+    model_id = _resolve_model_id(base_url, api_key, model_path)
     url = f"{base_url.rstrip('/')}/v1/infer/image"
     with open(image_path, "rb") as f:
         files = {"image": (Path(image_path).name, f.read())}
         r = requests.post(
             url, files=files,
-            data={"model_id": str(model_path), "conf": str(conf),
+            data={"model_id": model_id, "conf": str(conf),
                   "iou": str(iou)},
             headers={"X-XCcv-Key": api_key}, timeout=timeout)
     r.raise_for_status()

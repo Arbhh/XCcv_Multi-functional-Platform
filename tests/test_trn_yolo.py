@@ -738,6 +738,25 @@ class YoloNoNetworkDownloadTest(unittest.TestCase):
         self.assertTrue(ult_trainer.check_amp(None))
 
 
+class YoloClsTaskMappingTest(unittest.TestCase):
+    """ultralytics 任务名映射：classify 权重不得误标为分割任务
+    （load_weights 旧映射在 detect 之外一律给 SEGMENTATION）。"""
+
+    def test_cls_weight_maps_to_classification(self):
+        from xccv.engine.dataset.base import TaskType
+        from xccv.engine.models.yolo import YoloModel
+        from xccv.engine.offline import WEIGHTS_DIR
+
+        w = WEIGHTS_DIR / "ultralytics" / "yolo11n-cls.pt"
+        if not w.is_file():
+            self.skipTest("yolo11n-cls.pt 不在位（双态契约）")
+        m = YoloModel("yolo11n", TaskType.DETECTION, 1, device="cpu",
+                      use_pretrained=False)
+        m.load_weights(w)
+        self.assertEqual(m.task, TaskType.CLASSIFICATION)
+        self.assertTrue(m.classes)
+
+
 class ReporterMessageHookTest(unittest.TestCase):
     """TrainReporter.on_message 基类可实例化；_QtReporter 转发 status_message。"""
 

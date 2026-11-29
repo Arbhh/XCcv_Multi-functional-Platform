@@ -57,7 +57,7 @@ _DEMO_DIR = app_root() / "platform_data" / "csharp_demo"
 _DEMO_EXE = _DEMO_DIR / "XCcvCSharpDemo.exe"
 # 编译器 win32icon 源从包内取（xccv/assets 随包分发）——此前 app_root()/
 # "xccv"/assets 在安装态（app_root=安装根，xccv 在 app\Lib\site-packages）
-# 不存在，csc 报错 → C# 测试无法启动（P-B5-3）；开发态两路径等价
+# 不存在，csc 报错 → C# 测试无法启动；开发态两路径等价
 _DEMO_ICON = Path(__file__).resolve().parent / "assets" / "csharp_demo.ico"
 _ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 # .NET Framework 自带编译器（Win10/11 标配，4.x 基线）
@@ -91,7 +91,7 @@ class _HttpMixin:
             return
         cb = self._pending.pop(reply, None)
         try:
-            import sip
+            from .qt_sip import sip
 
             deleted = sip.isdeleted(reply)
         except Exception:
@@ -223,6 +223,14 @@ def _demo_lang_args() -> list[str]:
     from .i18n import lang
 
     return ["--lang", lang()]
+
+
+def _demo_env(api_key: str) -> dict:
+    """C# Demo 启动环境：Key 经环境变量传递，不落命令行
+    （命令行参数在进程列表中全机可见；子进程读取 XCCV_API_KEY）。"""
+    env = dict(os.environ)
+    env["XCCV_API_KEY"] = api_key
+    return env
 
 
 class ModelServiceWindow(ChromeMainWindow, _HttpMixin):
@@ -576,15 +584,18 @@ class ServicePanel(QWidget, _HttpMixin):
     _GPU_INFO = {}
 
     def _open_docs(self) -> None:
-        """浏览器打开 /docs 在线接口文档（服务运行时）。"""
+        """浏览器打开 /docs 在线接口文档（服务运行时；Key 随查询串回环下发）。"""
         import os as _os
+        import urllib.parse as _up
 
         if not self._service_ok:
             from .ui_widgets import toast
 
             toast(self, tr("服务未运行：请先启动推理服务"), "warn")
             return
-        url = f"{self.base_url()}/docs-lite"   # 自包含页（无 JS 依赖，必非空白）
+        # docs 族已挂鉴权：同机浏览器走 ?api_key= 回环通道
+        url = (f"{self.base_url()}/docs-lite?api_key="
+               + _up.quote(self.api_key()))   # 自包含页（无 JS 依赖，必非空白）
         try:
             _os.startfile(url)   # noqa: S606 Windows 默认浏览器
         except OSError:
@@ -942,8 +953,7 @@ class ServicePanel(QWidget, _HttpMixin):
         if exe is not None:
             cmd = [str(exe), "--host", host, "--port", str(self._cfg.port)]
         else:
-            # 编译安装态 xccv 是 .pyd，不能用 -m（"No code object"秒退，
-            # P-09 根因）；importlib 直调 main()（argv 透传 argparse）
+            # 编译安装态 xccv 是 .pyd，不能用 -m（"No code object"秒退）；importlib 直调 main()（argv 透传 argparse）
             code = ("import importlib; "
                     "importlib.import_module('xccv.service.main').main()")
             cmd = [sys.executable, "-c", code,
@@ -1107,7 +1117,7 @@ class ServicePanel(QWidget, _HttpMixin):
             parent=self)
         self._cc_thread.done.connect(self._on_consistency_done)
         self._cc_thread.failed.connect(self._on_consistency_failed)
-        auto_cleanup_thread(self, "_cc_thread", self._cc_thread)  # A-3
+        auto_cleanup_thread(self, "_cc_thread", self._cc_thread)
         self._cc_thread.start()
 
     def _on_consistency_done(self, out: dict):
@@ -1195,7 +1205,7 @@ class ServicePanel(QWidget, _HttpMixin):
         self.btn_toggle.setEnabled(False)
         self._build_thread = _DemoBuildThread()
         self._build_thread.finished_build.connect(self._after_demo_build)
-        auto_cleanup_thread(self, "_build_thread", self._build_thread)  # A-3
+        auto_cleanup_thread(self, "_build_thread", self._build_thread)
         self._build_thread.start()
 
     def _after_demo_build(self, ok: bool, msg: str):
@@ -1208,8 +1218,9 @@ class ServicePanel(QWidget, _HttpMixin):
 
     def _run_demo(self):
         subprocess.Popen([str(_DEMO_EXE), "--url", self.base_url(),
-                          "--key", self.api_key(), *_demo_lang_args()],
-                         cwd=str(_DEMO_DIR), close_fds=True)
+                          *_demo_lang_args()],
+                         cwd=str(_DEMO_DIR), env=_demo_env(self.api_key()),
+                         close_fds=True)
 
     def closeEvent(self, event):
         timer = getattr(self, "_health_timer", None)
@@ -1428,7 +1439,7 @@ class DeployPage(QWidget):
         self._csharp_build_thread = _DemoBuildThread()
         self._csharp_build_thread.finished_build.connect(self._after_build)
         auto_cleanup_thread(self, "_csharp_build_thread",
-                            self._csharp_build_thread)  # A-3
+                            self._csharp_build_thread)
         self._csharp_build_thread.start()
 
     def _after_build(self, ok: bool, msg: str):
@@ -1444,8 +1455,9 @@ class DeployPage(QWidget):
         cfg = load_config()
         subprocess.Popen([str(_DEMO_EXE), "--url",
                           f"http://127.0.0.1:{cfg.port}",
-                          "--key", cfg.api_key, *_demo_lang_args()],
-                         cwd=str(_DEMO_DIR), close_fds=True)
+                          *_demo_lang_args()],
+                         cwd=str(_DEMO_DIR), env=_demo_env(cfg.api_key),
+                         close_fds=True)
 
 
 class CSharpWindow(ChromeMainWindow, _HttpMixin):
@@ -1549,8 +1561,9 @@ class CSharpWindow(ChromeMainWindow, _HttpMixin):
 
     def _run_demo(self):
         subprocess.Popen([str(_DEMO_EXE), "--url", self.base_url(),
-                          "--key", self.api_key(), *_demo_lang_args()],
-                         cwd=str(_DEMO_DIR), close_fds=True)
+                          *_demo_lang_args()],
+                         cwd=str(_DEMO_DIR), env=_demo_env(self.api_key()),
+                         close_fds=True)
 
 
 _MODES = {

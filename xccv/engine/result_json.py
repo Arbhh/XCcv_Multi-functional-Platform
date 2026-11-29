@@ -81,7 +81,7 @@ def build_result_json(*, task, source: dict, model: dict | None = None,
     - inference：{conf, iou}（可选；flow 相关字段由 flow_info 合并生成）；
     - prediction：引擎 Prediction（可 None——纯错误条目）；
     - flow_info：apply_flow 的 info dict（removed / count_check）；
-    - score_semantics：模型分数语义元数据（§三 additive 键，None 不输出；
+    - score_semantics：模型分数语义元数据（追加契约键，None 不输出；
       名称/范围/阈值映射——消费方按此解释 score 与 conf 字段语义）。
     """
     from .dataset.base import TaskType
@@ -145,7 +145,7 @@ def build_result_json(*, task, source: dict, model: dict | None = None,
             if det_scores:
                 payload["image_score"] = _round(max(det_scores))
     if score_semantics:
-        # §三（V0.7.3）additive 键：分数语义元数据（schema 只增不改）
+        # 追加契约键：分数语义元数据（schema 只增不改）
         payload["score_semantics"] = {
             "key": str(score_semantics.get("key") or "conf"),
             "name": str(score_semantics.get("name") or "置信度"),

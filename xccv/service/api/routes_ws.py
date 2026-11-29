@@ -6,24 +6,44 @@
 - 鉴权失败 → close(4401)；头部就绪后回一帧 {"ok": true, "model_id": ...}；
 - 此后**每帧二进制 = 一张图片**（jpg/png 原始字节）→ 回一帧 JSON 文本
   （统一检出 JSON schema_version=1）；队列满回 {"code":429,...}；
+- 单帧体积超限 → close(1009)，帧率超限 → close(1013)（先回一帧说明再断）；
 - 客户端断开即结束（无粘性状态，重连重发头部即可）。
 
 C# SDK：XccvClient.InferImageWsAsync（ClientWebSocket，C#5 语法）；
 gRPC 是否实现留待后续版本（默认仅 WebSocket）。
 """
 
+import asyncio
 import json
 import logging
+import time
+from collections import deque
 
 from fastapi import APIRouter, WebSocket
 from starlette.concurrency import run_in_threadpool
 
-from ..security import verify_key
-from .deps import get_config, get_manager
+from ..security import sanitize_error, verify_key
+from .deps import get_config, get_manager, is_loopback_client, release_gate
 from .routes_infer import _infer_one, decode_image
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["inference"])
+
+_RATE_WINDOW_S = 1.0
+
+
+async def _deny(ws: WebSocket, code: int, message: str) -> None:
+    """违规帧先回一帧说明再按语义码断连（1009 帧超限 / 1013 帧率超限）。"""
+    m = getattr(ws.app.state, "metrics", None)
+    if m is not None:
+        m.inc("rejected_total", (("reason", f"ws_{code}"),))
+    try:
+        await ws.send_text(json.dumps({"code": code, "message": message},
+                                      ensure_ascii=False))
+        await asyncio.sleep(0.05)   # 给发送缓冲一点落盘窗口
+    except Exception:  # noqa: BLE001
+        pass
+    await ws.close(code=code)
 
 
 @router.websocket("/v1/ws/infer")
@@ -42,30 +62,58 @@ async def ws_infer(ws: WebSocket):
     model_id = str(header.get("model_id") or "")
     conf = header.get("conf")
     iou = header.get("iou")
+    max_frame_b = int(max(0.0, float(cfg.ws_max_frame_mb)) * 1024 * 1024)
+    rate = max(0, int(cfg.ws_rate_limit))
+    frames: deque[float] = deque()
+    loopback = is_loopback_client(ws)
     await ws.send_text(json.dumps({"ok": True, "model_id": model_id},
                                   ensure_ascii=False))
     try:
         while True:
             data = await ws.receive_bytes()
+            if max_frame_b and len(data) > max_frame_b:
+                await _deny(ws, 1009,
+                            f"单帧超过上限 {cfg.ws_max_frame_mb:g} MB"
+                            "（ws_max_frame_mb），请压缩图片或降低分辨率")
+                return
+            now = time.monotonic()
+            while frames and now - frames[0] > _RATE_WINDOW_S:
+                frames.popleft()
+            if rate and len(frames) >= rate:
+                await _deny(ws, 1013,
+                            f"帧率超过上限 {rate} 帧/秒（ws_rate_limit）")
+                return
+            frames.append(now)
             gate = ws.app.state.gate
             if not gate.acquire(blocking=False):
+                m = getattr(ws.app.state, "metrics", None)
+                if m is not None:
+                    m.inc("rejected_total", (("reason", "queue_full"),))
                 await ws.send_text(json.dumps(
                     {"code": 429, "message": "推理队列已满，请稍后重试"}))
                 continue
             try:
-                img = decode_image(data, "ws")
+                t0 = time.perf_counter()
+                img = decode_image(data, "ws", max_pixels=cfg.max_pixels)
                 # 同步推理在线程池执行——不阻塞事件循环（否则拖慢全部连接）
                 payload, _entry, _pred = await run_in_threadpool(
                     _infer_one, ws, img, "ws", model_id, conf, iou)
+                m = getattr(ws.app.state, "metrics", None)
+                if m is not None:
+                    m.observe("infer_seconds", ("ws",),
+                              time.perf_counter() - t0)
                 await ws.send_text(json.dumps(payload, ensure_ascii=False))
             except Exception as e:  # noqa: BLE001  单帧失败不断连接
                 log.warning("WS 推理失败: %s", e)
-                await ws.send_text(json.dumps(
-                    {"error": f"{type(e).__name__}: {e}"}))
+                msg = f"{type(e).__name__}: {e}"
+                if not loopback:
+                    msg = sanitize_error(msg)
+                await ws.send_text(json.dumps({"error": msg},
+                                              ensure_ascii=False))
             finally:
-                gate.release()
+                release_gate(ws)
     except Exception:
-        pass  # 客户端断开（WebSocketDisconnect 等）——正常结束
+        log.debug("WS 连接结束（客户端断开）")
 
 
 

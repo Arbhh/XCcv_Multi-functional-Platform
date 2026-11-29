@@ -14,6 +14,7 @@ import json
 import logging
 import shutil
 import tempfile
+import time
 from pathlib import Path
 
 import cv2
@@ -29,7 +30,7 @@ from ...engine.result_json import (build_flow_result_json,
                                    verdict_from_node_results)
 from ..security import PathNotAllowed, ensure_path_allowed
 from .deps import acquire_gate, get_config, release_gate, require_key
-from .routes_infer import decode_image
+from .routes_infer import (_observe_infer, decode_image, read_upload_limited)
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1/flow", tags=["flow"],
@@ -46,16 +47,26 @@ def _attach_timing(resp, timer, request: Request) -> None:
 
 
 def _unpack_xvap_bytes(data: bytes, model_dir: Path) -> dict:
-    """内存解包 .xvap（模型字节落临时目录+引用改写绝对路径）。"""
+    """内存解包 .xvap（模型字节落临时目录+引用改写绝对路径）。
+
+    成员名净化与上限在 flow_package.unpack_xvap 收口（桌面/服务同益）。
+    """
     flow, models = fp.unpack_xvap(data)
     model_dir.mkdir(parents=True, exist_ok=True)
     for name, blob in models.items():
-        (model_dir / name).write_bytes(blob)
+        (model_dir / Path(name).name).write_bytes(blob)
     for n in flow.get("nodes", []):
         props = n.setdefault("properties", {})
         for key, name in fp._model_refs(n):
             props[key] = str(model_dir / Path(name).name)
     return flow
+
+
+def _check_flow_model_paths(flow: dict, _allowed) -> None:
+    """流程 JSON 中的节点模型引用路径过白名单（.xvap 在解包层已净化重写）。"""
+    for n in flow.get("nodes", []):
+        for _key, name in fp._model_refs(n):
+            _allowed(name)
 
 
 def _collect_outputs(ex_results) -> tuple[object | None, object | None, list, list]:
@@ -170,6 +181,7 @@ def _flow_response(request: Request, flow_bytes: bytes, flow_name: str,
                         raise HTTPException(
                             status_code=400,
                             detail=f"流程 JSON 解析失败: {e}") from e
+                    _check_flow_model_paths(flow, _allowed)
                     flow_name = flow_name or "flow"
                 else:
                     raise HTTPException(status_code=400,
@@ -189,6 +201,7 @@ def _flow_response(request: Request, flow_bytes: bytes, flow_name: str,
                     except ValueError as e:
                         raise HTTPException(status_code=400,
                                             detail=f"流程 JSON 解析失败: {e}") from e
+                    _check_flow_model_paths(flow, _allowed)
                 else:
                     raise HTTPException(status_code=400,
                                         detail="流程文件仅支持 .json / .xvap")
@@ -210,9 +223,11 @@ def _flow_response(request: Request, flow_bytes: bytes, flow_name: str,
                 raise HTTPException(status_code=400,
                                     detail="缺少图片：请上传 image 或给 image_path")
 
+        t0 = time.perf_counter()
         with _stage(timer, "infer"):
             payload, _session, base = run_flow_payload(
                 flow, flow_name, src_img, src_img.name)
+        _observe_infer(request, "flow", t0)
         if render:
             with _stage(timer, "render"):
                 try:
@@ -246,8 +261,13 @@ def flow_run(request: Request,
     同步 def：真推理在线程池执行，不占用事件循环（此前 async 把
     并发请求的推理段串行化在事件循环上）。
     """
-    flow_bytes = flow.file.read() if flow is not None else b""
-    image_bytes = image.file.read() if image is not None else b""
+    cfg_ = get_config(request)
+    flow_bytes = (read_upload_limited(flow.file, cfg_.max_upload_mb,
+                                      "flow")
+                  if flow is not None else b"")
+    image_bytes = (read_upload_limited(image.file, cfg_.max_upload_mb,
+                                       "image")
+                   if image is not None else b"")
     return _flow_response(request, flow_bytes, flow.filename or "" if flow else "",
                           image_bytes, image.filename or "" if image else "",
                           flow_path, image_path, render)

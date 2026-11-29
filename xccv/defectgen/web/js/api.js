@@ -1,5 +1,23 @@
 /* Defect Augment Studio — 后端 API 封装 */
 
+// 会话令牌：Qt 壳经 URL 片段注入（#token=…），读取一次后即从地址清除；
+// 此后全部 /api 请求带头 X-XCcv-Session
+const TOKEN = (() => {
+  const m = /(?:^|[#&])token=([^&]+)/.exec(window.location.hash || '');
+  if (!m) return '';
+  window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  return decodeURIComponent(m[1]);
+})();
+
+function headers(extra = {}) {
+  return TOKEN ? { 'X-XCcv-Session': TOKEN, ...extra } : extra;
+}
+
+function request(url, opts = {}) {
+  opts.headers = headers(opts.headers);
+  return fetch(url, opts);
+}
+
 async function jsonOrThrow(res) {
   if (!res.ok) {
     let msg = res.status + ' ' + res.statusText;
@@ -9,9 +27,11 @@ async function jsonOrThrow(res) {
   return res.json();
 }
 
-export async function health() { return jsonOrThrow(await fetch('/api/health')); }
+export async function health() { return jsonOrThrow(await request('/api/health')); }
 
-export async function samStatus() { return jsonOrThrow(await fetch('/api/sam_status')); }
+export async function session() { return jsonOrThrow(await request('/api/session')); }
+
+export async function samStatus() { return jsonOrThrow(await request('/api/sam_status')); }
 
 export async function extract({ fileBlob, engine, iters, shape, geometry, shrink, feather }) {
   const fd = new FormData();
@@ -22,11 +42,11 @@ export async function extract({ fileBlob, engine, iters, shape, geometry, shrink
   fd.append('geometry', JSON.stringify(geometry));
   fd.append('shrink', String(shrink));
   fd.append('feather', String(feather));
-  return jsonOrThrow(await fetch('/api/extract', { method: 'POST', body: fd }));
+  return jsonOrThrow(await request('/api/extract', { method: 'POST', body: fd }));
 }
 
 export async function poissonPreview({ targetB64, layerB64, origin, blendFlag, featherRadius, edgeBlur, opacity, harmonize, harmonizeStrength, harmonizeRing, signal }) {
-  return jsonOrThrow(await fetch('/api/poisson_preview', {
+  return jsonOrThrow(await request('/api/poisson_preview', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -43,7 +63,7 @@ export async function poissonPreview({ targetB64, layerB64, origin, blendFlag, f
 }
 
 export async function paintDefect({ baseRawB64, rawW, rawH, maskRawB64, kind, strength, grain, seed, tintRgb, warp, signal }) {
-  return jsonOrThrow(await fetch('/api/paint_defect', {
+  return jsonOrThrow(await request('/api/paint_defect', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -61,7 +81,7 @@ export async function paintDefect({ baseRawB64, rawW, rawH, maskRawB64, kind, st
 }
 
 export async function instancePreview({ targetB64, rgbaRawB64, w, h, instance, signal }) {
-  return jsonOrThrow(await fetch('/api/instance_preview', {
+  return jsonOrThrow(await request('/api/instance_preview', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -72,7 +92,7 @@ export async function instancePreview({ targetB64, rgbaRawB64, w, h, instance, s
 }
 
 export async function scenePreview({ targetB64, items, signal }) {
-  return jsonOrThrow(await fetch('/api/scene_preview', {
+  return jsonOrThrow(await request('/api/scene_preview', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -86,7 +106,7 @@ export async function scenePreview({ targetB64, items, signal }) {
 }
 
 export async function rawEncode(rawB64, w, h, fmt = '.png') {
-  return jsonOrThrow(await fetch('/api/raw_encode', {
+  return jsonOrThrow(await request('/api/raw_encode', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ raw_b64: rawB64, w, h, fmt }),
@@ -94,7 +114,7 @@ export async function rawEncode(rawB64, w, h, fmt = '.png') {
 }
 
 export async function placementMap(targetB64, topK = 12) {
-  return jsonOrThrow(await fetch('/api/placement_map', {
+  return jsonOrThrow(await request('/api/placement_map', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ target_b64: targetB64, top_k: topK }),
@@ -102,7 +122,7 @@ export async function placementMap(targetB64, topK = 12) {
 }
 
 export async function composite(payload, signal) {
-  const res = await fetch('/api/composite', {
+  const res = await request('/api/composite', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -120,15 +140,14 @@ export async function composite(payload, signal) {
   return { blob, name, notes };
 }
 
-export async function allowDir(dir) { return jsonOrThrow(await fetch('/api/allow_dir', {
+export async function allowDir(dir) { return jsonOrThrow(await request('/api/allow_dir', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dir }),
 })); }
 
 export const batch = {
-  async start(payload) { return jsonOrThrow(await fetch('/api/batch/start', {
+  async start(payload) { return jsonOrThrow(await request('/api/batch/start', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
   })); },
-  async status(jid) { return jsonOrThrow(await fetch('/api/batch/status/' + jid)); },
-  async cancel(jid) { return jsonOrThrow(await fetch('/api/batch/cancel/' + jid, { method: 'POST' })); },
+  async status(jid) { return jsonOrThrow(await request('/api/batch/status/' + jid)); },
+  async cancel(jid) { return jsonOrThrow(await request('/api/batch/cancel/' + jid, { method: 'POST' })); },
 };
-

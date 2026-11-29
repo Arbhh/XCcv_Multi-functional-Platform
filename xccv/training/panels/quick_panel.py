@@ -1,7 +1,7 @@
 """Quick/专家双轨参数面板（QuickPanelMixin）：快速档 6 参数行、
 预设卡换装（轮次 ⇄ 免训练两态）、智能推荐联动、参数双向同步。
 
-0.7.6 P-1 页级拆分：方法体与拆分前 training_window.py 完全一致
+0.7.6 页级拆分：方法体与拆分前 training_window.py 完全一致
 （逐行搬运）；组合根 ProjectWindow 经 mixin 继承装配。
 """
 

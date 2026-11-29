@@ -104,7 +104,9 @@ class _ResultFilterBase(VisionNode):
         gray = None
         img = inputs.get("image")
         if img is not None:
-            gray = img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+            # image 端口契约是 ImageData（像素在 .mat）；兼容裸 ndarray
+            mat = getattr(img, "mat", img)
+            gray = mat if mat.ndim == 2 else cv2.cvtColor(mat, cv2.COLOR_BGR2GRAY)
         kept = []
         for i, box in enumerate(boxes):
             if decide(box, gray):

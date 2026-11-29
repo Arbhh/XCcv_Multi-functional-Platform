@@ -181,7 +181,7 @@ class TrainThread(QThread):
                              and getattr(model, "p2", False)),
                 save_epoch_weights=getattr(project, "save_epoch_weights", True),
                 resume_from_pruned=resume_path is not None,
-                # §四（V0.7.3）：免训练范式自有参数（k-shot/增强样本数；
+                # 免训练范式自有参数（k-shot/增强样本数；
                 # 轮次式范式忽略）
                 model_params={
                     "k_shot": int(getattr(project, "k_shot", 4) or 4),

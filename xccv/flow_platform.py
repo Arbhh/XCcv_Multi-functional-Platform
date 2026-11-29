@@ -526,7 +526,7 @@ class FlowPage(QWidget):
         w = self.sender()
         if w is self._scan_thread:
             self._scan_thread = None
-        w.deleteLater()  # A-3 纪律：finished→deleteLater+置 None
+        w.deleteLater()  # finished→deleteLater+置 None
 
     def _scan_failed(self, msg: str, gen: int):
         if gen != self._scan_gen:
@@ -1107,7 +1107,7 @@ class FlowPage(QWidget):
                 f"批量推理 {done} / {total} …"))
         self._batch_thread.finished_ok.connect(self._on_batch_done)
         self._batch_thread.failed.connect(self._on_batch_failed)
-        auto_cleanup_thread(self, "_batch_thread", self._batch_thread)  # A-3
+        auto_cleanup_thread(self, "_batch_thread", self._batch_thread)
         self.btn_batch.setEnabled(False)
         self.btn_batch_stop.setEnabled(True)
         self._batch_thread.start()

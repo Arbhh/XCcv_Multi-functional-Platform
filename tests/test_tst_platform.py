@@ -1,11 +1,13 @@
-"""测试平台测试：3 个历史测试模块的合并模块。
+"""测试平台测试：6 个历史测试模块的合并模块。
 
 由以下模块按域合并而成，用例逐段原样迁移、断言未改：
 - test_testing_platform
 - test_metrics
 - test_result_json
+- test_tst_rounds
+- test_tst_transfer
+- test_trn_service_misc（拆并）
 """
-
 
 # == 来源模块：test_testing_platform ==
 """测试平台测试：渲染、权重定位、模型自动识别、端到端推理、窗口冒烟。"""
@@ -577,6 +579,567 @@ class AnomalyImageScoreSchemaTest(unittest.TestCase):
         payload = build_result_json(task="detection", source=_source(),
                                     prediction=_det_pred())
         self.assertNotIn("image_score", payload)
+
+if __name__ == '__main__':
+    unittest.main()
+
+# == 来源模块：test_tst_rounds ==
+"""测试平台测试：1 个历史测试模块的合并模块。
+
+由以下模块按域合并而成，用例逐段原样迁移、断言未改：
+- test_v074_round18
+"""
+
+
+# == 来源模块：test_v074_round18 ==
+"""回归锁：bug-优化项 一.1/一.2/二.1/二.2/二.3。
+
+- 一.1 免训练范式快速模式适配：free 模型在快速配置下不再出现轮次语义
+  （轮次/批量/学习率行隐藏；k-shot 模型换支持集张数/增强样本数行与
+  免训练预设卡；非 k-shot 的 free 模型隐藏预设卡）；
+- 一.2 i18n 债务：数据体检/预检/Loss 判读/智能推荐理由 tr() 化（EN 表
+  键与代码模板逐字一致——以 tr 输出断言非中文）；
+- 二.1 阈值线交互：原生 bounds 钳制（线不滑出轴）+ 拖线防抖（程序化
+  setValue 立即广播语义不变）；
+- 二.2 双击渲染：结果窗按阈值绿/红框 + 无框任务横幅（离屏像素断言）；
+- 二.3 流程图跳转：FlowGraphMainWindow(open_file=...) 启动即载入。
+"""
+
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt5.QtWidgets import QApplication
+
+_APP = QApplication.instance() or QApplication(sys.argv)
+
+
+class FreeQuickModeTest(unittest.TestCase):
+    """一.1：免训练模型在快速配置下的语义适配。"""
+
+    @classmethod
+    def setUpClass(cls):
+        from tests.synthetic import make_classification_dataset
+        from xccv.training import project as project_mod
+
+        cls._tmp = tempfile.TemporaryDirectory()
+        project_mod.PROJECTS_DIR = Path(cls._tmp.name) / "projects"
+        cls_dir, _ = make_classification_dataset(
+            Path(cls._tmp.name) / "cls", per_class=4)
+        from xccv.training.project import create_project
+
+        create_project("free_t", str(cls_dir), "", "anomaly")
+        det, _ = __import__("tests.synthetic", fromlist=["make_labelme_dataset"]) \
+            .make_labelme_dataset(Path(cls._tmp.name) / "det", n_images=4)
+        create_project("epoch_t", str(det), "", "detection")
+        from xccv.training.training_window import ProjectWindow
+
+        cls.ProjectWindow = ProjectWindow
+
+    @classmethod
+    def tearDownClass(cls):
+        from xccv.training import project as project_mod
+
+        project_mod.PROJECTS_DIR = Path.home()  # 占位（下个测试会重定向）
+        cls._tmp.cleanup()
+
+    def _window(self, name, model):
+        from xccv.training.project import load_project
+
+        pw = self.ProjectWindow(load_project(name))
+        pw.par_model.blockSignals(True)
+        idx = pw.par_model.findData(model)
+        if idx >= 0:
+            pw.par_model.setCurrentIndex(idx)
+        pw.par_model.blockSignals(False)
+        pw._on_model_changed()
+        self.addCleanup(pw.close)
+        return pw
+
+    def test_free_kshot_quick_mode(self):
+        pw = self._window("free_t", "subspacead")
+        self.assertEqual(pw._train_mode, "free")
+        for row in (pw._quick_epochs_row, pw._quick_batch_row,
+                    pw._quick_lr_row):
+            self.assertTrue(row.isHidden(), "free 下轮次/批量/学习率行应隐藏")
+        self.assertFalse(pw._quick_kshot_row.isHidden())
+        self.assertFalse(pw._preset_cards["fast"].isHidden())
+        self.assertIn("快速建库", pw._preset_labels["fast"][0].text())
+        self.assertEqual(pw._preset_values["fast"],
+                         {"k_shot": 2, "aug_count": 6})
+        pw._apply_preset("quality")
+        self.assertEqual(pw.par_kshot.value(), 8)
+        self.assertEqual(pw.par_augcount.value(), 60)
+        self.assertEqual(pw.q_kshot.value(), 8, "Quick 控件未随预设同步")
+
+    def test_free_non_kshot_hides_cards(self):
+        pw = self._window("free_t", "cif")
+        self.assertEqual(pw._train_mode, "free")
+        self.assertTrue(pw._quick_kshot_row.isHidden())
+        self.assertTrue(pw._quick_augcount_row.isHidden())
+        for card in pw._preset_cards.values():
+            self.assertTrue(card.isHidden(),
+                            "非 k-shot 的免训练模型无预设可换，应隐藏卡片")
+
+    def test_epoch_mode_restores(self):
+        pw = self._window("epoch_t", "yolo11n")
+        self.assertEqual(pw._train_mode, "epoch")
+        self.assertFalse(pw._quick_epochs_row.isHidden())
+        self.assertTrue(pw._quick_kshot_row.isHidden())
+        self.assertFalse(pw._preset_cards["fast"].isHidden())
+        self.assertEqual(pw._preset_values["fast"]["epochs"], 30,
+                         "预设卡应恢复轮次语义")
+
+
+class I18nHealthTextTest(unittest.TestCase):
+    """一.2：数据体检/Loss 判读文本在 EN 模式下输出英文。"""
+
+    def setUp(self):
+        from xccv.i18n import set_lang
+
+        set_lang("en")
+        self.addCleanup(set_lang, "zh")   # 语言复位
+
+    def test_health_findings_english(self):
+        from tests.synthetic import make_labelme_dataset
+        from xccv.training.data_health import run_health_check
+
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            make_labelme_dataset(d, n_images=6)
+            rep = run_health_check("detection", str(d))
+            joined = " ".join(i.title + i.detail + i.suggestion
+                              for i in rep.issues)
+            joined = joined.replace("OK/良品/正常", "")  # 文件夹名专有名词
+            self.assertNotRegex(joined, r"[\u4e00-\u9fff]",
+                                "EN 模式下体检文本仍含中文（一.2 债务回潮）")
+
+    def test_recommend_reasons_english(self):
+        from xccv.training.preflight import recommend_settings
+
+        class _P:
+            task = "detection"
+            model_name = "yolo11n"
+            epochs = 10
+            batch_size = 8
+            freeze_backbone = False
+            industrial_opt = True
+            use_amp = True
+            device = "auto"
+            val_ratio = 0.2
+            patience = 10
+            multiply_factor = 1
+            p2_head = False
+            tiling = False
+            augment_ops = {"resize": {"width": 640, "height": 640}}
+
+        from xccv.training.preflight import DatasetFacts
+
+        facts = DatasetFacts(class_counts={"a": 30})
+        recs = recommend_settings(_P(), facts, cuda_available=False)
+        self.assertTrue(recs)
+        for _k, _v, reason in recs:
+            self.assertNotRegex(reason, r"[\u4e00-\u9fff]",
+                                "EN 模式下推荐理由仍含中文")
+
+    def test_loss_diagnosis_english(self):
+        from xccv.training.loss_diagnosis import diagnose
+
+        hist = [{"epoch": i, "train_loss": 1.0 - i * 0.01,
+                 "map_loose": 0.9 - i * 0.05} for i in range(1, 9)]
+        out = diagnose(hist)
+        self.assertEqual(out["kind"], "overfit")
+        self.assertNotRegex(out["text"], r"[\u4e00-\u9fff]")
+
+
+class ThresholdLineBoundsTest(unittest.TestCase):
+    """二.1：阈值线原生钳制 + 拖线防抖。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_line_bounds_follow_axis(self):
+        from xccv.testing.threshold_panel import ThresholdPanel
+
+        p = ThresholdPanel()
+        stats = {"gt_available": True, "gt_total": 1, "n_gt_images": 1,
+                 "n_ok_images": 0, "n_unmatched": 0, "green": [0.9],
+                 "red_defect": [0.4], "red_ok": [],
+                 "dims": {"area": {"green": [10000.0], "red_defect": [400.0],
+                                   "red_ok": []}},
+                 "per_image": []}
+        p.set_stats(stats, 0.25)
+        idx = p.cmb_dim.findData("area")
+        p.cmb_dim.setCurrentIndex(idx)
+        lo, hi = p._line.maxRange
+        self.assertEqual((lo, hi), (0.0, p._x_max),
+                         "阈值线拖动范围未随固定轴更新（线可滑出轴）")
+        p._line.setValue(p._x_max + 500.0)   # 原生钳制应把它收回轴内
+        self.assertLessEqual(float(p._line.value()), p._x_max)
+
+    def test_programmatic_set_emits_immediately(self):
+        from xccv.testing.threshold_panel import ThresholdPanel
+
+        p = ThresholdPanel()
+        got = []
+        p.thresholdsChanged.connect(lambda d: got.append(dict(d)))
+        p._line.setValue(0.8)
+        self.assertEqual(got and got[-1], {"score": 0.8},
+                         "程序化 setValue 丢失同步广播（回归锁破坏）")
+
+
+class ResultViewRenderTest(unittest.TestCase):
+    """二.2：双击渲染窗（绿/红框 + 无框任务横幅）。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+        import numpy as np
+
+        cls.np = np
+
+    def _entry(self, task="detection"):
+        img = self.np.full((120, 160, 3), 235, self.np.uint8)
+        out = Path(self._tmpdir())
+        import cv2
+
+        cv2.imwrite(str(out / "a.png"), img)
+        return {"file": "a.png", "path": str(out / "a.png"),
+                "width": 160, "height": 120,
+                "detections": [
+                    {"label": "黑点", "score": 0.9,
+                     "bbox": [10, 10, 60, 60],
+                     "_dims": {"area": 2500, "short": 50, "long": 50}},
+                    {"label": "异色", "score": 0.1,
+                     "bbox": [80, 40, 130, 90],
+                     "_dims": {"area": 2500, "short": 50, "long": 50}}],
+                "image_score": 3.2,
+                "classifications": [{"label": "ng", "score": 0.77}]}
+
+    def _tmpdir(self):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: None)   # 临时目录留给系统清理
+        return d
+
+    def test_boxes_green_red_by_threshold(self):
+        from xccv.testing.result_view import render_result_pixmap
+
+        pm = render_result_pixmap(self._entry(), {"score": 0.25}, "detection")
+        self.assertIsNotNone(pm)
+        img = pm.toImage()
+        # 沿两个框的四条边采样：绿框 (10,10)-(60,60)、红框 (80,40)-(130,90)
+        green = red = 0
+        for x0, y0, x1, y1 in ((10, 10, 60, 60), (80, 40, 130, 90)):
+            for x in range(x0, x1 + 1):
+                for y in (y0, y1):
+                    c = img.pixelColor(min(x, img.width() - 1),
+                                       min(y, img.height() - 1))
+                    if c.green() > 130 and c.red() < 110:
+                        green += 1
+                    if c.red() > 140 and c.green() < 120:
+                        red += 1
+            for y in range(y0, y1 + 1):
+                for x in (x0, x1):
+                    c = img.pixelColor(min(x, img.width() - 1),
+                                       min(y, img.height() - 1))
+                    if c.green() > 130 and c.red() < 110:
+                        green += 1
+                    if c.red() > 140 and c.green() < 120:
+                        red += 1
+        self.assertGreater(green, 0, "过阈检出未渲染绿框")
+        self.assertGreater(red, 0, "被过滤检出未渲染红框")
+
+    def test_anomaly_banner_not_blank(self):
+        from xccv.testing.result_view import render_result_pixmap
+
+        pm = render_result_pixmap(self._entry(), {"score": 1.0}, "anomaly")
+        self.assertIsNotNone(pm)
+        img = pm.toImage()
+        dark = sum(1 for x in range(0, img.width(), 4)
+                   for y in range(0, min(40, img.height()))
+                   if img.pixelColor(x, y).lightness() < 90)
+        self.assertGreater(dark, 10, "异常检测无横幅显示（二.2 不能无显示）")
+
+    def test_dialog_builds(self):
+        from xccv.i18n import set_lang
+        from xccv.testing.result_view import ResultViewDialog
+
+        set_lang("en")
+        try:
+            dlg = ResultViewDialog(None, self._entry(), {"score": 0.25},
+                                   task="detection")
+            self.assertIn("Detection Result", dlg.windowTitle())
+            dlg.close()
+        finally:
+            set_lang("zh")
+
+
+class FlowGraphOpenFileTest(unittest.TestCase):
+    """二.3：流程图跳转管道（V0.7.5 重定向到主界面流程图页新版链路）。
+
+    旧版独立编辑器已弃用归档；跳转 = launch_platform("main", 模板路径)
+    → home_jump.handle_args → FlowPage.open_flow_file。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_open_file_via_home_jump(self):
+        import types
+        from unittest import mock
+
+        from PyQt5.QtWidgets import QMainWindow
+
+        from xccv import home_jump
+        from xccv.flow_platform import FlowPage
+
+        f = Path(tempfile.mkdtemp()) / "t.json"
+        f.write_text(json.dumps({"nodes": [], "links": []}),
+                     encoding="utf-8")
+        win = QMainWindow()
+        page = FlowPage()
+        win.setCentralWidget(page)
+        win.show()
+        self.addCleanup(win.close)
+        fake = types.SimpleNamespace(
+            FlowGraphWebWindow=__import__("unittest").mock.MagicMock())
+        with mock.patch.dict(sys.modules,
+                             {"xccv.modeltools.flowgraph_web_window": fake}):
+            self.assertEqual(home_jump.handle_args(win, [str(f)]), str(f))
+        self.assertEqual(page.current_flow_path, f)
+        if getattr(win, "nav_list", None) is not None:
+            self.assertEqual(win.nav_list.currentRow(), 2)  # 流程图页已定位
+
+
+# == 来源模块：test_tst_transfer ==
+"""测试平台测试：1 个历史测试模块的合并模块。
+
+由以下模块按域合并而成，用例逐段原样迁移、断言未改：
+- test_v073_round17
+"""
+
+
+# == 来源模块：test_v073_round17 ==
+"""回归锁：语言重建与忙时判定。
+
+- 语言重建覆盖面补齐：TrainingWindow.i18n_transfer_children
+  ——宿主列表窗语言重建时项目窗跟随（空闲窗原地重建换语言、忙碌窗原样
+  过户、隐藏窗不转移）；过户/重建一律重绑回调到新宿主（旧窗即将销毁）；
+- 已加载模型纳入忙时判定：TestingWindow.i18n_rebuild_blocked
+  含已加载模型；i18n_block_reason 区分"已加载模型"与"任务运行中"。
+"""
+
+import os
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt5.QtWidgets import QApplication
+
+from tests.synthetic import make_labelme_dataset
+from xccv.training import project as project_mod
+from xccv.training.project import create_project
+
+_APP = QApplication.instance() or QApplication(sys.argv)
+
+
+def _wait_stats(pw, timeout_s: float = 30.0):
+    """项目窗打开后统计已后台化——泵事件直到统计线程收尾。"""
+    from PyQt5.QtCore import QEventLoop, QTimer
+
+    deadline = time.monotonic() + timeout_s
+    while getattr(pw, "_stats_thread", None) is not None \
+            and time.monotonic() < deadline:
+        loop = QEventLoop()
+        QTimer.singleShot(10, loop.quit)
+        loop.exec_()
+    QApplication.processEvents()
+
+
+class ProjectWindowTransferTest(unittest.TestCase):
+    """宿主列表窗语言重建 → 项目窗跟随（平台重建路径调用）。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        project_mod.PROJECTS_DIR = Path(self._tmp.name) / "projects"
+        det, _ = make_labelme_dataset(Path(self._tmp.name) / "det", n_images=4)
+        create_project("ui", str(det), "", "detection")
+
+        from xccv.training.training_window import TrainingWindow
+
+        self._hosts = []
+        self.win = self._make_host()
+        QApplication.processEvents()
+
+    def _make_host(self):
+        from xccv.training.training_window import TrainingWindow
+
+        host = TrainingWindow()
+        self._hosts.append(host)
+        self.addCleanup(host.close)
+        return host
+
+    def _open(self, name="ui"):
+        self.win._open_project(name)
+        QApplication.processEvents()
+        pw = self.win.open_project_windows()[name]
+        _wait_stats(pw)  # 统计线程存活会让 busy 判定为真/拒绝关窗
+        return pw
+
+    def tearDown(self):
+        for host in self._hosts:          # 项目窗逐一关闭，避免窗口/线程泄漏
+            for pw in list(host.open_project_windows().values()):
+                pw.close()
+        QApplication.processEvents()
+
+    def test_idle_window_rebuilt_in_new_language(self):
+        """空闲项目窗：原地重建换语言并转移到新宿主，旧窗关闭。"""
+        pw = self._open()
+        from xccv.i18n import set_lang
+
+        new_host = self._make_host()
+        try:
+            set_lang("en")  # 模拟 watcher 已把进程缓存切到新语言（重建即 EN）
+            self.win.i18n_transfer_children(new_host)
+            QApplication.processEvents()
+            moved = new_host.open_project_windows().get("ui")
+            self.assertIsNotNone(moved, "空闲项目窗未转移到新宿主")
+            self.assertIsNot(moved, pw, "空闲项目窗应重建而非原样过户")
+            self.assertTrue(moved.isVisible())
+            self.assertEqual(moved.btn_page_train.text(), "Training Visuals",
+                             "重建后的项目窗未使用新语言渲染")
+            self.assertFalse(pw.isVisible(), "旧项目窗未关闭")
+            self.assertEqual(self.win.open_project_windows(), {},
+                             "旧宿主登记未清空")
+            # qt_slots 包装令 bound method 每次访问都是新对象：断言宿主本体
+            self.assertIs(moved.on_closed.__self__, new_host)
+        finally:
+            set_lang("zh")  #3371复位偏好与缓存
+
+    def test_busy_window_transferred_as_is(self):
+        """忙碌项目窗（训练中）：原样过户到新宿主，不得关闭，回调重绑。"""
+        pw = self._open()
+        pw.i18n_rebuild_blocked = lambda: True  # 模拟训练/预检进行中
+        new_host = self._make_host()
+        self.win.i18n_transfer_children(new_host)
+        QApplication.processEvents()
+        moved = new_host.open_project_windows().get("ui")
+        self.assertIs(moved, pw, "忙碌项目窗应原样过户而非重建")
+        self.assertTrue(pw.isVisible(), "忙碌项目窗不得被关闭")
+        self.assertIs(pw.on_closed.__self__, new_host,
+                      "过户未重绑关闭回调（旧宿主销毁后撞已删 C++ 对象）")
+        self.assertIs(pw.on_renamed.__self__, new_host)
+        self.assertEqual(self.win.open_project_windows(), {},
+                         "旧宿主登记未清空")
+
+    def test_hidden_window_not_transferred(self):
+        """已关闭/隐藏的项目窗：不转移。"""
+        pw = self._open()
+        pw.close()
+        QApplication.processEvents()
+        new_host = self._make_host()
+        self.win.i18n_transfer_children(new_host)
+        self.assertEqual(new_host.open_project_windows(), {})
+
+    def test_transfer_failure_keeps_old_window(self):
+        """重建失败保旧窗（对齐宿主语义）：过户旧窗并重绑回调。"""
+        pw = self._open()
+        from xccv.training import training_window as tw_mod
+
+        new_host = self._make_host()
+        orig = tw_mod.load_project
+
+        def _boom(name, *a, **k):
+            raise RuntimeError("boom")
+
+        tw_mod.load_project = _boom  # 重建路径强制失败
+        try:
+            self.win.i18n_transfer_children(new_host)
+        finally:
+            tw_mod.load_project = orig
+        QApplication.processEvents()
+        moved = new_host.open_project_windows().get("ui")
+        self.assertIs(moved, pw, "重建失败应过户旧窗")
+        self.assertTrue(pw.isVisible())
+        self.assertIs(pw.on_closed.__self__, new_host)
+
+
+class TestingWindowBusyTest(unittest.TestCase):
+    """已加载模型纳入语言重建忙时判定。"""
+
+    def test_loaded_model_blocks_and_reason(self):
+        from xccv.testing.testing_window import TestingWindow
+
+        win = TestingWindow()
+        self.addCleanup(win.close)
+        QApplication.processEvents()
+        self.assertFalse(win.i18n_rebuild_blocked())
+        self.assertEqual(win.i18n_block_reason(),
+                         "任务运行中，语言重开窗口后生效")
+        win.model = object()  # 引擎模型占位：重建即丢已加载权重
+        self.assertTrue(win.i18n_rebuild_blocked(),
+                        "已加载模型未纳入忙时判定")
+        self.assertEqual(win.i18n_block_reason(),
+                         "已加载模型，语言重开窗口后生效")
+        win.model = None
+        self.assertFalse(win.i18n_rebuild_blocked())
+
+if __name__ == '__main__':
+    unittest.main()
+
+# == 来源模块：test_trn_service_misc（拆并） ==
+class InferLogTest(unittest.TestCase):
+    """单图推理留痕：耗时/检出数/阈值写入平台日志（推理变慢排障依据）。"""
+
+    def test_infer_current_logs_cost(self):
+        from PyQt5.QtWidgets import QApplication
+
+        from xccv.engine.io_utils import imwrite_unicode
+        from xccv.engine.models.base import Prediction
+        from xccv.testing import testing_window
+        from xccv.testing.testing_window import TestingWindow
+
+        _ = QApplication.instance() or QApplication([])
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        img_path = Path(tmp.name) / "单图.png"
+        imwrite_unicode(str(img_path), np.zeros((30, 40, 3), np.uint8))
+
+        class _FakeModel:
+            classes = ["a"]
+            task = "detection"
+
+            def predict(self, image, conf=0.25, iou=0.45):
+                # boxes 用 ndarray：日志计数不得用真值判空
+                return Prediction(labels=[0, 0], scores=[0.9, 0.8],
+                                  boxes=np.array([[1, 1, 5, 5], [6, 6, 9, 9]],
+                                                 dtype=float))
+
+        win = TestingWindow()
+        try:
+            win.model = _FakeModel()
+            win.classes = ["a"]
+            win.task = "detection"
+            with self.assertLogs(testing_window.log.name, level="INFO") as cm:
+                win._set_image_list([img_path], root=None)
+            joined = "\n".join(cm.output)
+            self.assertIn("单图推理", joined)
+            self.assertIn("40x30", joined)
+            self.assertIn("检出 2", joined)
+        finally:
+            win.close()
+            win.deleteLater()
 
 if __name__ == '__main__':
     unittest.main()

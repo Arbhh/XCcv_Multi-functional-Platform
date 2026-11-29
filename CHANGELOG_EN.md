@@ -6,6 +6,95 @@ Notable changes to the XCcv Multi-functional Platform. The format follows
 
 Chinese changelog: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.8.4] - 2026-11-29
+
+> Inference service production hardening: security and observability. New
+> read-only metrics endpoint, health-check tiering, WebSocket channel guards
+> and cross-machine response sanitization; key storage and delivery channels
+> fully tightened. This release also carries the full stop-gap fixes for all
+> P0 findings of the external code review (see the last section).
+
+### Inference Service
+
+- **/metrics endpoint**: Prometheus text format — request counts by
+  endpoint/method/status, admission rejections, inference and model-load
+  latency histograms, model-pool and VRAM gauges, uptime. Protected by a
+  read-only metrics_key; the main key also works; `Authorization: Bearer`
+  supported;
+- **/v1/health tiering**: health_detail config of auto/full/minimal — loopback
+  gets full GPU and model-pool detail, remote gets a liveness signal and
+  version only; health_require_key locks the endpoint; NSSM-style probes are
+  unaffected by default;
+- **WebSocket guards**: oversize frames close with 1009, frame-rate excess
+  closes with 1013, both configurable; gate-release path cleaned up; error
+  frames are sanitized for remote clients;
+- **Error response tiering**: responses to remote callers are sanitized —
+  server paths replaced with <path> and overlong messages truncated; loopback
+  keeps the original text for debugging;
+- **Key governance**: config.json is written with tightened Windows ACLs
+  (current user/SYSTEM/Administrators only); the C# demo reads the key from
+  the XCCV_API_KEY environment variable or standard input, and the deploy
+  platform no longer passes it on the command line;
+- **Cross-machine deployment guide**: docs/推理服务跨机部署指引 (Chinese and
+  English) — nginx reverse proxy with TLS termination, X-Forwarded-For notes,
+  metrics scrape config, two-machine drill checklist.
+
+### Defect Augment Studio
+
+- **Session token**: a one-shot token is generated per window and injected via
+  the URL fragment; all /api data endpoints require the X-XCcv-Session header.
+  The token never touches disk and expires when the window closes; it can be
+  disabled in config.json.
+
+### Engineering
+
+- Internal task/defect tag cleanup: about 140 comment sites across xccv and
+  tests rewritten as requirement/function wording;
+- New contract suite tests/test_svc_harden.py with 21 cases.
+- Test-suite governance: domain test modules consolidated to 38 (case count
+  preserved); run_tests compares the process list before and after the run and
+  reaps orphaned inference-service leftovers; one test case that started a real
+  inference service now uses a stub.
+
+### Review stop-gap (all P0 findings fixed)
+
+- **Tiled-training coordinate shift**: annotations are shifted into tile-local
+  coordinates before augmentation while ownership keeps original-image
+  semantics — boxes inside offset windows regain correct positions and no
+  targets are lost;
+- **TensorRT export self-deletion fix**: the ultralytics build output is no
+  longer unlinked when it lands on the destination path; a post-export
+  existence check fails loudly on missing artifacts;
+- **Evaluation IoU decoupled**: GT matching stats use a fixed EVAL_IOU=0.5;
+  the inference NMS slider only affects inference — dragging it no longer
+  changes precision/recall;
+- **.xvap unpack hardening**: member names reject path traversal and
+  non-whitelisted suffixes; member-count/total-size caps and truncation
+  guards; node model paths inside uploaded flow JSON go through the path
+  whitelist;
+- **Annotation rectangles use 2 points**: the detection fallback writes a
+  2-point rectangle; shape validity is enforced before writing
+  (rectangle=2 points, polygon≥3 vertices);
+- **Unified sip import**: new xccv/qt_sip.py removes the import-order
+  landmine of `import sip`; requirements pins PyQt5-sip;
+- **det_filters image wiring**: the three filter operators read pixels from
+  ImageData.mat and work when wired to an image input;
+- **Single-item collection unwrap**: the flow executor unwraps len==1
+  collections for non-list nodes, matching the "single = ImageData" contract;
+- **Label-delete misfire fix**: previews dedupe by json_path; apply re-matches
+  by label and skips files whose shape count changed; backup is on by default
+  with collision-safe naming;
+- **Gate completion**: run_tests discovers tests/modules recursively; CI gains
+  a doc_reconcile step and reacts to **.md changes; doc_reconcile uses static
+  AST parsing and no longer imports the model layer;
+- **Residual service security**: auth on the docs family, WS pixel cap,
+  streamed-upload metering with 413, atomic config.json writes,
+  consistency-check model_id resolved by path, C# SDK owns its HttpClient
+  with safe Dispose, background-thread exceptions log-only, flow-session
+  cache cap, defect-gen upload-name sanitization, requirements comment fix;
+- New regression suite tests/test_v084_regress.py with 31 cases; the five
+  tests/modules behavior-lock suites joined the runner.
+
 ## [0.8.3] - 2026-11-24
 
 > Data-tool expansion: Toolbox workbench (five data utilities) + two UX fixes

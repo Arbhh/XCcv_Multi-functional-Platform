@@ -136,9 +136,11 @@ scripts\run_defectgen.bat    :: Defect sample synthesis
 
 The inference service can also start directly: `python -m xccv.service.main --host 127.0.0.1
 --port 8600` (an API key is generated on first start into
-`platform_data/service/config.json`; API docs at `http://127.0.0.1:8600/docs`).
-C# demo: one-click build via `xccv\service\csharp\build_demo.bat` (uses the built-in
-.NET Framework csc, no third-party dependencies).
+`platform_data/service/config.json`; API docs at `http://127.0.0.1:8600/docs`;
+the `/metrics` endpoint exposes Prometheus runtime metrics with a read-only
+credential, see the deployment guide). C# demo: one-click build via
+`xccv\service\csharp\build_demo.bat` (uses the built-in .NET Framework csc,
+no third-party dependencies).
 
 For the detailed getting-started guide see
 [docs/quickstart_EN.md](docs/quickstart_EN.md) (中文: [docs/quickstart.md](docs/quickstart.md)).
@@ -146,6 +148,9 @@ For the detailed getting-started guide see
 **Documentation index**: project introduction in
 [docs/XCcv多功能视觉平台_项目简介_EN.docx](docs/XCcv多功能视觉平台_项目简介_EN.docx)
 (中文: [docs/XCcv多功能视觉平台_项目简介.docx](docs/XCcv多功能视觉平台_项目简介.docx));
+cross-machine deployment, TLS reverse proxy and monitoring in
+[docs/推理服务跨机部署指引_EN.md](docs/推理服务跨机部署指引_EN.md)
+(中文: [docs/推理服务跨机部署指引.md](docs/推理服务跨机部署指引.md));
 FAQs on environment, weights, annotation, training and deployment in
 [docs/FAQ_EN.md](docs/FAQ_EN.md) (中文: [docs/FAQ.md](docs/FAQ.md)).
 
@@ -188,7 +193,7 @@ XCcv-Multi-functional-Platform/
 │   │   └── flow/          #     Flow engine (typed-port IR / executor / 57 operators)
 │   └── assets/            #   Icons
 ├── labelme/               # vendored labelme 5.8.1 (GPLv3; modifications in MODIFICATIONS.md)
-├── tests/                 # 39 domain test modules + tests/modules behavior locks
+├── tests/                 # 38 domain test modules + tests/modules behavior locks
 ├── scripts/               # Per-platform launch scripts (repo-root auto-backtracking) + run_tools.py
 ├── tools/                 # Installer / weight downloader / env check / doc reconcile / test runner
 ├── docs/                  # Quick start / FAQ / user guide / images

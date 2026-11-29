@@ -2,7 +2,7 @@
 进度与时长刷新、损失/指标曲线绘制、逐类指标表、指标摘要、
 记录对比与删除。
 
-0.7.6 P-1 页级拆分：方法体与拆分前 training_window.py 完全一致
+0.7.6 页级拆分：方法体与拆分前 training_window.py 完全一致
 （逐行搬运）；组合根 ProjectWindow 经 mixin 继承装配。
 """
 
@@ -111,7 +111,7 @@ class HistoryViewMixin:
             self._history = list(m.get("history") or [])
             self._build_echo_form(config=m.get("config"), run_dir=rec.run_dir)
             if getattr(self, "_train_mode", "epoch") == "free":
-                # §四：免训练范式历史记录不走轮次口径
+                # 免训练范式历史记录不走轮次口径
                 self.progress_bar.setValue(100)
                 self.progress_bar.setFormat(tr("免训练范式（单遍完成）"))
             else:
@@ -173,7 +173,7 @@ class HistoryViewMixin:
     def _loss_series(self):
         """损失曲线数据：训练损失与验证损失（逐轮）。
 
-        §四：免训练范式无损失语义（历史里的 0.0 占位不画），Loss 区
+        免训练范式无损失语义（历史里的 0.0 占位不画），Loss 区
         由 loss_free_hint 文案接管。"""
         if getattr(self, "_train_mode", "epoch") == "free":
             return []
@@ -191,7 +191,7 @@ class HistoryViewMixin:
         三档平均），直接绘制；YOLO 族无该口径，用 map50（AP@50）与 recall
         （IoU@0.5 召回）充当同位曲线。map50_95 / mask_* 等其余键不再进曲线
         （数值仍保留在 metrics.json 与最终指标摘要中）。分类只有 val_top1；
-        §四：免训练范式（ANOMALY）为 auroc。
+        免训练范式（ANOMALY）为 auroc。
         """
         xs = [h["epoch"] for h in self._history]
         h = self._history
@@ -233,7 +233,7 @@ class HistoryViewMixin:
             label.setVisible(False)
     def _update_overall_progress(self):
         """总体进度：轮次式 =（已完成轮次 + 当前轮内批次比例）/ 总轮次；
-        §四 免训练范式 = 阶段化（1 特征抽取与建库 / 2 标定 / 3 验证评估）。"""
+        免训练范式 = 阶段化（1 特征抽取与建库 / 2 标定 / 3 验证评估）。"""
         if getattr(self, "_train_mode", "epoch") == "free":
             e, bi, nb = (self._latest_progress or (1, 0, 1))
             frac = ((max(int(e), 1) - 1) + (bi / nb if nb else 1.0)) / 3.0
@@ -287,7 +287,7 @@ class HistoryViewMixin:
             self._update_overall_progress()
             self._tick_duration()
             if getattr(self, "_train_mode", "epoch") == "free":
-                # §四：免训练范式的 on_epoch = 阶段级回调（1/2/3）
+                # 免训练范式的 on_epoch = 阶段级回调（1/2/3）
                 self.train_status.setText(
                     f"{tr('训练中…')} {tr('阶段')} {epoch} / 3")
             else:
@@ -296,7 +296,7 @@ class HistoryViewMixin:
     def _update_plots(self):
         xs = [h["epoch"] for h in self._history]
         width = 3  # 曲线加粗，长时观看更醒目
-        # §四：免训练范式 Loss 区提示可见、轮次轴改"阶段"
+        # 免训练范式 Loss 区提示可见、轮次轴改"阶段"
         if hasattr(self, "loss_free_hint"):
             self.loss_free_hint.setVisible(
                 getattr(self, "_train_mode", "epoch") == "free")
@@ -410,7 +410,7 @@ class HistoryViewMixin:
                 ok_txt += f"，{tr('误检')} {fp:.2f} {tr('框/张')}"
             parts.append(ok_txt)
         # Loss 曲线自动判读（欠拟合/过拟合/NaN 一句话）
-        # §四：免训练范式无损失语义，跳过判读（"轮次不足 6 轮"无意义；
+        # 免训练范式无损失语义，跳过判读（"轮次不足 6 轮"无意义；
         # 本方法为 staticmethod，按 metrics.config.model_name 查 META）
         free = False
         try:

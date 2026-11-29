@@ -79,15 +79,21 @@ class ServiceHealthPoller(QObject):
         reply = self.sender()
         if reply is None:
             return
+        status, raw = None, b""
         try:
-            import sip
+            from .qt_sip import sip
 
             if sip.isdeleted(reply):   # C++ 侧已回收（超时/错误竞态）
                 return
             status = reply.attribute(QNetworkRequest.HttpStatusCodeAttribute)
             raw = bytes(reply.readAll())
+        except RuntimeError:
+            log.debug("回复对象回收竞态（按失败处理）")
         finally:
-            reply.deleteLater()
+            try:
+                reply.deleteLater()
+            except RuntimeError:
+                pass
         if status == 200:
             try:
                 body = json.loads(raw.decode("utf-8")) if raw else {}
