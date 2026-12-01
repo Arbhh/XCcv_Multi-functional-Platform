@@ -7,7 +7,9 @@ import json
 import logging
 import os
 import secrets
+import shutil
 from dataclasses import asdict, dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 from ..app_paths import app_root
@@ -20,6 +22,10 @@ CONFIG_PATH = SERVICE_DATA_DIR / "config.json"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8600
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+class CorruptConfigError(RuntimeError, ValueError):
+    """服务配置损坏（解析失败）：原文件已备份，拒绝启动防默认覆写。"""
 
 
 @dataclass
@@ -55,40 +61,120 @@ class ServiceConfig:
             self.allow_any_path = False
 
 
-def load_config() -> ServiceConfig:
-    """读取配置（缺文件生成含随机 Key 的默认配置；坏字段逐项回退默认）。"""
-    cfg = ServiceConfig()
+_STR_FIELDS = ("host", "log_level", "api_key", "metrics_key")
+_STR_LIST_FIELDS = ("model_dirs", "min_loaded_models")
+_BOOL_FIELDS = ("allow_any_path", "timing_enabled", "access_log",
+                "health_require_key")
+_HEALTH_DETAILS = ("auto", "full", "minimal")
+
+
+def _field_valid(f: str, v) -> bool:
+    """字段级类型/范围校验（load_config 逐项把关；坏值回退默认不静默写入）。"""
+    if f == "health_detail":
+        return isinstance(v, str) and v in _HEALTH_DETAILS
+    if f in _STR_FIELDS:
+        return isinstance(v, str)
+    if f in _STR_LIST_FIELDS:
+        return isinstance(v, list) and all(isinstance(x, str) for x in v)
+    if f in _BOOL_FIELDS:
+        return isinstance(v, bool)
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return False
+    checks = {"port": lambda x: 1 <= x <= 65535,
+              "max_loaded_models": lambda x: x >= 1,
+              "queue_size": lambda x: x >= 1,
+              "infer_conf": lambda x: 0.0 <= x <= 1.0,
+              "infer_iou": lambda x: 0.0 <= x <= 1.0,
+              "max_infer_side": lambda x: x >= 0,
+              "max_batch": lambda x: x >= 1,
+              "max_upload_mb": lambda x: x > 0,
+              "max_pixels": lambda x: x > 0,
+              "ws_max_frame_mb": lambda x: x >= 0,
+              "ws_rate_limit": lambda x: x >= 0}
+    chk = checks.get(f)
+    return chk(v) if chk else True
+
+
+def _backup_corrupt_and_raise(raw: str, cause: Exception) -> "CorruptConfigError":
+    """备份损坏的配置原文件（.corrupt-<时间戳>）并构造拒绝启动错误。"""
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    backup = CONFIG_PATH.with_name(f"{CONFIG_PATH.name}.corrupt-{stamp}")
     try:
-        data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        data = {}
-    for f in ("host", "port", "api_key", "model_dirs", "allow_any_path",
-              "max_loaded_models", "queue_size", "infer_conf", "infer_iou",
-              "timing_enabled", "max_infer_side", "min_loaded_models",
-              "access_log", "log_level", "max_batch", "max_upload_mb",
-              "max_pixels", "metrics_key", "health_detail", "health_require_key",
-              "ws_max_frame_mb", "ws_rate_limit"):
+        shutil.copyfile(CONFIG_PATH, backup)
+    except OSError:
+        backup = CONFIG_PATH.with_name(f"{CONFIG_PATH.name}.corrupt-{stamp}.bak")
+        backup.write_text(raw, encoding="utf-8")
+    return CorruptConfigError(
+        f"服务配置损坏，已拒绝启动以保护数据：{CONFIG_PATH}\n"
+        f"原因：{cause}\n原文件已备份为：{backup}\n"
+        "请修复该文件，或删除后重启（将自动生成默认配置）。")
+
+
+_FIELDS = ("host", "port", "api_key", "model_dirs", "allow_any_path",
+           "max_loaded_models", "queue_size", "infer_conf", "infer_iou",
+           "timing_enabled", "max_infer_side", "min_loaded_models",
+           "access_log", "log_level", "max_batch", "max_upload_mb",
+           "max_pixels", "metrics_key", "health_detail", "health_require_key",
+           "ws_max_frame_mb", "ws_rate_limit")
+
+
+def load_config() -> ServiceConfig:
+    """读取配置；缺文件生成含随机 Key 的默认配置。
+
+    解析失败（JSON 损坏/顶层非对象）：原文件备份为 config.json.corrupt-<时间戳>
+    并拒绝启动（抛 CorruptConfigError）——防止坏配置被默认值整体覆写丢数据。
+    字段级类型/范围校验：坏字段回退默认并记日志；缺 Key 只追加密钥字段，
+    不整体覆写既有配置。
+    """
+    raw: str | None = None
+    try:
+        raw = CONFIG_PATH.read_text(encoding="utf-8")
+    except OSError:
+        raw = None  # 缺文件=首次启动
+    data: dict = {}
+    if raw is not None:
+        try:
+            data = json.loads(raw)
+        except ValueError as e:
+            raise _backup_corrupt_and_raise(raw, e) from e
+        if not isinstance(data, dict):
+            raise _backup_corrupt_and_raise(
+                raw, TypeError(f"顶层必须是 JSON 对象，实际为 "
+                               f"{type(data).__name__}"))
+    cfg = ServiceConfig()
+    for f in _FIELDS:
         if f in data:
-            try:
+            if _field_valid(f, data[f]):
                 setattr(cfg, f, data[f])
-            except (TypeError, ValueError):
-                pass  # 坏值回退默认（留痕）
+            else:
+                log.warning("配置字段 %s 值无效（%r），已回退默认",
+                            f, str(data[f])[:60])
     cfg.__post_init__()
     if not cfg.api_key or not cfg.metrics_key:
         if not cfg.api_key:
             cfg.api_key = generate_api_key()
         if not cfg.metrics_key:
             cfg.metrics_key = generate_api_key()
-        save_config(cfg)
+        if data:
+            # 既有配置缺 Key：只追加密钥字段（不整体覆写，保留其余原始内容）
+            data["api_key"] = cfg.api_key
+            data["metrics_key"] = cfg.metrics_key
+            _atomic_write_json(data)
+        else:
+            save_config(cfg)
     return cfg
 
 
 def save_config(cfg: ServiceConfig) -> None:
     """原子写：先落临时文件再 os.replace——读侧（load_config/服务启动）永不
     见到半截 JSON（GUI 与服务双写竞态下尤其重要）。"""
+    _atomic_write_json(asdict(cfg))
+
+
+def _atomic_write_json(obj: dict) -> None:
     SERVICE_DATA_DIR.mkdir(parents=True, exist_ok=True)
     tmp = CONFIG_PATH.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(asdict(cfg), ensure_ascii=False, indent=1),
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=1),
                    encoding="utf-8")
     os.replace(tmp, CONFIG_PATH)
     tighten_file_acl(CONFIG_PATH)

@@ -46,12 +46,14 @@ def _attach_timing(resp, timer, request: Request) -> None:
         resp.headers["X-XCcv-Timing"] = timer.header()
 
 
-def _unpack_xvap_bytes(data: bytes, model_dir: Path) -> dict:
+def _unpack_xvap_bytes(data: bytes, model_dir: Path,
+                       max_total_bytes: int | None = None) -> dict:
     """内存解包 .xvap（模型字节落临时目录+引用改写绝对路径）。
 
-    成员名净化与上限在 flow_package.unpack_xvap 收口（桌面/服务同益）。
+    成员名净化与总长上限在 flow_package.unpack_xvap 收口（桌面/服务同益）；
+    服务端上传面按 max_upload_mb 传入统一口径（默认 None=8 GiB 桌面口径）。
     """
-    flow, models = fp.unpack_xvap(data)
+    flow, models = fp.unpack_xvap(data, max_total_bytes)
     model_dir.mkdir(parents=True, exist_ok=True)
     for name, blob in models.items():
         (model_dir / Path(name).name).write_bytes(blob)
@@ -172,7 +174,9 @@ def _flow_response(request: Request, flow_bytes: bytes, flow_name: str,
             # 流程来源：上传字节（内存直解，流程文件不落盘）或 本地白名单路径
             if flow_bytes:
                 if Path(flow_name).suffix.lower() == ".xvap":
-                    flow = _unpack_xvap_bytes(flow_bytes, tmp / "流程模型")
+                    flow = _unpack_xvap_bytes(
+                        flow_bytes, tmp / "流程模型",
+                        max_total_bytes=int(cfg.max_upload_mb * 1024 * 1024))
                     flow_name = flow_name or "flow"
                 elif Path(flow_name).suffix.lower() == ".json":
                     try:
@@ -193,6 +197,7 @@ def _flow_response(request: Request, flow_bytes: bytes, flow_name: str,
                     raise HTTPException(status_code=404,
                                         detail=f"流程文件不存在: {flow_path}")
                 if src_flow.suffix.lower() == ".xvap":
+                    # 本地白名单路径未经过网络：沿用桌面 8 GiB 口径（防解包放大）
                     flow = _unpack_xvap_bytes(src_flow.read_bytes(),
                                               tmp / "流程模型")
                 elif src_flow.suffix.lower() == ".json":

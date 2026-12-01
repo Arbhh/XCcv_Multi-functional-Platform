@@ -22,7 +22,7 @@ from ...engine.flow.snapshot import overlay_result
 from ..core.flow_manager import FlowNotFound
 from .deps import acquire_gate, get_config, release_gate, require_key
 from .routes_flow import run_flow_payload
-from .routes_infer import _observe_infer
+from .routes_infer import _observe_infer, decode_image, read_upload_limited
 
 router = APIRouter(prefix="/v1/flows", tags=["flows"],
                    dependencies=[Depends(require_key)])
@@ -80,8 +80,11 @@ def run_loaded_flow(request: Request, flow_id: str = Form(...),
     tmp = Path(tempfile.mkdtemp(prefix="xccv_frun_"))
     try:
         if image is not None and image.filename:
+            # 与其余上传路径同入口：流式计量限额 + 像素上限（分块无声明体同样受控）
+            data = read_upload_limited(image.file, cfg.max_upload_mb, "image")
+            decode_image(data, "image", cfg.max_pixels)   # 超限抛 413
             src_img = tmp / ("img" + (Path(image.filename).suffix or ".png"))
-            src_img.write_bytes(image.file.read())
+            src_img.write_bytes(data)
         elif image_path:
             from ..security import PathNotAllowed, ensure_path_allowed
 

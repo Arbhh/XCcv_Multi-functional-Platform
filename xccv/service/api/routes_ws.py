@@ -100,7 +100,7 @@ async def ws_infer(ws: WebSocket):
                     _infer_one, ws, img, "ws", model_id, conf, iou)
                 m = getattr(ws.app.state, "metrics", None)
                 if m is not None:
-                    m.observe("infer_seconds", ("ws",),
+                    m.observe("infer_seconds", (("endpoint", "ws"),),
                               time.perf_counter() - t0)
                 await ws.send_text(json.dumps(payload, ensure_ascii=False))
             except Exception as e:  # noqa: BLE001  单帧失败不断连接
