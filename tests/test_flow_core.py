@@ -112,7 +112,10 @@ class ImageDataTest(unittest.TestCase):
 """拓扑执行引擎测试（排序/环检测/类型检查/缓存/单节点重跑/错误隔离/零拷贝）。"""
 
 import os
+import tempfile
 import unittest
+from pathlib import Path
+from typing import ClassVar
 
 import numpy as np
 
@@ -186,6 +189,34 @@ class _ExRanged(VisionNode):
         return {"image": ImageData(mat=np.zeros((params["side"],) * 2, np.uint8))}
 
 
+@register_node
+class _ExFileSrc(VisionNode):
+    """文件源测试节点：输出文件字节长度（源文件覆写必须重算）。"""
+    NAME = "ex_filesrc"
+    CATEGORY = "图像源"
+    INPUTS = ()
+    OUTPUTS = (Port("size", "number", label="大小"),)
+    PARAMS: ClassVar = {"path": ParamSpec("path", "文件", "path", "")}
+
+    def run(self, inputs, params, ctx):
+        _EXEC_COUNTS["ex_filesrc"] = _EXEC_COUNTS.get("ex_filesrc", 0) + 1
+        return {"size": float(Path(params["path"]).stat().st_size)}
+
+
+@register_node
+class _ExDirSrc(VisionNode):
+    """目录源测试节点：输出目录条目数（目录新增成员必须重算）。"""
+    NAME = "ex_dirsrc"
+    CATEGORY = "图像源"
+    INPUTS = ()
+    OUTPUTS = (Port("count", "number", label="数量"),)
+    PARAMS: ClassVar = {"path": ParamSpec("path", "目录", "path", "", folder=True)}
+
+    def run(self, inputs, params, ctx):
+        _EXEC_COUNTS["ex_dirsrc"] = _EXEC_COUNTS.get("ex_dirsrc", 0) + 1
+        return {"count": float(len(list(Path(params["path"]).iterdir())))}
+
+
 def _node(nid, ntype, **props):
     d = {"id": nid, "type": ntype, "properties": props}
     return d
@@ -248,7 +279,7 @@ class TopologyTest(unittest.TestCase):
 
 class CacheAndRerunTest(unittest.TestCase):
     def test_session_cache_and_rerun(self):
-        """会话缓存：同图重跑命中记忆化（执行计数不变）；rerun_node O(1)。"""
+        """会话缓存：同一份源数据重跑命中记忆化（执行计数不变）；rerun_node O(1)。"""
         _EXEC_COUNTS.clear()
         ctx = RunContext()
         # ex_src 与 ex_ranged 均无输入端口（两棵独立单节点树）
@@ -257,7 +288,8 @@ class CacheAndRerunTest(unittest.TestCase):
         res = ex.run()
         self.assertTrue(all(r.ok for r in res.values()))
         first = _EXEC_COUNTS["ex_src"]
-        # 同一会话再跑全图：命中缓存（第二次也是 16×16，键相同）
+        # 同一会话再跑全图：命中缓存（前提=同一份源数据：源节点路径状态
+        # 与图像内容均未变，键相同）
         res2 = ex.run()
         self.assertTrue(res2[2].cached)
         self.assertEqual(_EXEC_COUNTS["ex_src"], first)  # 未重新执行
@@ -269,6 +301,91 @@ class CacheAndRerunTest(unittest.TestCase):
         res3 = Executor(g2, ctx).run()
         self.assertFalse(res3[2].cached)
         self.assertEqual(_EXEC_COUNTS["ex_ranged"], 2)
+
+    def test_source_file_change_invalidates_cache(self):
+        """反向回归：源文件覆写后必须重算（键纳入 mtime_ns+size，不再凭
+        相同的输入 id 组合命中过期结果）。"""
+        _EXEC_COUNTS.clear()
+        with tempfile.TemporaryDirectory() as td:
+            f = Path(td) / "src.bin"
+            f.write_bytes(b"A" * 8)
+            ctx = RunContext()
+            ex = Executor(_graph([_node(1, "ex_filesrc", path=str(f))], []), ctx)
+            r1 = ex.run()
+            self.assertTrue(r1[1].ok)
+            self.assertEqual(r1[1].outputs["size"], 8.0)
+            f.write_bytes(b"B" * 12)
+            r2 = ex.run()
+            self.assertFalse(r2[1].cached)   # 源变化 → 换键重算
+            self.assertEqual(r2[1].outputs["size"], 12.0)
+            # 文件未再变化：回到命中
+            r3 = ex.run()
+            self.assertTrue(r3[1].cached)
+
+    def test_source_dir_add_invalidates_cache(self):
+        """反向回归：目录源新增成员后必须重算（目录 mtime 变化换键）。"""
+        _EXEC_COUNTS.clear()
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "imgs"
+            d.mkdir()
+            (d / "a.txt").write_bytes(b"x")
+            ctx = RunContext()
+            ex = Executor(_graph([_node(1, "ex_dirsrc", path=str(d))], []), ctx)
+            r1 = ex.run()
+            self.assertEqual(r1[1].outputs["count"], 1.0)
+            (d / "b.txt").write_bytes(b"y")
+            r2 = ex.run()
+            self.assertFalse(r2[1].cached)   # 目录新增 → 重算
+            self.assertEqual(r2[1].outputs["count"], 2.0)
+
+    def test_image_input_content_change_invalidates_cache(self):
+        """反向回归：ImageData 输入内容变化（同尺寸异内容、经 ctx 注入）必须
+        重算，杜绝对象 id 复用导致的误命中。"""
+        _EXEC_COUNTS.clear()
+
+        @register_node
+        class _ExImgSrc(VisionNode):
+            NAME = "ex_imgsrc"
+            CATEGORY = "图像源"
+            INPUTS = ()
+            OUTPUTS = (Port("image", "image", label="图像"),)
+
+            def run(self, inputs, params, ctx):
+                return {"image": ctx.get("img")}
+
+        @register_node
+        class _ExProbe(VisionNode):
+            NAME = "ex_probe"
+            CATEGORY = "逻辑"
+            INPUTS = (Port("image", "image", label="图像"),)
+            OUTPUTS = (Port("value", "number", label="值"),)
+
+            def run(self, inputs, params, ctx):
+                _EXEC_COUNTS["ex_probe"] = _EXEC_COUNTS.get("ex_probe", 0) + 1
+                return {"value": float(inputs["image"].mat.sum())}
+
+        ctx = RunContext()
+        ctx.set("img", ImageData(mat=np.zeros((8, 8), np.uint8)))
+        ex = Executor(_graph([_node(1, "ex_imgsrc"),
+                              _node(2, "ex_probe")],
+                             [[1, 1, 0, 2, 0]]), ctx)
+        r1 = ex.run()
+        self.assertEqual(r1[2].outputs["value"], 0.0)
+        # 注入同形状异内容的新图：ImageData 非可比较类型 → revision 递增 +
+        # 内容签名变化 → 重算
+        ctx.set("img", ImageData(mat=np.full((8, 8), 7, np.uint8)))
+        r2 = ex.run()
+        self.assertFalse(r2[2].cached)
+        self.assertEqual(r2[2].outputs["value"], 448.0)
+        # 注入内容相同的新对象：ImageData 为不可安全比较的复合对象，
+        # revision 保守递增 → 重算（正确性优先；"同图命中"由文件源路径承担）
+        ctx.set("img", ImageData(mat=np.full((8, 8), 7, np.uint8)))
+        r3 = ex.run()
+        self.assertFalse(r3[2].cached)
+        self.assertEqual(r3[2].outputs["value"], 448.0)
+        # 注入值未变（同一对象重复 set）：幂等写入不递增 → 命中缓存
+        r4 = ex.run()
+        self.assertTrue(r4[2].cached)
 
     def test_prefix_run_to_node(self):
         _EXEC_COUNTS.clear()

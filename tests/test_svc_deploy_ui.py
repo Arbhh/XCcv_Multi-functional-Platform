@@ -674,5 +674,96 @@ class DemoIconPathTest(unittest.TestCase):
         self.assertTrue(_DEMO_ICON.is_file(),
                         f"icon missing on disk: {_DEMO_ICON}")
 
+
+# == 服务日志句柄治理 + GPU 状态行兜底 ==
+import builtins
+import logging
+
+
+class ServiceLogHandleTest(unittest.TestCase):
+    """服务启动：GUI 侧 service.log 句柄 Popen 后立即关闭（连续启停不累积）。"""
+
+    def test_log_handle_closed_after_each_start(self):
+        _app()
+        from xccv.deploy_platform import ServicePanel
+
+        page = ServicePanel()
+        self.addCleanup(page.deleteLater)
+        opened = []
+        real_open = builtins.open
+
+        def spy_open(*a, **k):
+            f = real_open(*a, **k)
+            if a and str(a[0]).endswith("service.log"):
+                opened.append(f)
+            return f
+
+        def fake_popen(cmd, **kw):
+            return mock.MagicMock(poll=lambda: None)
+
+        with mock.patch("xccv.deploy_platform.subprocess.Popen", fake_popen), \
+                mock.patch("builtins.open", side_effect=spy_open):
+            page._start_service()
+            page._start_service()
+        self.assertEqual(len(opened), 2)          # 两次启动各开一次
+        self.assertTrue(all(f.closed for f in opened))   # 每次都立即关闭
+
+
+class LogRotationFallbackTest(unittest.TestCase):
+    """日志轮转失败降级：目标被占用时切换时间戳新文件继续记录，旧文件保留。"""
+
+    def test_rollover_failure_switches_to_fresh_file(self):
+        from xccv.logsetup import _ResilientRotatingHandler
+
+        with tempfile.TemporaryDirectory() as td:
+            log = Path(td) / "service.log"
+            blocker = open(log, "a", encoding="utf-8")   # noqa: SIM115 模拟外部句柄占用
+            try:
+                h = _ResilientRotatingHandler(
+                    log, maxBytes=64, backupCount=1, encoding="utf-8")
+                lg = logging.getLogger("xccv.rotate.fallback.test")
+                lg.setLevel(logging.INFO)
+                lg.propagate = False
+                lg.addHandler(h)
+                try:
+                    # 恰好 2 条即触发降级并停住：后续继续写会把告警行沿
+                    # backupCount 轮转链挤进 .1 再被覆盖，导致告警不可见
+                    for _ in range(2):
+                        lg.info("x" * 32)
+                    h.flush()
+                finally:
+                    lg.removeHandler(h)
+                    h.close()
+                self.assertNotEqual(Path(h.baseFilename), log)  # 已切新文件
+                self.assertTrue(Path(h.baseFilename).is_file())
+                self.assertTrue(log.is_file())               # 旧文件保留不删
+                # 降级告警必须真实落在新文件内（此前 emit(str) 静默失败）
+                head = Path(h.baseFilename).read_text(encoding="utf-8",
+                                                      errors="replace")
+                self.assertIn("日志轮转失败", head)
+            finally:
+                blocker.close()
+
+
+class GpuLineFormatTest(unittest.TestCase):
+    """GPU 状态行空值兜底：nvidia-smi [N/A]（None 字段）以"—"占位不抛错。"""
+
+    def test_none_fields_render_placeholder(self):
+        from xccv.gpu_monitor import format_gpu_line
+
+        line = format_gpu_line({"pstate": None, "temp_c": None, "power_w": None,
+                                "util_pct": None, "sm_mhz": None})
+        self.assertIn("—", line)
+
+    def test_normal_values_render_numbers(self):
+        from xccv.gpu_monitor import format_gpu_line
+
+        line = format_gpu_line({"pstate": "P0", "temp_c": 45.0, "power_w": 62.4,
+                                "util_pct": 12.0, "sm_mhz": 1500.0})
+        self.assertIn("P0", line)
+        self.assertIn("45℃", line)
+        self.assertNotIn("—", line)
+
+
 if __name__ == '__main__':
     unittest.main()

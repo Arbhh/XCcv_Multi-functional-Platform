@@ -797,6 +797,194 @@ class DownloadWeightsContractTest(unittest.TestCase):
             self.assertEqual(done, len(download_weights.YOLO_NAMES))
 
 
+class VcRuntimeContractTest(unittest.TestCase):
+    """VC++ 运行库预载契约：preload 幂等 / report 视图 / 安装侧旧版停用。
+
+    非双态——预载仅在 win32 生效（平台内守卫）；本用例只锁行为面：
+    幂等调用不抛错、report 返回完整键集、版本比较与改名停用逻辑。
+    """
+
+    def test_preload_idempotent_and_report_complete(self):
+        from xccv import vc_runtime
+
+        vc_runtime.preload()
+        vc_runtime.preload()   # 幂等：二次调用直接返回
+        rep = vc_runtime.report()
+        for name in vc_runtime.DLL_NAMES:
+            self.assertIn(name, rep)
+            cand, actual = rep[name]
+            self.assertIsInstance(cand, str)
+            self.assertIsInstance(actual, str)
+
+    def test_neutralize_renames_only_stale_dlls(self):
+        """安装侧停用：旧于系统的 wheel 运行库改名 .stale-<版本>，新版/未知不动。"""
+        import os
+
+        import setup_env
+
+        with _tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            qt5_bin = base / "Lib" / "site-packages" / "PyQt5" / "Qt5" / "bin"
+            qt5_bin.mkdir(parents=True)
+            sys32 = base / "System32"
+            sys32.mkdir()
+
+            def _make_dll(path, ver):
+                # 版本号按文本存入文件——fake_version 解析它；真实 PE 版本
+                # API 依赖资源段，离线环境只测文件编排逻辑（版本函数打桩）
+                path.write_text("vc:" + ".".join(map(str, ver)),
+                                encoding="utf-8")
+
+            for name, ver in (("msvcp140.dll", (14, 26, 28720, 3)),
+                              ("vcruntime140.dll", (14, 51, 36231, 0))):
+                _make_dll(qt5_bin / name, ver)
+                _make_dll(sys32 / name, (14, 51, 36231, 0))
+
+            real = setup_env._dll_file_version
+            real_root = os.environ.get("SystemRoot")
+
+            def fake_version(path):
+                p = Path(path)
+                if p.is_file() and p.parent in (qt5_bin, sys32):
+                    text = p.read_text(encoding="utf-8")
+                    if text.startswith("vc:"):
+                        return tuple(
+                            int(x) for x in text[3:].split("."))
+                return ()
+
+            os.environ["SystemRoot"] = str(base)
+            setup_env._dll_file_version = fake_version
+            try:
+                setup_env.neutralize_stale_qt5_runtime(base)
+            finally:
+                setup_env._dll_file_version = real
+                if real_root is not None:
+                    os.environ["SystemRoot"] = real_root
+                else:
+                    os.environ.pop("SystemRoot", None)
+
+            stale = list(qt5_bin.glob("msvcp140.stale-14.26.28720.3.dll"))
+            self.assertEqual(len(stale), 1, "旧版必须被改名停用")
+            self.assertFalse((qt5_bin / "msvcp140.dll").exists())
+            self.assertTrue((qt5_bin / "vcruntime140.dll").is_file(),
+                            "不旧于系统的版本必须保持原名")
+
+    def test_neutralize_skips_when_system_dll_missing(self):
+        """系统侧缺失（精简系统）：不处置——wheel 旧库仍是可用兜底。"""
+        import os
+
+        import setup_env
+
+        with _tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            qt5_bin = base / "Lib" / "site-packages" / "PyQt5" / "Qt5" / "bin"
+            qt5_bin.mkdir(parents=True)
+            (qt5_bin / "msvcp140.dll").write_text(
+                "vc:14.26.28720.3", encoding="utf-8")
+            # System32 不创建 → fake_version 对系统侧返回 ()
+
+            real = setup_env._dll_file_version
+            real_root = os.environ.get("SystemRoot")
+
+            def fake_version(path):
+                p = Path(path)
+                if p.is_file():
+                    text = p.read_text(encoding="utf-8")
+                    if text.startswith("vc:"):
+                        return tuple(int(x) for x in text[3:].split("."))
+                return ()
+
+            os.environ["SystemRoot"] = str(base)
+            setup_env._dll_file_version = fake_version
+            try:
+                setup_env.neutralize_stale_qt5_runtime(base)
+            finally:
+                setup_env._dll_file_version = real
+                if real_root is not None:
+                    os.environ["SystemRoot"] = real_root
+                else:
+                    os.environ.pop("SystemRoot", None)
+            self.assertTrue((qt5_bin / "msvcp140.dll").is_file(),
+                            "系统侧缺失时不得停用 wheel 旧库")
+
+    def test_neutralize_idempotent_after_reinstall(self):
+        """重装依赖还原旧 DLL 后重跑：停用件覆盖替换，不抛异常不残留双份。"""
+        import os
+
+        import setup_env
+
+        with _tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            qt5_bin = base / "Lib" / "site-packages" / "PyQt5" / "Qt5" / "bin"
+            qt5_bin.mkdir(parents=True)
+            sys32 = base / "System32"
+            sys32.mkdir()
+
+            def _make_dll(path, ver):
+                path.write_text("vc:" + ".".join(map(str, ver)),
+                                encoding="utf-8")
+
+            _make_dll(qt5_bin / "msvcp140.dll", (14, 26, 28720, 3))
+            _make_dll(sys32 / "msvcp140.dll", (14, 51, 36231, 0))
+
+            real = setup_env._dll_file_version
+            real_root = os.environ.get("SystemRoot")
+
+            def fake_version(path):
+                p = Path(path)
+                if p.is_file() and p.parent in (qt5_bin, sys32):
+                    text = p.read_text(encoding="utf-8")
+                    if text.startswith("vc:"):
+                        return tuple(int(x) for x in text[3:].split("."))
+                return ()
+
+            def _run_once():
+                os.environ["SystemRoot"] = str(base)
+                setup_env._dll_file_version = fake_version
+                try:
+                    setup_env.neutralize_stale_qt5_runtime(base)
+                finally:
+                    setup_env._dll_file_version = real
+                    if real_root is not None:
+                        os.environ["SystemRoot"] = real_root
+                    else:
+                        os.environ.pop("SystemRoot", None)
+
+            _run_once()   # 首次停用
+            stale = list(qt5_bin.glob("msvcp140.stale-*.dll"))
+            self.assertEqual(len(stale), 1)
+            # 模拟重装依赖还原旧 DLL（同名文件回归）
+            _make_dll(qt5_bin / "msvcp140.dll", (14, 26, 28720, 3))
+            _run_once()   # 重跑必须幂等成功
+            self.assertFalse((qt5_bin / "msvcp140.dll").exists())
+            self.assertEqual(len(list(qt5_bin.glob("msvcp140.stale-*.dll"))),
+                             1, "停用件不翻倍")
+
+    def test_verify_runtime_chain_pass_and_fail(self):
+        """安装终验替身注入：导入链通过即返回；失败分支含 VC++ 官方下载指引。"""
+        import subprocess as _sp
+
+        import setup_env
+
+        ok_proc = _sp.CompletedProcess([], 0, stdout="OK 2.9.1+cpu\n", stderr="")
+        with mock.patch.object(setup_env.subprocess, "run",
+                               lambda *a, **k: ok_proc):
+            setup_env.verify_runtime_chain(Path("v:/py.exe"), Path("."))  # 不抛
+
+        bad_proc = _sp.CompletedProcess(
+            [], 1, stdout="",
+            stderr="ImportError: DLL load failed while importing c10: "
+                   "error code 1114")
+        buf = io.StringIO()
+        with mock.patch.object(setup_env.subprocess, "run",
+                               lambda *a, **k: bad_proc), \
+                contextlib.redirect_stdout(buf), \
+                self.assertRaises(SystemExit):
+            setup_env.verify_runtime_chain(Path("v:/py.exe"), Path("."))
+        out = buf.getvalue()
+        self.assertIn("vc_redist.x64.exe", out, "失败指引须含 VC++ 官方下载地址")
+
+
 class EnsureFamilyWeightsTest(unittest.TestCase):
     """运行时接管：SAM/DINO/DINOv2/R-CNN 权重缺失时统一下载器补齐。
 

@@ -75,6 +75,57 @@ class ProjectStoreTest(unittest.TestCase):
         delete_project("demo2")
         self.assertEqual(list_projects(), [])
 
+    def test_rename_into_existing_dir_merges_without_nesting(self):
+        """重命名到已存在目录（含旧 project.json）：逐子项迁移合并，绝不嵌套，
+        且旧项目名不再残留在 list_projects() 中。"""
+        old = create_project("p1", self._mk_det(), "", "detection")
+        # 模拟目标目录已存在（含同名项目骨架与既有 project.json）
+        (project_mod.PROJECTS_DIR / "p2").mkdir(parents=True, exist_ok=True)
+        (project_mod.PROJECTS_DIR / "p2" / "notes.txt").write_text(
+            "keep", encoding="utf-8")
+        (project_mod.PROJECTS_DIR / "p2" / "project.json").write_text(
+            '{"name": "p2"}', encoding="utf-8")
+        old.name = "p2"
+        save_project(old, old_name="p1")
+        merged = project_mod.PROJECTS_DIR / "p2"
+        self.assertTrue((merged / "notes.txt").is_file())      # 目标侧内容保留
+        self.assertTrue((merged / "project.json").is_file())   # 项目文件已就位
+        self.assertFalse((merged / "p1").exists())             # 无嵌套目录
+        self.assertFalse((project_mod.PROJECTS_DIR / "p1").exists())
+        self.assertNotIn("p1", list_projects())
+
+    def test_rename_rewrites_model_dir_to_new_root(self):
+        """重命名迁移后：project.json 内指向旧目录的 model_dir 改写到新目录，
+        权重文件随目录迁移在位（<新>/models/best.pt 存在且 <新>/<旧> 不存在）。"""
+        p = create_project("p1", self._mk_det(), "", "detection")
+        best = p.project_dir / "models" / "best.pt"
+        best.parent.mkdir(parents=True, exist_ok=True)
+        best.write_bytes(b"weights")
+        p.name = "p2"
+        save_project(p, old_name="p1")
+        loaded = load_project("p2")
+        self.assertTrue(str(loaded.model_dir).startswith(
+            str(project_mod.PROJECTS_DIR / "p2")))             # 路径已改写
+        self.assertTrue((project_mod.PROJECTS_DIR / "p2" / "models"
+                         / "best.pt").is_file())               # 权重在位
+        self.assertFalse((project_mod.PROJECTS_DIR / "p2" / "p1").exists())
+        self.assertNotIn("p1", list_projects())
+
+    def test_rename_rewrites_transfer_file_path(self):
+        """迁移后 transfer_file 指向旧目录的路径同步改写到新目录。"""
+        p = create_project("p1", self._mk_det(), "", "detection")
+        tf = p.project_dir / "models" / "init.pt"
+        tf.parent.mkdir(parents=True, exist_ok=True)
+        tf.write_bytes(b"w")
+        p.transfer_file = str(tf)
+        p.name = "p2"
+        save_project(p, old_name="p1")
+        loaded = load_project("p2")
+        self.assertTrue(str(loaded.transfer_file).startswith(
+            str(project_mod.PROJECTS_DIR / "p2")),
+            f"transfer_file 未改写: {loaded.transfer_file}")
+        self.assertTrue(Path(loaded.transfer_file).is_file())
+
     def test_duplicate_and_invalid(self):
         create_project("demo", self._mk_det(), "", "detection")
         with self.assertRaises(ValueError):

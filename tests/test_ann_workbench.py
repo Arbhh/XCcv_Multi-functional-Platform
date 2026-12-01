@@ -357,14 +357,16 @@ class WorkbenchPreviewTest(unittest.TestCase):
         self.assertGreater(g, r)
 
     def test_repeat_run_cache_hit_still_previewed(self):
-        """同参数重跑：节点全命中会话缓存、快照仓为空——预览仍须存在。"""
+        """同参数重跑：节点全命中会话缓存（命中节点仍补快照，画布快照面板
+        不丢）——预览不依赖快照仓、仍须存在。"""
         self._select("find_circle")
         self.w._run_single()
         self._wait()
         self.w._run_single()
         self._wait()
         self.assertIn("命中会话缓存", self.w.log_out.toPlainText())
-        self.assertEqual(self.w._session.ctx.snapshot_store.node_ids(), [])
+        self.assertTrue(self.w._session.ctx.snapshot_store.node_ids(),
+                        "命中节点应补写快照（画布快照面板依赖它）")
         self.assertTrue(self.w.preview.has_image())
         self.assertIn("输出+结果叠加", self.w.preview_caption.text())
 

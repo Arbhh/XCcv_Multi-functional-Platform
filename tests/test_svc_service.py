@@ -426,6 +426,178 @@ class FlowManagerApiTest(unittest.TestCase):
         self.assertEqual(r.status_code, 400)
 
 
+class FlowsRunUploadGuardTest(unittest.TestCase):
+    """/v1/flows/run 上传护栏统一：体积超限 413、像素超限 413（与其余上传路径同口径）。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls._tmp.name)
+        img = np.zeros((60, 80, 3), np.uint8)
+        from xccv.engine.io_utils import imwrite_unicode
+
+        cls.img_path = cls.root / "样本.png"
+        imwrite_unicode(cls.img_path, img)
+        flow = {"schema": 3, "nodes": [
+            {"id": 1, "type": "xccv2/image_loader", "properties": {}},
+            {"id": 2, "type": "xccv2/blob_analysis",
+             "properties": {"threshold_mode": "otsu", "thresh": 128,
+                            "invert": False, "min_area": 10, "max_area": 0,
+                            "circularity": 0.0, "label_name": "缺陷"}}],
+            "links": [[1, 1, 0, 2, 0]]}
+        (cls.root / "检测流程.json").write_text(
+            json.dumps(flow, ensure_ascii=False), encoding="utf-8")
+        cls.client, _ = _client(_cfg(cls.root, max_upload_mb=0.0001))
+        r = cls.client.post("/v1/flows/load", headers=_H,
+                            json={"path": str(cls.root / "检测流程.json")})
+        assert r.status_code == 200, r.text
+        cls.flow_id = r.json()["flow_id"]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def test_oversize_image_413(self):
+        r = self.client.post("/v1/flows/run", headers=_H,
+                             data={"flow_id": self.flow_id},
+                             files={"image": ("样本.png",
+                                              self.img_path.read_bytes())})
+        self.assertEqual(r.status_code, 413, r.text)
+
+    def test_over_pixels_image_413(self):
+        """大尺寸低压缩图（零值 PNG 字节极小但像素超限）→ 413。"""
+        big = np.zeros((8000, 8000, 3), np.uint8)   # 64M 像素 > 默认 50M 上限
+        ok, buf = cv2.imencode(".png", big)
+        self.assertTrue(ok)
+        client, _ = _client(_cfg(self.root))
+        r = client.post("/v1/flows/load", headers=_H,
+                        json={"path": str(self.root / "检测流程.json")})
+        fid = r.json()["flow_id"]
+        r = client.post("/v1/flows/run", headers=_H,
+                        data={"flow_id": fid},
+                        files={"image": ("大图.png", buf.tobytes())})
+        self.assertEqual(r.status_code, 413, r.text)
+
+
+class ConfigCorruptGuardTest(unittest.TestCase):
+    """坏配置防覆写：解析失败备份原文件并拒绝启动；坏字段逐项回退默认；
+    缺 Key 只追加密钥字段不整体覆写。"""
+
+    def setUp(self):
+        from unittest import mock
+
+        import xccv.service.config as cfgmod
+
+        self.cfgmod = cfgmod
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.path = Path(self._tmp.name) / "config.json"
+        p = mock.patch.object(cfgmod, "CONFIG_PATH", self.path)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_corrupt_json_refuses_and_backs_up(self):
+        self.path.write_text("{broken json", encoding="utf-8")
+        with self.assertRaises(RuntimeError) as cm:
+            self.cfgmod.load_config()
+        self.assertIn("已拒绝启动", str(cm.exception))
+        backups = list(Path(self._tmp.name).glob("config.json.corrupt-*"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_text(encoding="utf-8"), "{broken json")
+        self.assertEqual(len(list(Path(self._tmp.name).glob("*.tmp"))), 0)
+
+    def test_bad_fields_fall_back_to_defaults(self):
+        self.path.write_text(json.dumps({
+            "port": "not-a-number", "max_upload_mb": -5.0,
+            "health_detail": "loud", "infer_conf": 7.0,
+            "allow_any_path": "yes", "host": "127.0.0.1"}),
+            encoding="utf-8")
+        cfg = self.cfgmod.load_config()
+        self.assertEqual(cfg.port, self.cfgmod.DEFAULT_PORT)
+        self.assertEqual(cfg.max_upload_mb, 100.0)
+        self.assertEqual(cfg.health_detail, "auto")
+        self.assertEqual(cfg.infer_conf, 0.25)
+        self.assertIs(cfg.allow_any_path, True)   # 布尔坏值回退默认
+        self.assertEqual(cfg.host, "127.0.0.1")   # 合法字段照常生效
+
+    def test_missing_keys_only_append_key_fields(self):
+        self.path.write_text(json.dumps({"host": "0.0.0.0", "port": 8700}),
+                             encoding="utf-8")
+        cfg = self.cfgmod.load_config()
+        self.assertTrue(cfg.api_key)
+        self.assertTrue(cfg.metrics_key)
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(data["port"], 8700)
+        self.assertEqual(data["host"], "0.0.0.0")
+        self.assertNotIn("max_pixels", data)      # 未整体覆写：无的键不新增
+        self.assertIn("api_key", data)
+
+    def test_valid_config_loads_as_is(self):
+        self.path.write_text(json.dumps({"host": "127.0.0.1", "port": 8602,
+                                         "api_key": "k1", "metrics_key": "k2"}),
+                             encoding="utf-8")
+        cfg = self.cfgmod.load_config()
+        self.assertEqual(cfg.port, 8602)
+        self.assertEqual(cfg.api_key, "k1")
+        self.assertEqual(cfg.metrics_key, "k2")
+
+    def test_valid_health_detail_string_accepted(self):
+        """合法 health_detail 字符串值必须原样生效（不被数值分支误拒回退）。"""
+        self.path.write_text(json.dumps({"health_detail": "full",
+                                         "log_level": "warning"}),
+                             encoding="utf-8")
+        cfg = self.cfgmod.load_config()
+        self.assertEqual(cfg.health_detail, "full")
+        self.assertEqual(cfg.log_level, "warning")
+
+
+class MetricsRegistryTest(unittest.TestCase):
+    """指标注册表：标签归一（str→endpoint 对）/ 畸形标签拒绝 / 渲染快照化
+    （gauge 在锁外执行，仪表内可即时取锁不互卡）。"""
+
+    def test_string_label_normalized_to_endpoint(self):
+        from xccv.service.core.metrics import Registry
+
+        r = Registry()
+        r.inc("requests_total", "ws")
+        self.assertIn('xccv_requests_total{endpoint="ws"} 1', r.render())
+
+    def test_malformed_labels_rejected(self):
+        from xccv.service.core.metrics import Registry
+
+        r = Registry()
+        with self.assertRaises(ValueError):
+            r.inc("requests_total", ("ws",))   # 旧畸形形态（非成对）
+        with self.assertRaises(ValueError):
+            r.observe("infer_seconds", (("endpoint",),), 0.1)
+
+    def test_render_executes_gauges_outside_lock(self):
+        from xccv.service.core.metrics import Registry
+
+        r = Registry()
+        acquired = {"ok": False}
+
+        def gauge():
+            acquired["ok"] = r._lock.acquire(blocking=False)
+            if acquired["ok"]:
+                r._lock.release()
+            return 1.0
+
+        r.gauge("models_loaded", gauge)
+        text = r.render()
+        self.assertIn("xccv_models_loaded 1", text)
+        self.assertTrue(acquired["ok"])
+
+    def test_histo_render_after_snapshot(self):
+        from xccv.service.core.metrics import Registry
+
+        r = Registry()
+        r.observe("infer_seconds", (("endpoint", "ws"),), 0.01)
+        text = r.render()
+        self.assertIn("xccv_infer_seconds_count", text)
+        self.assertIn('endpoint="ws"', text)
+
+
 class VerdictHelperTest(unittest.TestCase):
     """verdict 工具：count_check 信息与节点结果两条路径。"""
 
@@ -698,9 +870,9 @@ params_mb / 降采样 OCR texts / 模型池并发 / 评估 NMS 口径 / defectge
 不读写真实 platform_data 配置（defectgen 注册表重定向临时目录）。
 """
 
+import tempfile
 import threading
 import time
-import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
