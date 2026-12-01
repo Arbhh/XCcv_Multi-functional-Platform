@@ -66,6 +66,119 @@ MIN_DRIVER_CU = 525
 # Blackwell（RTX 50 系，算力 sm_100/sm_120）必须 cu128 源
 SM_REQUIRED_CU128 = 100
 
+# PyQt5-Qt5 wheel 捆绑的旧版 VC++ 运行库（约 14.26 系列，2020 年）：
+# PyQt5 包导入时会把 Qt5\bin 插到 PATH 最前，GUI 进程先导入 PyQt5 时旧版
+# 运行库抢先入进程，随后延迟 import torch 时 c10.dll（新工具链构建）撞旧版
+# 运行库即 WinError 1114 初始化失败。装完依赖后按文件版本检测，旧于系统
+# System32 侧时改名停用（可回滚），Qt 转用系统新版运行库。
+_QT5_BIN_RUNTIME_DLLS = (
+    "concrt140.dll", "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll",
+    "vcruntime140.dll", "vcruntime140_1.dll",
+)
+
+
+def _dll_file_version(path: Path) -> tuple:
+    """DLL 文件版本四元组；取不到返回空元组（视为未知不处置）。"""
+    import ctypes
+
+    class _VS_FIXEDFILEINFO(ctypes.Structure):
+        _fields_ = [("dwSignature", ctypes.c_uint32),
+                    ("dwStrucVersion", ctypes.c_uint32),
+                    ("dwFileVersionMS", ctypes.c_uint32),
+                    ("dwFileVersionLS", ctypes.c_uint32)]
+
+    try:
+        ver = ctypes.windll.version
+        size = ver.GetFileVersionInfoSizeW(str(path), None)
+        if not size:
+            return ()
+        buf = ctypes.create_string_buffer(size)
+        if not ver.GetFileVersionInfoW(str(path), 0, size, buf):
+            return ()
+        ptr = ctypes.c_void_p()
+        length = ctypes.c_uint()
+        if not ver.VerQueryValueW(buf, "\\", ctypes.byref(ptr),
+                                 ctypes.byref(length)):
+            return ()
+        info = _VS_FIXEDFILEINFO.from_address(ptr.value)
+        return (info.dwFileVersionMS >> 16, info.dwFileVersionMS & 0xFFFF,
+                info.dwFileVersionLS >> 16, info.dwFileVersionLS & 0xFFFF)
+    except Exception:  # noqa: BLE001 版本读取失败按未知处理，不阻塞安装
+        return ()
+
+
+def neutralize_stale_qt5_runtime(venv_dir: Path) -> None:
+    """停用 PyQt5/Qt5/bin 内旧于系统的 VC++ 运行库（改名 .stale-<版本>）。
+
+    版本比较逐段数值化（14.26 < 14.38 < 14.51）；系统侧缺失（精简系统）
+    时不处置——旧版 wheel 库仍是可用兜底；改名非删除，去掉后缀即回滚。
+    幂等：目标名已存在时直接覆盖式替换（重装依赖还原旧 DLL 后重跑可用）。
+    """
+    if os.name != "nt":
+        return
+    qt5_bin = venv_dir / "Lib" / "site-packages" / "PyQt5" / "Qt5" / "bin"
+    if not qt5_bin.is_dir():
+        return
+    system_dir = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+    renamed = 0
+    for name in _QT5_BIN_RUNTIME_DLLS:
+        wheel_dll = qt5_bin / name
+        if not wheel_dll.is_file():
+            continue
+        wheel_ver = _dll_file_version(wheel_dll)
+        system_ver = _dll_file_version(system_dir / name)
+        if not wheel_ver or not system_ver or wheel_ver >= system_ver:
+            continue
+        target = wheel_dll.with_name(
+            f"{wheel_dll.stem}.stale-{'.'.join(map(str, wheel_ver))}.dll")
+        try:
+            wheel_dll.replace(target)
+            renamed += 1
+        except OSError as exc:
+            print(f"[跳过] {name} 改名失败（{type(exc).__name__}），"
+                  "运行时预载方案仍会兜底")
+    if renamed:
+        print(f"[完成] 已停用 PyQt5 自带旧版 VC++ 运行库 {renamed} 个"
+              "（.stale-<版本> 后缀，可回滚）；Qt 将使用系统新版运行库")
+
+
+def verify_runtime_chain(venv_py: Path, root: Path, runner=None) -> None:
+    """安装终验：venv 解释器真实执行 import xccv → PyQt5 → torch。
+
+    「装完即用」的最后一道闸——pip 静默失败 / 旧运行库冲突 / 缺依赖在此
+    暴露并给可操作指引，绝不报成功却装出用不了的环境。
+    """
+    _step("安装终验（真实导入链）")
+    code = ("import xccv, PyQt5.QtWidgets, PyQt5.QtWebEngineWidgets, torch; "
+            "print('OK', torch.__version__)")
+    env = os.environ.copy()
+    env.pop("PYTHONPATH", None)
+    env["QT_QPA_PLATFORM"] = "offscreen"
+    run = runner or subprocess.run
+    try:
+        proc = run([str(venv_py), "-c", code], cwd=str(root), env=env,
+                   capture_output=True, text=True, timeout=600, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        _fail("安装终验无法执行", [f"{type(exc).__name__}: {exc}",
+                                   "请确认磁盘可写且无杀毒软件拦截 venv 目录"])
+    out = (proc.stdout or "").strip()
+    err = (proc.stderr or "").strip()
+    if proc.returncode == 0 and out.startswith("OK"):
+        print(f"[完成] 导入链验证通过（{out}）")
+        return
+    lines = [(f"venv 解释器执行 import xccv + PyQt5 + torch 失败"
+              f"（退出码 {proc.returncode}）")]
+    if err:
+        lines.append("错误尾部: " + err.splitlines()[-1][:160])
+    if ("1114" in err or "c10" in err or "DLL load failed" in err):
+        lines.append("症状指向 VC++ 运行库冲突或过旧：请下载安装最新版 "
+                     "https://aka.ms/vs/17/release/vc_redist.x64.exe "
+                     "（Microsoft VC++ 2015-2022 Redistributable x64）后重跑 install.bat")
+    else:
+        lines.append("多为依赖不完整或网络中断：重跑 install.bat 续装")
+    _fail("安装终验未通过", lines)
+
+
 OFFLINE_GUIDE = """\
 离线安装指引（内网/无网机器）：
   1. 在任一可联网的 Windows x64 机器（Python 3.11）执行：
@@ -337,8 +450,13 @@ def install_dependencies(venv_py: Path, root: Path, index_url: str,
               "--index-url", index_url],
              "torch 安装包约 2~3 GB，低速网络建议改用离线安装（--offline 查看指引）")
     _step("安装其余依赖（requirements.txt）")
-    _run_pip([str(venv_py), "-m", "pip", "install",
-              "-r", str(root / "requirements.txt")],
+    req_cmd = [str(venv_py), "-m", "pip", "install",
+               "-r", str(root / "requirements.txt")]
+    cons = root / "constraints.txt"
+    if (cons.is_file() and torch_version == TORCH_VERSION
+            and torchvision_version == TORCHVISION_VERSION):
+        req_cmd += ["-c", str(cons)]
+    _run_pip(req_cmd,
              "无内网 PyPI 通道的机器请用离线安装（--offline 查看指引）")
 
 
@@ -440,8 +558,11 @@ def main(argv: list | None = None) -> int:
     venv_py = ensure_venv(root / args.venv_name)
     install_dependencies(venv_py, root, index_url,
                          args.torch, args.torchvision)
+    _step("处置 PyQt5 自带旧版运行库")
+    neutralize_stale_qt5_runtime(root / args.venv_name)
     write_python_path(venv_py, root)
     if not args.skip_check:
+        verify_runtime_chain(venv_py, root)
         run_env_check(root)
     print("")
     print("全部完成：双击 run_main.bat 打开主界面；权重可按需运行")

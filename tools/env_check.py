@@ -8,6 +8,7 @@
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -39,19 +40,56 @@ for label, exe, extra in CANDIDATES:
         print(f"[不可用] {label}: {exe or '（未设置 / 未找到）'}")
         continue
     try:
-        p = subprocess.run([exe, *extra, "-c",
-                            "import sys, PyQt5.QtWebEngineWidgets; print(sys.version.split()[0])"],
-                           capture_output=True, text=True, timeout=60)
+        env = os.environ.copy()
+        env.pop("PYTHONPATH", None)
+        env["QT_QPA_PLATFORM"] = "offscreen"
+        probe_code = ("import sys, xccv, PyQt5.QtWebEngineWidgets, torch; "
+                      "print(sys.version.split()[0], torch.__version__)")
+        p = subprocess.run(
+            [exe, *extra, "-c", probe_code],
+            cwd=str(ROOT), env=env,
+            capture_output=True, text=True, timeout=60)
     except Exception as e:  # noqa: BLE001
         print(f"[不可用] {label}: {exe} -> {type(e).__name__}: {e}")
         continue
     if p.returncode == 0:
-        print(f"[可用]   {label}: {exe}  (Python {p.stdout.strip()})")
+        parts = p.stdout.strip().split()
+        py_v = parts[0] if parts else "?"
+        tc_v = parts[1] if len(parts) > 1 else "?"
+        print(f"[可用]   {label}: {exe}  (Python {py_v}, torch {tc_v})")
         ok = ok or (label, exe)
     else:
-        tail = ((p.stderr or p.stdout).strip().splitlines() or [""])[-1]
+        err_all = (p.stderr or p.stdout or "").strip()
+        tail = (err_all.splitlines() or [""])[-1]
         print(f"[不可用] {label}: {exe}")
         print(f"         原因: {tail[:150]}")
+        if "1114" in err_all or "c10.dll" in err_all or "DLL load failed" in err_all:
+            print("         提示: 检测到 VC++ 运行库冲突/过旧，请安装最新版 "
+                  "https://aka.ms/vs/17/release/vc_redist.x64.exe 后重试")
+
+print("-" * 62)
+
+# VC++ 运行库检查（PyQt5 wheel 自带旧版会与 torch 冲突，见 xccv/vc_runtime.py）
+if sys.platform == "win32":
+    try:
+        sys.path.insert(0, str(ROOT))
+        from xccv.vc_runtime import report as vc_report
+
+        stale = []
+        for name, (_cand, actual) in vc_report().items():
+            if actual and "qt5" in actual.lower() and "pyqt5" in actual.lower():
+                stale.append(f"{name} -> {actual}")
+        if stale:
+            print("[VC++ 运行库] 旧版（PyQt5 wheel 自带）已抢先入进程：")
+            for s in stale:
+                print(f"         {s}")
+            print("         影响：延迟 import torch 可能报 WinError 1114。")
+            print("         修复：重跑 install.bat（自动停用旧版运行库），")
+            print("         或运行后应用已在启动时预载系统新版运行库。")
+        else:
+            print("[VC++ 运行库] 正常（系统新版运行库占位，无 PyQt5 旧版冲突）")
+    except Exception as e:  # noqa: BLE001
+        print(f"[VC++ 运行库] 检查跳过（{type(e).__name__}）")
 
 print("-" * 62)
 if ok:

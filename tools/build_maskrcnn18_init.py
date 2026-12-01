@@ -222,7 +222,7 @@ def save_artifact(net, out: Path) -> dict:
             "classes": [f"class_{i}" for i in range(nc)],
             "min_size": MIN_SIZE, "slim_head": True,
             "industrial_opt": False, "mask_head_light": False,
-            "init_recipe": "chatglm_build_maskrcnn18_v1",
+            "init_recipe": "local_build_maskrcnn18_v1",
             "state_dict": {k: v.detach().cpu()
                            for k, v in net.state_dict().items()}}
     out.parent.mkdir(parents=True, exist_ok=True)
