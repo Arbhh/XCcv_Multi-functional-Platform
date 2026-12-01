@@ -2379,7 +2379,11 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _archive_to_class_dir(self, class_name):
         root = self.lastOpenDir or osp.dirname(self.filename)
-        dest_dir = osp.join(root, class_name)
+        clean = osp.basename(str(class_name).strip().replace("\\", "/"))
+        if not clean or clean in (".", "..") or clean != str(class_name).strip():
+            self.errorMessage("归类到类别", "类别名不能包含路径分隔符或特殊字符")
+            return
+        dest_dir = osp.join(root, clean)
         os.makedirs(dest_dir, exist_ok=True)
         src_json = osp.splitext(self.filename)[0] + ".json"
         dst = osp.join(dest_dir, osp.basename(self.filename))
