@@ -782,7 +782,7 @@ class TestingWindow(QMainWindow):
 
         path, _ = QFileDialog.getOpenFileName(
             self, tr("选择权重文件"), "",
-            tr("模型权重/流程包 (*.pt *.engine *.xvap *.json);;"
+            tr("模型权重/流程包 (*.pt *.engine *.ovir *.xvap *.json);;"
                "流程包 (*.xvap);;所有文件 (*)"))
         if not path:
             return
