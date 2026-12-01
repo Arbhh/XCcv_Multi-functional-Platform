@@ -15,9 +15,11 @@ import argparse
 import ast
 import collections
 import io
+import json
 import os
 import re
 import sys
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -82,6 +84,10 @@ def audit() -> dict:
     table_keys = set(TABLE)
     unwrapped = {k: n for k, n in raw_sites.items() if k not in tr_keys}
     unused_keys = sorted(table_keys - table_used)
+    entry_rate = (len(table_keys) - len(unused_keys)) / len(table_keys) \
+        if table_keys else 0.0
+    wrapped_rate = (len(raw_sites) - len(unwrapped)) / len(raw_sites) \
+        if raw_sites else 0.0
     return {
         "tr_sites": len(tr_keys),
         "tr_missing": tr_missing,
@@ -90,6 +96,8 @@ def audit() -> dict:
         "raw_detail": raw_detail,
         "table_keys": len(table_keys),
         "unused_keys": unused_keys,
+        "entry_rate": entry_rate,
+        "wrapped_rate": wrapped_rate,
     }
 
 
@@ -103,11 +111,36 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", default=None, help="明细报告输出文件")
     ap.add_argument("--top", type=int, default=30, help="展示未包 tr 高频串条数")
+    ap.add_argument("--update-baseline", action="store_true",
+                    help="把当前覆盖率写为基线（tools/i18n_baseline.json）")
     args = ap.parse_args()
 
     r = audit()
     print("== i18n AST 对账（xccv/ 全量）==")
     print("tr() 站点键:", r["tr_sites"], "  TABLE 键:", r["table_keys"])
+    print("条目覆盖率（TABLE 键被 tr 站点引用）: %.1f%%"
+          % (r["entry_rate"] * 100))
+    print("文案覆盖率（中文串已包 tr）: %.1f%%" % (r["wrapped_rate"] * 100))
+    baseline_path = os.path.join(ROOT, "tools", "i18n_baseline.json")
+    if args.update_baseline:
+        with io.open(baseline_path, "w", encoding="utf-8") as fh:
+            json.dump({"date": time.strftime("%Y-%m-%d"),
+                       "entry_rate": round(r["entry_rate"], 4),
+                       "wrapped_rate": round(r["wrapped_rate"], 4)},
+                      fh, ensure_ascii=False, indent=1)
+        print("baseline ->", baseline_path)
+    elif os.path.isfile(baseline_path):
+        try:
+            with io.open(baseline_path, "r", encoding="utf-8") as fh:
+                base = json.load(fh)
+            print("基线对比: 条目 %+.1f%%  文案 %+.1f%%（基线 %s）"
+                  % ((r["entry_rate"] - base["entry_rate"]) * 100,
+                     (r["wrapped_rate"] - base["wrapped_rate"]) * 100,
+                     base.get("date", "")))
+        except (OSError, ValueError, KeyError):
+            print("基线文件不可读（忽略对比）")
+    else:
+        print("（尚无覆盖率基线，--update-baseline 建立）")
     print("A 类 tr() 缺 TABLE 键（英文回退中文）:", sum(r["tr_missing"].values()))
     for k, n in r["tr_missing"].most_common(args.top):
         print("   A", n, repr(k[:60]))
@@ -124,6 +157,8 @@ def main() -> int:
             fh.write("# i18n AST 对账报告\n\n")
             fh.write("- tr() 站点键: %d\n- TABLE 键: %d\n" %
                      (r["tr_sites"], r["table_keys"]))
+            fh.write("- 条目覆盖率: %.1f%%\n" % (r["entry_rate"] * 100))
+            fh.write("- 文案覆盖率: %.1f%%\n" % (r["wrapped_rate"] * 100))
             fh.write("- A 类 tr() 缺 TABLE 键: %d\n" % sum(r["tr_missing"].values()))
             for k, n in r["tr_missing"].most_common():
                 fh.write("  - A %d %r\n" % (n, k))

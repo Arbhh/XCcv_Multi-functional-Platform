@@ -170,8 +170,10 @@ def run_checks(net, notes: dict, imagenet: bool = True, v2: bool = True) -> dict
     assert 11.2e6 < n < 13.8e6, f"参数量 {n/1e6:.2f}M 超出 12~13M±10%"
     report["params_m"] = round(n / 1e6, 2)
     # 3) 特征统计（无 NaN、量级 sane）
+    import math
+
     stds = [float(f.std()) for f in feats.values()]
-    assert all(s == s for s in stds), "特征含 NaN"
+    assert all(not math.isnan(s) for s in stds), "特征含 NaN"
     report["feat_stds"] = [round(s, 3) for s in stds]
     # 4) 初始化配方落地断言
     mp = net.roi_heads.mask_predictor

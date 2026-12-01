@@ -8,6 +8,7 @@ Windows 上单进程连跑全套 Qt 测试会撞 Win32 计时器/资源表上限
     python tools/run_tests.py                 # 跑全部 tests/test_*.py
     python tools/run_tests.py tests.foo tests.bar
     python tools/run_tests.py --list          # 只列出模块
+    python tools/run_tests.py --cov           # 同上，且末尾合并行覆盖率并过门槛
 
 任一模块失败时进程退出码为 1，并在末尾汇总失败清单。
 
@@ -21,6 +22,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -197,9 +199,13 @@ def discover_modules() -> list[str]:
     return mods
 
 
-def run_one(module: str) -> tuple[bool, str]:
+def run_one(module: str, cov: bool = False) -> tuple[bool, str]:
     """子进程跑单个测试模块，返回 (是否通过, 输出尾部)。"""
     cmd = [sys.executable, "-m", "unittest", module, "-v"]
+    if cov:
+        # 并行模式（-p）：每模块一份 .coverage.<host>.<pid>，末尾 combine
+        cmd = [sys.executable, "-m", "coverage", "run", "-p",
+               "-m", "unittest", module, "-v"]
     try:
         proc = subprocess.run(cmd, cwd=str(ROOT), capture_output=True,
                               text=True, timeout=TIMEOUT_S, env=_child_env(),
@@ -214,6 +220,27 @@ def run_one(module: str) -> tuple[bool, str]:
     return ok, tail
 
 
+def coverage_gate(fail_under: float) -> int:
+    """合并并行覆盖率数据并输出报告；低于门槛返回非零（覆盖率门禁）。"""
+    r = subprocess.run([sys.executable, "-m", "coverage", "combine", "-q"],
+                       cwd=str(ROOT), capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", check=False)
+    if r.returncode not in (0, 2):   # 2 = 无数据可合并（全模块异常时不掩盖）
+        print(r.stdout[-500:] + r.stderr[-500:])
+        return 1
+    r = subprocess.run([sys.executable, "-m", "coverage", "report",
+                        f"--fail-under={fail_under}"],
+                       cwd=str(ROOT), capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", check=False)
+    lines = [ln for ln in (r.stdout or "").splitlines() if ln.strip()]
+    print("\n".join(lines[-12:]))
+    if r.returncode != 0:
+        print(f"coverage: 行覆盖率低于门槛 {fail_under:g}%")
+    else:
+        print(f"coverage: 门槛 {fail_under:g}% 达标")
+    return r.returncode
+
+
 def main() -> int:
     # 运行器自身输出统一 UTF-8：Windows runner 控制台为 cp1252，直接 print
     # 子进程捕获到的中文/替换字符会 UnicodeEncodeError（0.8.0 CI 于 77/97
@@ -225,6 +252,12 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("modules", nargs="*", help="指定模块（默认全部）")
     ap.add_argument("--list", action="store_true", help="只列出模块名")
+    ap.add_argument("--failfast", action="store_true",
+                    help="首个失败模块后停止（提速定位用）")
+    ap.add_argument("--cov", action="store_true",
+                    help="子进程接 coverage 并行测量，末尾合并报告")
+    ap.add_argument("--cov-fail-under", type=float, default=60.0,
+                    help="行覆盖率门槛%%（配合 --cov，默认 60）")
     args = ap.parse_args()
 
     mods = args.modules or discover_modules()
@@ -233,24 +266,37 @@ def main() -> int:
         return 0
 
     failed: list[str] = []
+    durations: dict[str, float] = {}
     before = _python_procs()
     try:
         for i, m in enumerate(mods, 1):
-            ok, tail = run_one(m)
+            t0 = time.monotonic()
+            ok, tail = run_one(m, cov=args.cov)
+            durations[m] = time.monotonic() - t0
             mark = "PASS" if ok else "FAIL"
-            print(f"[{i}/{len(mods)}] {mark}  {m}", flush=True)
+            print(f"[{i}/{len(mods)}] {mark}  {m} ({durations[m]:.1f}s)",
+                  flush=True)
             if not ok:
                 failed.append(m)
                 for line in tail.splitlines():
                     print("      " + line, flush=True)
+                if args.failfast:
+                    print(f"failfast: 首个失败后停止（剩余 {len(mods) - i} 模块）")
+                    break
     finally:
         _report_leaks(before)
 
     print("=" * 60)
+    slowest = max(durations, key=durations.get) if durations else ""
+    if slowest:
+        print(f"slowest: {slowest} {durations[slowest]:.1f}s")
     print(f"total {len(mods)}  failed {len(failed)}")
     for m in failed:
         print("  FAIL", m)
-    return 1 if failed else 0
+    rc = 1 if failed else 0
+    if args.cov:
+        rc = rc or coverage_gate(args.cov_fail_under)
+    return rc
 
 
 if __name__ == "__main__":

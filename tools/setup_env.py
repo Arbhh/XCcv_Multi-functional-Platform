@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -31,20 +32,34 @@ from pathlib import Path
 
 ROOT_DEFAULT = Path(__file__).resolve().parent.parent
 
-# 版本矩阵基准（与 .github/workflows/ci.yml CPU 源口径一致；
-# tools/doc_reconcile.py 对 README / requirements.txt / ci.yml 三方对账）
-TORCH_VERSION = "2.9.1"
-TORCHVISION_VERSION = "0.24.1"
-ULTRALYTICS_TORCH_UPPER = (2, 10)      # ultralytics 8.4.7 约束 torch<2.10
+
+def _load_versions() -> dict:
+    """版本矩阵单一真相源（tools/versions.json）；缺失/坏 JSON 即报错退出。"""
+    path = ROOT_DEFAULT / "tools" / "versions.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise SystemExit(f"版本矩阵文件缺失或损坏: {path}（{e}）")
+
+
+_VERSIONS = _load_versions()
+
+# 版本矩阵基准（读 tools/versions.json；doc_reconcile 对 ci.yml /
+# requirements.txt / README 中英五处并列对账）
+TORCH_VERSION = _VERSIONS["torch"]
+TORCHVISION_VERSION = _VERSIONS["torchvision"]
+ULTRALYTICS_TORCH_UPPER = tuple(
+    int(x) for x in str(_VERSIONS["ultralytics_torch_upper"]).split("."))
 # 依赖矩阵锚定的宿主 Python（requirements 固定版本按此打包验证；
 # 更新的 Python 缺少对应安装包，如 onnxruntime==1.19.2 无 3.13/3.14 wheel）
-HOST_PYTHON = (3, 11)
+HOST_PYTHON = tuple(
+    int(x) for x in str(_VERSIONS["python"]).split("."))
 
 # torch 安装源：名字 → pytorch 官方 index（本地按显卡选源；CI 用 cpu 源）
 TORCH_INDEXES = {
-    "cu128": "https://download.pytorch.org/whl/cu128",
-    "cu126": "https://download.pytorch.org/whl/cu126",
-    "cpu": "https://download.pytorch.org/whl/cpu",
+    "cu128": _VERSIONS["torch_index_cu128"],
+    "cu126": _VERSIONS["torch_index_cu126"],
+    "cpu": _VERSIONS["torch_index_cpu"],
 }
 # cu12x 轮子经 CUDA 次版本兼容机制要求的最低 NVIDIA 驱动（12.0 家族基线）
 MIN_DRIVER_CU = 525

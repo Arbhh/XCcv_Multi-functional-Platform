@@ -15,6 +15,7 @@
 """
 import argparse
 import ast
+import json
 import re
 import sys
 from pathlib import Path
@@ -24,11 +25,29 @@ BUILTIN_OPS_MODULES = ("ai_bridge", "crop", "det_filters", "external_ops",
                        "preprocess", "source")
 CURRENT_SUPPORT_LINE = "0.8.x"
 
-# 版本矩阵基准（与 ci.yml 现行 CPU 源版本一致；requirements.txt 注释、
-# README 中英安装段须出现完全相同的版本号——漂移即对账失败）
-TORCH_VERSION = "2.9.1"
-TORCHVISION_VERSION = "0.24.1"
-CPU_INDEX_URL = "https://download.pytorch.org/whl/cpu"
+# 版本矩阵内置基准（单一真相源为 tools/versions.json；临时仓库夹具等
+# 缺失场景回退此表——真实仓库缺失时由 check_dependency_matrix 报错）
+DEFAULT_VERSIONS = {
+    "python": "3.11",
+    "torch": "2.9.1",
+    "torchvision": "0.24.1",
+    "ultralytics": "8.4.7",
+    "ultralytics_torch_upper": "2.10",
+    "torch_index_cpu": "https://download.pytorch.org/whl/cpu",
+    "torch_index_cu126": "https://download.pytorch.org/whl/cu126",
+    "torch_index_cu128": "https://download.pytorch.org/whl/cu128",
+}
+
+
+def load_versions(root: Path) -> dict:
+    """读版本矩阵单一真相源（tools/versions.json）；缺失回退内置基准。"""
+    path = root / "tools" / "versions.json"
+    if path.is_file():
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except ValueError as e:
+            raise SystemExit(f"版本矩阵文件损坏: {path}（{e}）")
+    return dict(DEFAULT_VERSIONS)
 
 
 def _count_registered(path: Path) -> int:
@@ -71,50 +90,77 @@ def builtin_models_count(root: Path) -> int:
 
 
 def check_dependency_matrix(root: Path, problems: list) -> None:
-    """torch/torchvision 版本矩阵三方对账（CI 为基准源）。
+    """版本矩阵五处并列对账（单一真相源 tools/versions.json）。
 
     口径语义：requirements.txt 不含 torch（单独安装），因此对账的是
-    "安装口径一致"——三处出现的 torch/torchvision 版本号与安装源
-    （本地 cu128 / CI cpu）必须一致，而非文件内容字面相同。
+    "安装口径一致"——ci.yml / README 中英 / requirements.txt 注释 /
+    tools/setup_env.py 接线五处与 versions.json 一致，漂移即失败。
     """
+    versions = load_versions(root)
+    torch_v = versions["torch"]
+    tv_v = versions["torchvision"]
+    upper = str(versions.get("ultralytics_torch_upper", "2.10"))
+    cpu_url = versions["torch_index_cpu"]
+
+    vpath = root / "tools" / "versions.json"
+    has_versions_json = vpath.is_file()
+
     ci = (root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     m = re.search(r'torch==([\w.]+)"\s+"torchvision==([\w.]+)"', ci)
     if m is None:
         problems.append("ci.yml 未找到 torch/torchvision 固定版本安装行")
         return
     ci_torch, ci_tv = m.group(1), m.group(2)
-    if ci_torch != TORCH_VERSION or ci_tv != TORCHVISION_VERSION:
+    if ci_torch != torch_v or ci_tv != tv_v:
         problems.append(f"ci.yml 版本 {ci_torch}/{ci_tv} ≠ 基准 "
-                        f"{TORCH_VERSION}/{TORCHVISION_VERSION}")
-    if CPU_INDEX_URL not in ci:
-        problems.append(f"ci.yml 缺 CPU 源 {CPU_INDEX_URL}")
-    if "torch<2.10" not in ci:
-        problems.append("ci.yml 缺 ultralytics 上界约束说明（torch<2.10）")
+                        f"{torch_v}/{tv_v}")
+    if cpu_url not in ci:
+        problems.append(f"ci.yml 缺 CPU 源 {cpu_url}")
+    if f"torch<{upper}" not in ci:
+        problems.append(f"ci.yml 缺 ultralytics 上界约束说明（torch<{upper}）")
 
     for name in ("README.md", "README_EN.md"):
         text = (root / name).read_text(encoding="utf-8")
-        if f"torch=={TORCH_VERSION}" not in text:
-            problems.append(f"{name} 缺 torch=={TORCH_VERSION} 固定版本")
-        if f"torchvision=={TORCHVISION_VERSION}" not in text:
-            problems.append(f"{name} 缺 torchvision=={TORCHVISION_VERSION} 固定版本")
-        if "download.pytorch.org/whl/cu128" not in text:
+        if f"torch=={torch_v}" not in text:
+            problems.append(f"{name} 缺 torch=={torch_v} 固定版本")
+        if f"torchvision=={tv_v}" not in text:
+            problems.append(f"{name} 缺 torchvision=={tv_v} 固定版本")
+        if versions["torch_index_cu128"] not in text:
             problems.append(f"{name} 缺本地 cu128 源示例")
         # 双语关键字段：CI 用 CPU 源 / 本地按显卡选源（中英文各留锚点词）
-        if "download.pytorch.org/whl/cpu" not in text:
+        if cpu_url not in text:
             problems.append(f"{name} 缺 CPU 源说明")
-        if "torch<2.10" not in text:
-            problems.append(f"{name} 缺 ultralytics 上界约束说明（torch<2.10）")
+        if f"torch<{upper}" not in text:
+            problems.append(f"{name} 缺 ultralytics 上界约束说明（torch<{upper}）")
 
     req = (root / "requirements.txt").read_text(encoding="utf-8")
-    if f"torch=={TORCH_VERSION}" not in req:
-        problems.append(f"requirements.txt 注释缺 torch=={TORCH_VERSION} 口径")
-    if f"torchvision=={TORCHVISION_VERSION}" not in req:
-        problems.append(f"requirements.txt 注释缺 torchvision=={TORCHVISION_VERSION} 口径")
-    if "ultralytics==" not in req:
+    if f"torch=={torch_v}" not in req:
+        problems.append(f"requirements.txt 注释缺 torch=={torch_v} 口径")
+    if f"torchvision=={tv_v}" not in req:
+        problems.append(f"requirements.txt 注释缺 torchvision=={tv_v} 口径")
+    if f"ultralytics==" not in req:
         problems.append("requirements.txt 缺 ultralytics 固定版本")
     if re.search(r"(?m)^\s*(torch|torchvision)\s*[=<>~!]", req):
         problems.append("requirements.txt 不应包含 torch/torchvision 安装行"
                         "（torch 单独按源安装）")
+
+    setup = root / "tools" / "setup_env.py"
+    if setup.is_file():
+        stext = setup.read_text(encoding="utf-8")
+        if "versions.json" not in stext:
+            problems.append("tools/setup_env.py 未接入 versions.json"
+                            "（应作为单一真相源读取）")
+        elif torch_v not in stext:
+            problems.append(f"tools/setup_env.py 未见 torch=={torch_v} 口径"
+                            "（注释或默认参数需与矩阵一致）")
+
+    cons = root / "constraints.txt"
+    if cons.is_file():
+        ctext = cons.read_text(encoding="utf-8")
+        if f"torch=={torch_v}" not in ctext \
+                or f"torchvision=={tv_v}" not in ctext:
+            problems.append(f"constraints.txt 未固化 "
+                            f"torch=={torch_v}/torchvision=={tv_v}")
 
 
 def main() -> int:
@@ -158,14 +204,22 @@ def main() -> int:
 
     check_dependency_matrix(root, problems)
 
+    versions = load_versions(root)
+    if not (root / "tools" / "versions.json").is_file():
+        problems.append("缺单一真相源 tools/versions.json"
+                        "（ci/setup_env/requirements/README 五处口径的唯一基准）")
+    if not (root / "constraints.txt").is_file():
+        problems.append("缺 constraints.txt（实测组合固化，安装命令 -c 引用）")
+
     if problems:
         print("口径漂移（请修文档至下述事实后重跑）：")
         for p in problems:
             print("  -", p)
         return 1
     print(f"对账全绿：README/README_EN/SECURITY 与代码事实一致；"
-          f"版本矩阵 torch=={TORCH_VERSION} / torchvision=={TORCHVISION_VERSION} "
-          f"（CI=CPU 源，本地按显卡选源）三方一致")
+          f"版本矩阵（tools/versions.json 单一真相源）"
+          f"torch=={versions['torch']} / torchvision=={versions['torchvision']}，"
+          f"ci.yml / requirements.txt / README 中英 / setup_env 五处并列一致")
     return 0
 
 
