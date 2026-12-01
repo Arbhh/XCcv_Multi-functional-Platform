@@ -187,7 +187,7 @@ class SanitizeErrorTest(unittest.TestCase):
     def test_masks_paths(self):
         self.assertNotIn("E:", sanitize_error(
             "路径不在白名单内：E:\\secret\\dir（允许目录：D:\\models）"))
-        self.assertNotIn("C:", sanitize_error("open failed: C:/Users/fox/a.pt"))
+        self.assertNotIn("C:", sanitize_error("open failed: C:/fox/a.pt"))
         self.assertNotIn("\\\\server", sanitize_error("unc \\\\server\\share\\m.pt"))
         self.assertNotIn("/home", sanitize_error("missing /home/user/weights.pt"))
         self.assertIn("<path>", sanitize_error("加载失败: D:\\x\\y.pt 不存在"))
@@ -333,13 +333,51 @@ class BindSecurityTest(unittest.TestCase):
         self.assertFalse(cfg2.allow_any_path)
 
     def test_main_calls_guard(self):
-        src = inspect.getsource(
-            __import__("xccv.service.main", fromlist=["main"]).main)
-        self.assertIn("enforce_bind_security(cfg, host)", src)
+        """main() 启动即按绑定地址二次收口（行为锁：uvicorn 前生效）。"""
+        import json as _json
+        import tempfile
+        from types import SimpleNamespace
+
+        import xccv.service.config as svc_config
+        from xccv.service import main as svc_main
+
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = Path(td) / "config.json"
+            cfg_path.write_text(_json.dumps({
+                "host": "127.0.0.1", "port": 8601, "api_key": "k",
+                "metrics_key": "m", "model_dirs": [], "allow_any_path": True,
+                "access_log": False, "log_level": "info",
+            }), encoding="utf-8")
+            real_guard = svc_main.enforce_bind_security
+            calls = []
+
+            def guard_spy(cfg, host):
+                calls.append((cfg, host))
+                real_guard(cfg, host)
+
+            class _StubServer:
+                def __init__(self, config):
+                    self.config = config
+
+                def run(self):
+                    raise RuntimeError("stop")
+
+            with mock.patch.object(svc_config, "CONFIG_PATH", cfg_path), \
+                    mock.patch.object(svc_main, "create_app",
+                                      lambda cfg: SimpleNamespace(
+                                          state=SimpleNamespace())), \
+                    mock.patch.object(svc_main, "enforce_bind_security",
+                                      guard_spy), \
+                    mock.patch("uvicorn.Server", _StubServer):
+                with self.assertRaises(RuntimeError):
+                    svc_main.main(["--host", "0.0.0.0", "--port", "8601"])
+        self.assertEqual(calls[-1][1], "0.0.0.0")
+        self.assertFalse(calls[-1][0].allow_any_path)
 
 
 class DemoKeyDispatchTest(unittest.TestCase):
-    """源码锁：C# Demo 的 Key 只走环境变量/stdin，命令行不再透传。"""
+    """Demo 密钥只走环境变量/stdin；命令行不透传由 tools/policy_lint.py
+    全仓守卫（XCcvDemo.cs + 部署页启动器）。"""
 
     def test_launch_env_helper(self):
         from xccv import deploy_platform
@@ -347,18 +385,6 @@ class DemoKeyDispatchTest(unittest.TestCase):
         env = deploy_platform._demo_env("abc")
         self.assertEqual(env["XCCV_API_KEY"], "abc")
         self.assertIn("PATH", env)
-
-    def test_no_key_on_command_line(self):
-        import xccv.deploy_platform as dp
-
-        src = inspect.getsource(dp)
-        self.assertNotIn('"--key"', src)
-        cs = (Path(__file__).resolve().parents[1]
-              / "xccv" / "service" / "csharp" / "Demo" / "XCcvDemo.cs")
-        text = cs.read_text(encoding="utf-8")
-        self.assertNotIn('"--key"', text)
-        self.assertIn("XCCV_API_KEY", text)
-        self.assertIn("IsInputRedirected", text)
 
 
 if __name__ == "__main__":

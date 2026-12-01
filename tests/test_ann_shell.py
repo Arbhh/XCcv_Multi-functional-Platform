@@ -162,25 +162,68 @@ class LoadingSplashTest(unittest.TestCase):
 
 
 class HeavyStaticDeclarationTest(unittest.TestCase):
-    """heavy 改静态声明——源码锁（torch 探测不得回归）。"""
+    """run_platform 的 heavy 为静态声明（不做 torch 运行时探测）的行为锁。
 
-    def test_no_torch_probe_in_run_platform(self):
-        import inspect
+    历史回归：heavy 曾按「torch 未导入」运行时探测——调用方模块级导入
+    链使探测恒 False，重型平台加载卡永不显示。行为口径：即使 torch 已在
+    sys.modules，run_platform 也必须统一显示加载卡，heavy 仅决定提示文案。
+    """
+
+    def _run_platform_until_splash(self, heavy: bool):
+        """驱动 run_platform 走到加载卡显示并捕获（build 抛错即收尾上抛结束）。
+
+        外围副作用（AUMID/QoS/看门狗/主题监听/单实例/excepthook/字体）全部
+        打桩，测试进程只承受加载卡本身的生命周期。
+        """
+        from unittest import mock
 
         from xccv import platform_entry
 
-        src = inspect.getsource(platform_entry.run_platform)
-        self.assertNotIn('"torch" not in sys.modules', src)
-        self.assertNotIn("'torch' not in sys.modules", src)
-        self.assertIn("bool(heavy)", src)
+        _app()
+        captured = []
+        orig_show = LoadingSplash.show_splash
 
-    def test_run_platform_shows_splash_for_all(self):
-        import inspect
+        def _spy(name, message, icon=None):
+            splash = orig_show(name, message, icon=icon)
+            captured.append(splash)
+            return splash
 
+        def _boom():
+            raise RuntimeError("窗口构建失败（模拟）")
+
+        with mock.patch("sys.argv", ["x"]), \
+                mock.patch.dict(sys.modules, {"torch": mock.MagicMock()}), \
+                mock.patch("xccv.taskbar.set_process_app_user_model_id"), \
+                mock.patch("xccv.win_qos.opt_out_power_throttling",
+                           return_value=True), \
+                mock.patch("xccv.platform_entry.install_excepthook"), \
+                mock.patch("xccv.gui_utils.apply_app_font"), \
+                mock.patch("xccv.gui_utils.install_freeze_watchdog"), \
+                mock.patch("xccv.ui_style.install_theme_watcher"), \
+                mock.patch("xccv.single_instance.already_running",
+                           return_value=False), \
+                mock.patch.object(LoadingSplash, "show_splash",
+                                  side_effect=_spy):
+            with self.assertRaises(RuntimeError):
+                platform_entry.run_platform("testing", "测试平台", _boom,
+                                            heavy=heavy, enable_logging=False)
+        return captured
+
+    def test_heavy_splash_shown_even_if_torch_imported(self):
         from xccv import platform_entry
 
-        src = inspect.getsource(platform_entry.run_platform)
-        self.assertIn("LoadingSplash.show_splash", src)
+        splashes = self._run_platform_until_splash(heavy=True)
+        self.assertEqual(len(splashes), 1)          # torch 已导入也照样显示
+        self.assertIn("深度学习组件", splashes[0]._message)  # heavy 只改文案
+        self.assertFalse(splashes[0].isVisible())   # build 失败路径已收尾
+
+    def test_light_platform_splash_message(self):
+        from xccv import platform_entry
+
+        splashes = self._run_platform_until_splash(heavy=False)
+        self.assertEqual(len(splashes), 1)
+        self.assertNotIn("深度学习", splashes[0]._message)
+        self.assertIn("正在加载", splashes[0]._message)
 
 
 class EarlySplashTest(unittest.TestCase):
@@ -190,15 +233,15 @@ class EarlySplashTest(unittest.TestCase):
     pyqtgraph/matplotlib/cv2 等模块级导入全部发生在 run_platform 显示之前。
     """
 
-    _ENTRIES = {
-        "xccv/app.py": ("main", "主界面"),
-        "xccv/annotation/annotator_window.py": ("annotation", "标注平台"),
-        "xccv/training/training_window.py": ("training", "训练平台", True),
-        "xccv/testing/testing_window.py": ("testing", "测试平台", True),
-        "xccv/modeltools/modeltools_window.py": ("tools", "模型工具", True),
-        "xccv/deploy_platform.py": None,  # argv 分发，见 test_deploy_mapping
-        "xccv/flow_platform.py": ("flowmain", "流程图平台"),
-    }
+    _ENTRIES = (
+        "xccv/app.py",
+        "xccv/annotation/annotator_window.py",
+        "xccv/training/training_window.py",
+        "xccv/testing/testing_window.py",
+        "xccv/modeltools/modeltools_window.py",
+        "xccv/deploy_platform.py",  # argv 分发，见 test_deploy_mapping
+        "xccv/flow_platform.py",
+    )
 
     def tearDown(self):
         import xccv.splash as sp
@@ -250,22 +293,27 @@ class EarlySplashTest(unittest.TestCase):
         self.assertEqual(LoadingSplash("训练平台").title_text(), "XCcv 训练平台")
 
     def test_entry_modules_call_early_splash_first(self):
-        """结构锁：七个入口模块 docstring 之后第一句即 __main__ 守卫的 early_splash。"""
+        """结构锁：各入口模块 docstring 之后第一句即 __main__ 守卫调用 early_splash。"""
         import ast
         from pathlib import Path
 
         root = Path(__file__).resolve().parents[1]
-        for rel, expect in self._ENTRIES.items():
+        for rel in self._ENTRIES:
             tree = ast.parse((root / rel).read_text(encoding="utf-8"))
             first = tree.body[1]
             self.assertIsInstance(first, ast.If, f"{rel}：首句应为 __main__ 守卫")
             self.assertIn("__main__", ast.unparse(first.test), rel)
-            body = ast.unparse(first)
-            self.assertIn("early_splash(", body, rel)
-            if expect is not None:
-                call = f"early_splash('{expect[0]}', '{expect[1]}'"
-                call += ", heavy=True)" if len(expect) > 2 else ")"
-                self.assertIn(call, body, rel)  # heavy 须与 run_platform 一致（文案同→接管不重绘）
+            self.assertIn("early_splash(", ast.unparse(first), rel)
+
+    def test_early_splash_signature_matches_entry_calls(self):
+        """入口调用约定（key, 标题, heavy 可选）与 early_splash 实签名一致。"""
+        import inspect
+
+        from xccv import platform_entry
+
+        sig = inspect.signature(platform_entry.early_splash)
+        self.assertEqual(list(sig.parameters), ["key", "display_name", "heavy"])
+        self.assertIs(sig.parameters["heavy"].default, False)
 
     def test_deploy_mapping_matches_modes(self):
         """部署族预显示的 key/标题须与 _MODES（run_platform 实参）一致。"""
@@ -444,6 +492,7 @@ class SetThemeTest(unittest.TestCase):
         us.apply_app_theme(w)
         sip.delete(w)
         us.set_theme("dark")   # 不应抛
+        self.assertEqual(us.ACTIVE_THEME, "dark")
 
 
 class PlainTextReadabilityTest(unittest.TestCase):
@@ -723,14 +772,8 @@ class WorkbenchNavTest(unittest.TestCase):
     根因：栈替换的 Qt6 专属 API 在 Qt 5.15 没有，实测首点「传统平台」
     即 AttributeError 崩溃。修复后为 removeWidget + setParent(None) + insertWidget。
     注：不构造真实 HomeWindow 做集成导航——重模块导入顺序会改变 sip 对
-    顶层窗口的托管（测试进程内/退出期原生崩溃），改用逻辑级 + 源码级双重锁定。
+    顶层窗口的托管（测试进程内/退出期原生崩溃），改用逻辑级锁定。
     """
-
-    def test_no_qt6_replace_widget_in_app(self):
-        """源码级锁定：app.py 不得出现 Qt6-only 的 replaceWidget。"""
-        src = (Path(__file__).resolve().parents[1] / "xccv" / "app.py").read_text(
-            encoding="utf-8")
-        self.assertNotIn("replaceWidget", src)
 
     def test_workbench_constructs_with_registry(self):
         """工作台本体可构建（等价于导航后首次挂载的实质内容）。

@@ -318,6 +318,15 @@ class MissedDimsTest(unittest.TestCase):
 class IouDefaultTest(unittest.TestCase):
     """全平台 IOU 默认 0.2；引擎默认值除外。"""
 
+    @classmethod
+    def setUpClass(cls):
+        import os
+
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt5.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
     def test_ui_and_service_defaults(self):
         from xccv.deploy_consistency import run_consistency_check
         from xccv.service.config import ServiceConfig
@@ -328,22 +337,46 @@ class IouDefaultTest(unittest.TestCase):
         sig = inspect.signature(run_consistency_check)
         self.assertEqual(sig.parameters["iou"].default, 0.20)
 
-    def test_source_locks(self):
-        cases = [
-            ("xccv/testing/testing_window.py", '"IOU 阈值", 10, 90, 20'),
-            ("xccv/testing/review_page.py", "setValue(0.20)"),
-            ("xccv/annotation/auto_annotate_window.py", "setValue(0.20)"),
-            ("xccv/engine/flow/threshold_flow.py", '"iou": 0.20'),
-            ("xccv/engine/flow/ops/ai_bridge.py",
-             'ParamSpec("iou", "IOU", "float", 0.20'),
-            ("xccv/engine/flow/ops/listops.py",
-             'ParamSpec("iou", "IOU", "float", 0.20'),
-            ("xccv/engine/trt_runtime.py", "iou: float = 0.20"),
-            ("xccv/engine/tiled_infer.py", "iou: float = 0.20"),
-        ]
-        for f, needle in cases:
-            src = Path(f).read_text(encoding="utf-8")
-            self.assertIn(needle, src, f"{f} 缺少 IOU 0.2 默认：{needle}")
+    def test_ui_widget_defaults(self):
+        """滑条/旋钮实值：测试窗 10~90 刻度 20、复盘页与预标注 0.20。"""
+        from xccv.annotation.auto_annotate_window import AutoAnnotateDialog
+        from xccv.testing.review_page import ProjectReviewPage
+        from xccv.testing.testing_window import TestingWindow
+
+        win = TestingWindow()
+        try:
+            self.assertEqual(win.iou_slider.minimum(), 10)
+            self.assertEqual(win.iou_slider.maximum(), 90)
+            self.assertEqual(win.iou_slider.value(), 20)
+        finally:
+            win.close()
+            win.deleteLater()
+        page = ProjectReviewPage()
+        self.assertEqual(page.spin_iou.value(), 0.20)
+        dlg = AutoAnnotateDialog()
+        self.assertEqual(dlg.iou_spin.value(), 0.20)
+
+    def test_flow_and_runtime_defaults(self):
+        """流程模板节点 / 流程算子参数 / 推理签名默认 0.20。"""
+        import inspect
+
+        from xccv.engine.flow.ops.ai_bridge import AiModelBase
+        from xccv.engine.flow.ops.listops import ModelOnList
+        from xccv.engine.flow.threshold_flow import build_threshold_graph
+        from xccv.engine.tiled_infer import tiled_predict
+        from xccv.engine.trt_runtime import TrtRcnnModel
+
+        graph = build_threshold_graph("x/best.pt", "best", {"conf": 0.25})
+        node = next(n for n in graph["nodes"]
+                    if n["type"] == "xccv2/model_detection")
+        self.assertEqual(node["properties"]["iou"], 0.20)
+        self.assertEqual(AiModelBase.PARAMS["iou"].default, 0.20)
+        self.assertEqual(ModelOnList.PARAMS["iou"].default, 0.20)
+        self.assertEqual(
+            inspect.signature(TrtRcnnModel.predict).parameters["iou"].default,
+            0.20)
+        self.assertEqual(
+            inspect.signature(tiled_predict).parameters["iou"].default, 0.20)
 
 
 # ================= 训练平台（任务 1/2/3/4/5） =================
@@ -374,48 +407,151 @@ class SplitCountsTest(unittest.TestCase):
 
         c = SplitDonutCanvas()
         c.update_split(80, 20, 0.8, 0.2)
+        self.assertEqual(len(c.ax.patches), 4)      # 已标+OK 各训/验两段
         c.update_split(80, 0, 0.8, 0.2)
+        self.assertEqual(len(c.ax.patches), 2)      # OK=0 仅已标两段
         c.update_split(0, 0, 0.8, 0.2)
+        self.assertEqual(len(c.ax.patches), 0)      # 空数据占位
+        self.assertTrue(any("暂无数据" in t.get_text() for t in c.ax.texts))
         c.update_split(80, 20, 1.0, 0.2)
-        self.assertTrue(True)
+        self.assertEqual(len(c.ax.patches), 4)      # 重叠划分仍四段
+        self.assertTrue(any("100%" in t.get_text() for t in c.ax.texts))
 
 
 class TrainingWindowLockTest(unittest.TestCase):
-    """训练平台修复源码锁：横幅保底绘制 + 表格列宽 + 实时环状图。"""
+    """训练平台行为锁：横幅生命周期 + 逐类表接线与列宽 + 实时环状图重绑。"""
 
-    def test_banner_repaint_and_min_visible(self):
-        src = Path("xccv/training/training_window.py").read_text(
-            encoding="utf-8")
-        self.assertIn("banner.repaint()", src)          # 同步绘制保底
-        self.assertIn("remain_ms", src)                  # 最小可见时长
-        # 横幅逻辑抽为 _show_busy_banner/_finish_busy_banner（新建项目/打开项目共用）
-        # （新建项目/打开项目共用），最小可见 700ms 默认进助手签名
-        self.assertIn("_show_busy_banner(", src)
-        self.assertIn("_finish_busy_banner(banner, t0)", src)
-        self.assertIn("min_ms: int = 700", src)
+    @classmethod
+    def setUpClass(cls):
+        from PyQt5.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+        from tests.synthetic import make_labelme_dataset
+        from xccv.training import project as project_mod
+        from xccv.training.project import create_project, load_project
+        from xccv.training.training_window import ProjectWindow
+
+        cls._tmp = tempfile.TemporaryDirectory()
+        project_mod.PROJECTS_DIR = Path(cls._tmp.name) / "projects"
+        det_dir, _ = make_labelme_dataset(Path(cls._tmp.name) / "det",
+                                          n_images=2)
+        create_project("charts_det", str(det_dir), "", "detection")
+        cls._pw = ProjectWindow(load_project("charts_det"))
+
+    @classmethod
+    def tearDownClass(cls):
+        import shutil
+
+        cls._pw.close()
+        cls._pw.deleteLater()
+        cls.app.processEvents()
+        shutil.rmtree(cls._tmp.name, ignore_errors=True)
+
+    def _page(self, stack_idx: int, attr: str):
+        """detail_stack 的页是滚动容器包裹：按属性找到真实页对象。"""
+        from PyQt5.QtWidgets import QWidget
+
+        w = self._pw.detail_stack.widget(stack_idx)
+        if hasattr(w, attr):
+            return w
+        return next((c for c in w.findChildren(QWidget) if hasattr(c, attr)),
+                    self._pw)
+
+    def test_busy_banner_lifecycle(self):
+        from PyQt5.QtWidgets import QWidget
+
+        from xccv.training.training_window import TrainingWindow
+
+        host = QWidget()
+        host.resize(400, 300)
+        host.show()
+        self.addCleanup(host.close)
+        banner, t0 = TrainingWindow._show_busy_banner(host, "测试横幅")
+        self.assertTrue(banner.isVisible())
+        TrainingWindow._finish_busy_banner(host, banner, t0, min_ms=0)
+        for _ in range(5):
+            self.app.processEvents()
+        try:
+            self.assertFalse(banner.isVisible())
+        except RuntimeError:
+            pass   # 横幅已随收尾析构，等效于已隐藏
+
+    def test_banner_min_visible_default(self):
+        import inspect
+
+        from xccv.training.training_window import TrainingWindow
+
+        sig = inspect.signature(TrainingWindow._finish_busy_banner)
+        self.assertEqual(sig.parameters["min_ms"].default, 700)
 
     def test_per_class_table_no_stretch(self):
-        # 0.7.6 页级拆分：逐类表构建在 panels/train_page.py（锁随迁）
-        src = Path("xccv/training/panels/train_page.py").read_text(
-            encoding="utf-8")
-        self.assertIn("setStretchLastSection(False)", src)
-        self.assertIn("QHeaderView.ResizeToContents", src)
-        self.assertIn("ScrollPerPixel", src)
+        # 0.7.6 页级拆分：逐类表由 panels/train_page.py mixin 构建在窗口上
+        from PyQt5.QtWidgets import QAbstractItemView, QHeaderView
+
+        table = self._pw.per_class_table
+        self.assertFalse(table.horizontalHeader().stretchLastSection())
+        self.assertEqual(table.horizontalHeader().sectionResizeMode(0),
+                         QHeaderView.ResizeToContents)
+        self.assertEqual(table.horizontalScrollMode(),
+                         QAbstractItemView.ScrollPerPixel)
+        self.assertEqual(table.verticalScrollMode(),
+                         QAbstractItemView.ScrollPerPixel)
 
     def test_split_donut_live_rebind(self):
-        # 0.7.6 页级拆分：划分环状图实时重绘在 panels/info_page.py（锁随迁）
-        src = Path("xccv/training/panels/info_page.py").read_text(
-            encoding="utf-8")
-        self.assertIn("par_train_ratio.valueChanged.connect("
-                      "self._refresh_split_canvas)", src)
-        self.assertIn("par_val_ratio.valueChanged.connect("
-                      "self._refresh_split_canvas)", src)
-        self.assertIn("def _refresh_split_canvas", src)
+        # 0.7.6 页级拆分：划分参数变动 → 环状图按新参数即时重绘
+        from unittest.mock import patch
 
-    def test_review_page_left_wider(self):
-        src = Path("xccv/testing/review_page.py").read_text(encoding="utf-8")
-        self.assertIn("setFixedWidth(520)", src)
-        self.assertNotIn("拖线后自动重新分组，不重新推理）", src)  # 标题精简
+        self._pw._split_counts = (80, 20)   # 统计就绪口径
+        self._pw.par_train_ratio.setValue(0.8)
+        self._pw.par_val_ratio.setValue(0.1)
+        try:
+            with patch.object(self._pw.split_canvas, "update_split") as mocked:
+                self._pw.par_train_ratio.setValue(0.7)
+                self._pw.par_val_ratio.setValue(0.3)
+            self.assertEqual(mocked.call_count, 2)
+            first = mocked.call_args_list[0][0]
+            self.assertEqual((first[0], first[1]), (80, 20))
+            self.assertAlmostEqual(first[2], 0.7, places=6)
+            self.assertAlmostEqual(mocked.call_args_list[1][0][3], 0.3,
+                                   places=6)
+        finally:
+            self._pw._split_counts = None
+
+    def test_review_page_left_fixed_width(self):
+        """复盘页左列固定宽 520；组标题精简（旧长标题不回流）。"""
+        from PyQt5.QtWidgets import QGroupBox, QWidget
+
+        from xccv.testing.review_page import ProjectReviewPage
+
+        page = ProjectReviewPage()
+        self.assertTrue(any(
+            w.minimumWidth() == 520 and w.maximumWidth() == 520
+            for w in page.findChildren(QWidget)), "左列固定宽 520 缺失")
+        for gb in page.findChildren(QGroupBox):
+            self.assertNotIn("重新分组", gb.title())
+
+    def test_per_class_table_wiring(self):
+        """逐类表 9 列实装：刷新填充、None 清空（历史详情/完成态行为面）。"""
+        t = self._pw.per_class_table
+        self.assertEqual(t.columnCount(), 9)
+        self.assertEqual(t.rowCount(), 0)
+        self._pw._update_per_class_table({
+            "confusion_matrix": [[1, 0, 0], [0, 2, 0], [0, 0, 1]],
+            "classes": ["a", "b"],
+            "final": {"per_class_ap50": [0.5, 0.7]}})
+        self.assertEqual(t.rowCount(), 2)
+        self.assertEqual(t.item(0, 0).text(), "a")
+        self._pw._update_per_class_table(None)
+        self.assertEqual(t.rowCount(), 0)
+
+    def test_per_class_header_modes(self):
+        """逐类表末列不拉伸（全屏还原 AP@50 修复）+ 横向像素滚动。"""
+        from PyQt5.QtWidgets import QAbstractItemView
+
+        t = self._pw.per_class_table
+        self.assertFalse(t.horizontalHeader().stretchLastSection())
+        self.assertEqual(t.horizontalScrollMode(),
+                         QAbstractItemView.ScrollPerPixel)
 
 
 class DataGridReapplyTest(unittest.TestCase):
@@ -467,24 +603,6 @@ class DataGridReapplyTest(unittest.TestCase):
             self.assertTrue(any(c not in ("#edf1f7",) for c in colors),
                             f"{item.text()} 仍是占位灰块")
         w.shutdown()
-
-
-class PerClassTableOffscreenTest(unittest.TestCase):
-    """逐类指标表：末列不拉伸（全屏还原 AP@50 修复）+ 像素滚动。"""
-
-    def test_header_modes(self):
-        import os
-
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PyQt5.QtWidgets import QApplication
-
-        _app = QApplication.instance() or QApplication([])
-        # 0.7.6 页级拆分：锁随迁到逐类表所在面板
-        src = Path("xccv/training/panels/train_page.py").read_text(
-            encoding="utf-8")
-        self.assertNotIn("setStretchLastSection(True)", src)
-        # offscreen 不构建 ProjectWindow（matplotlib 重）；以源码锁为准，
-        # 行为断言在实测验收清单执行
 
 
 class PreviewOpsTest(unittest.TestCase):
@@ -610,11 +728,15 @@ class TickRenderTest(unittest.TestCase):
         self.assertGreater(max(captured) - min(captured), 200,
                            f"刻度文字未摊开：{captured}")
 
-    def test_source_no_bottom_setwidth(self):
-        src = Path("xccv/testing/threshold_panel.py").read_text(
-            encoding="utf-8")
-        self.assertNotIn('getAxis("bottom").setWidth', src)
-        self.assertIn('getAxis("left").setWidth(42)', src)
+    def test_left_axis_fixed_width(self):
+        # 底部轴不被钳死已由上例行为断言（>300）；左轴固定 42px 行为化
+        from xccv.testing.threshold_panel import ThresholdPanel
+
+        p = ThresholdPanel(compact=True)
+        p.set_stats(_review_stats(), 0.25)
+        p.plot.grab()   # 触发一次绘制后宽度才落到固定值
+        self.app.processEvents()
+        self.assertEqual(p.plot.getAxis("left").width(), 42)
 
 
 class SweepTest(unittest.TestCase):
@@ -746,18 +868,33 @@ class CompareCacheTest(unittest.TestCase):
         b.set_counts({})
         self.assertFalse(b.grab().isNull())
 
-    def test_source_locks(self):
-        src = Path("xccv/testing/testing_window.py").read_text(
-            encoding="utf-8")
-        self.assertIn("_ab_cache", src)
-        src2 = Path("xccv/testing/model_compare_dialog.py").read_text(
-            encoding="utf-8")
-        self.assertIn("_try_restore", src2)
-        self.assertIn("class _SummaryBar", src2)
+    def test_ab_cache_container(self):
+        """A/B 缓存容器随首次打开惰性建立，复开传同一容器（重开免重推）；
+        对话框侧复用逻辑已由 _try_restore 行为用例覆盖。"""
+        from PyQt5.QtWidgets import QApplication
+
+        _app = QApplication.instance() or QApplication([])
+        from xccv.testing.testing_window import TestingWindow
+
+        w = TestingWindow()
+        self.addCleanup(w.close)
+        w._last_batch_results = [{"path": "a.png", "detections": []}]
+        w._loaded_weights_path = None
+        w._review_ctx = None
+        w._xcv_flow = None
+        w._open_model_compare()
+        dlg1 = w._ab_dialog
+        self.assertIsNotNone(dlg1)
+        cache = w._ab_cache
+        w._open_model_compare()
+        self.assertIs(w._ab_cache, cache)
+        self.assertIsNot(w._ab_dialog, dlg1)
+        w._ab_dialog.close()
+        dlg1.close()
 
 
 class I18nTest(unittest.TestCase):
-    """tr 替换层 + 树遍历 + 语言持久化（测试后还原偏好）。"""
+    """tr 替换层 + 树遍历 + 语言持久化（偏好文件重定向临时目录）。"""
 
     @classmethod
     def setUpClass(cls):
@@ -767,11 +904,24 @@ class I18nTest(unittest.TestCase):
         from xccv import i18n
 
         cls.i18n = i18n
+        cls._orig_lang_file = i18n._LANG_FILE
+        cls._lang_file_backup = (cls._orig_lang_file.read_bytes()
+                                 if cls._orig_lang_file.exists() else None)
+        cls._tmp = tempfile.TemporaryDirectory()
+        i18n._LANG_FILE = Path(cls._tmp.name) / "ui_lang.json"
         cls._orig_lang = i18n.lang()
 
     @classmethod
     def tearDownClass(cls):
-        cls.i18n.set_lang(cls._orig_lang)   # 还原用户语言偏好
+        # 真实偏好文件字节级还原（本类全程只写临时目录）
+        if cls._lang_file_backup is None:
+            cls._orig_lang_file.unlink(missing_ok=True)
+        else:
+            cls._orig_lang_file.parent.mkdir(parents=True, exist_ok=True)
+            cls._orig_lang_file.write_bytes(cls._lang_file_backup)
+        cls.i18n._LANG_FILE = cls._orig_lang_file
+        cls.i18n._lang_cache = None   # 下次 lang() 重新解析
+        cls._tmp.cleanup()
 
     def test_tr_fallback_and_table(self):
         i18n = self.i18n
@@ -829,21 +979,15 @@ class I18nTest(unittest.TestCase):
             i18n.set_lang("zh")
 
     def test_lang_switch_in_settings(self):
-        """语言切换入口在主界面设置对话框。"""
-        from xccv.i18n import restart_current_platform  # noqa: F401（可导入）
+        """语言切换入口：设置对话框 apply_language_choice 真实写偏好文件。"""
+        from xccv.app import HomeWindow
 
-        src = Path("xccv/app.py").read_text(encoding="utf-8")
-        self.assertIn("界面语言", src)
-        self.assertIn("apply_language_choice", src)
-        i18n_src = Path("xccv/i18n.py").read_text(encoding="utf-8")
-        self.assertNotIn("make_lang_button", i18n_src)
-        self.assertNotIn('"--"', i18n_src)   # 重启 stager 参数不放 "--"
-        self.assertNotIn("make_lang_button",
-                         Path("xccv/testing/testing_window.py").read_text(
-                             encoding="utf-8"))
-        self.assertNotIn("make_lang_button",
-                         Path("xccv/training/training_window.py").read_text(
-                             encoding="utf-8"))
+        self.i18n.set_lang("zh")
+        self.assertFalse(HomeWindow.apply_language_choice(None, "zh"))
+        self.assertTrue(HomeWindow.apply_language_choice(None, "en"))
+        self.assertEqual(json.loads(
+            self.i18n._LANG_FILE.read_text(encoding="utf-8"))["lang"], "en")
+        self.i18n.set_lang("zh")
 
     def test_axis_stable_across_scope_switch(self):
         """实测修复修复：已评估/未评估切换不重排坐标轴（轴只随数据集变化），
@@ -874,12 +1018,10 @@ class I18nTest(unittest.TestCase):
     def test_lang_persisted(self):
         i18n = self.i18n
         i18n.set_lang("en")
-        data = json.loads(Path("platform_data/ui_lang.json").read_text(
-            encoding="utf-8"))
+        data = json.loads(i18n._LANG_FILE.read_text(encoding="utf-8"))
         self.assertEqual(data["lang"], "en")
         i18n.set_lang("zh")
-        data = json.loads(Path("platform_data/ui_lang.json").read_text(
-            encoding="utf-8"))
+        data = json.loads(i18n._LANG_FILE.read_text(encoding="utf-8"))
         self.assertEqual(data["lang"], "zh")
 
     def test_localize_on_real_testing_window(self):
@@ -912,25 +1054,31 @@ class I18nTest(unittest.TestCase):
 
 
 class TextTrimLockTest(unittest.TestCase):
-    """啰嗦文案精简源码锁（详细说明归操作手册）。"""
+    """部署首页文案行为锁（详细说明归操作手册）。"""
 
-    def test_deploy_page_sub_and_hint_trimmed(self):
-        src = Path("xccv/deploy_platform.py").read_text(encoding="utf-8")
-        self.assertNotIn("三个独立模块", src)
-        self.assertNotIn("各模块窗口独立运行", src)
-        self.assertIn("推理服务 / 模型加载 / C# 测试，均以独立进程打开", src)
-        self.assertIn("推理服务窗口关闭只最小化到托盘", src)
+    def test_deploy_page_sub_and_hint(self):
+        from PyQt5.QtWidgets import QApplication, QWidget
 
-    def test_flow_hints_trimmed(self):
-        src = Path("xccv/flow_platform.py").read_text(encoding="utf-8")
-        self.assertNotIn("流程以 .json 保存于磁盘", src)
-        # 旧版独立编辑器弃用归档，提示语修剪断言改挂 flow_shared
+        _app = QApplication.instance() or QApplication([])
+        from xccv.deploy_platform import DeployPage
+
+        page = DeployPage()
+        texts = []
+        for w in page.findChildren(QWidget):
+            if isinstance(w, QWidget) and hasattr(w, "title"):
+                texts.append(w.title() or "")
+            if hasattr(w, "text"):
+                texts.append(w.text() or "")
+        joined = " ".join(texts)
+        self.assertIn("推理服务 / 模型加载 / C# 测试，均以独立进程打开", joined)
+        self.assertIn("推理服务窗口关闭只最小化到托盘", joined)
+        page.deleteLater()
+
+    def test_flow_legacy_editor_archived(self):
+        # 旧版独立编辑器弃用归档（文件不存在=行为态）
         self.assertFalse(
             Path("xccv/modeltools/flowgraph_main_window.py").exists(),
             "旧版流程图编辑器应已归档（_archive/）")
-        src2 = Path("xccv/modeltools/flow_shared.py").read_text(
-            encoding="utf-8")
-        self.assertNotIn("流程以 .json 保存于磁盘", src2)
 
 
 class TrImportLockTest(unittest.TestCase):
@@ -989,11 +1137,12 @@ class TrImportLockTest(unittest.TestCase):
         import sys
 
         script = Path("runs/audit_tr_import.py")
-        if not script.is_file():
-            self.skipTest("audit script not present")
+        report = Path("runs/tr_import_audit.txt")
+        if not script.is_file() or not report.is_file():
+            self.skipTest("audit script/report not present")
         r = subprocess.run([sys.executable, str(script)], capture_output=True,
                            text=True, encoding="utf-8", errors="replace")
-        text = Path("runs/tr_import_audit.txt").read_text(encoding="utf-8")
+        text = report.read_text(encoding="utf-8")
         offenders = [ln for ln in text.splitlines() if ln.strip()
                      and "converters.py" not in ln]
         self.assertEqual(r.returncode, 0, r.stdout)

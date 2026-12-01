@@ -426,22 +426,105 @@ class ReviewLogicTest(unittest.TestCase):
 
 
 class WindowWiringTest(unittest.TestCase):
-    """testing_window / review_page 接线源码锁（面板与复判入口移入复盘页）。"""
+    """testing_window / review_page 接线行为锁（面板与复判入口移入复盘页）。"""
 
-    def test_wiring_present(self):
-        src = Path("xccv/testing/testing_window.py").read_text(encoding="utf-8")
-        review = Path("xccv/testing/review_page.py").read_text(
-            encoding="utf-8")
-        self.assertIn("ThresholdPanel(compact=True)", review)
-        self.assertIn("self.btn_review.setEnabled(True)", review)
-        self.assertIn("collect_match_stats(", src)     # 标准批量线程仍出统计
-        self.assertIn("collect_match_stats(", review)  # 复盘线程也出统计
-        self.assertIn('node["params"]["note"] = (', src)      # 留痕
-        self.assertIn("def _open_batch_review", src)
-        self.assertIn("BatchReviewDialog(", src)
-        self.assertIn('_detail_stack.addWidget(self.review_page)', src)
-        self.assertIn('"min_ms"', Path("xccv/engine/result_json.py")
-                      .read_text(encoding="utf-8"))           # O13
+    @classmethod
+    def setUpClass(cls):
+        import os
+
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt5.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+        from xccv.training import project as project_mod
+
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls._tmp_path = Path(cls._tmp.name)
+        project_mod.PROJECTS_DIR = cls._tmp_path / "projects"
+
+    @classmethod
+    def tearDownClass(cls):
+        import shutil
+
+        shutil.rmtree(cls._tmp.name, ignore_errors=True)
+
+    def test_review_page_wiring(self):
+        """复盘页实装：紧凑维度面板（上下布局）+ 复判入口初始禁用。"""
+        from PyQt5.QtWidgets import QVBoxLayout
+
+        from xccv.testing.review_page import ProjectReviewPage
+        from xccv.testing.threshold_panel import ThresholdPanel
+
+        page = ProjectReviewPage()
+        self.assertIsInstance(page.threshold_panel, ThresholdPanel)
+        self.assertIsInstance(page.threshold_panel.layout(), QVBoxLayout)
+        self.assertFalse(page.btn_review.isEnabled())
+
+    def test_standard_page_review_wiring(self):
+        """复盘页挂进主窗 detail_stack；复判入口开 BatchReviewDialog。"""
+        from unittest.mock import patch
+
+        from xccv.testing.testing_window import TestingWindow
+
+        win = TestingWindow()
+        try:
+            self.assertGreaterEqual(
+                win._detail_stack.indexOf(win.review_page), 0)
+            win._last_batch_results = [{"path": "a.png", "detections": []}]
+            win._batch_out_dir = self._tmp_path
+
+            calls = []
+
+            class _StubDialog:
+                def __init__(self, *a, **k):
+                    calls.append((a, k))
+
+                def show(self):
+                    pass
+
+                def close(self):
+                    pass
+
+            with patch("xccv.testing.batch_review_dialog.BatchReviewDialog",
+                       _StubDialog):
+                win._open_batch_review()
+            args, _ = calls[0]
+            self.assertEqual(args[0], win._last_batch_results)
+            self.assertEqual(
+                args[2], self._tmp_path / "检出结果" / "复判.json")
+            self.assertIsInstance(win._review_dialog, _StubDialog)
+        finally:
+            win.close()
+            win.deleteLater()
+
+    def test_apply_conf_note_trace(self):
+        """应用阈值留痕：检出流程 confidence 节点写入 min 与 note。"""
+        import json
+
+        from xccv.testing.testing_window import TestingWindow
+
+        proj = self._tmp_path / "proj"
+        (proj / "weights").mkdir(parents=True, exist_ok=True)
+        flow_path = proj / "检出流程.json"
+        win = TestingWindow()
+        try:
+            win._loaded_weights_path = str(proj / "weights" / "best.pt")
+            win._flow_jump_dialog = lambda *a, **k: None   # 跳转弹窗不打断
+            win._apply_conf_to_flow(0.45)
+        finally:
+            win.close()
+            win.deleteLater()
+        flow = json.loads(flow_path.read_text(encoding="utf-8"))
+        node = next(n for n in flow["nodes"] if n.get("op") == "confidence")
+        self.assertEqual(node["params"]["min"], 0.45)
+        self.assertIn("测试平台阈值面板", node["params"]["note"])
+
+    def test_min_ms_in_batch_summary(self):
+        """统一结果口径：耗时统计含 min_ms。"""
+        from xccv.engine.result_json import batch_summary
+
+        summary = batch_summary([], [100.0, 250.0, 400.0])
+        self.assertEqual(summary["latency_ms"]["min_ms"], 100.0)
 
 
 # == 来源模块：test_tst_metrics_ops2 ==
@@ -911,10 +994,15 @@ class SplitDonutTest(unittest.TestCase):
 
         c = SplitDonutCanvas()
         c.update_split(80, 20, 0.8, 0.2)   # 四段
+        self.assertEqual(len(c.ax.patches), 4)
         c.update_split(80, 0, 0.8, 0.2)    # 仅已标
+        self.assertEqual(len(c.ax.patches), 2)
         c.update_split(0, 0, 0.8, 0.2)     # 空数据占位
+        self.assertEqual(len(c.ax.patches), 0)
+        self.assertTrue(any("暂无数据" in t.get_text() for t in c.ax.texts))
         c.update_split(80, 20, 1.0, 0.2)   # 重叠划分（训练 100% + 验证 20%）
-        self.assertTrue(True)
+        self.assertEqual(len(c.ax.patches), 4)
+        self.assertTrue(any("100%" in t.get_text() for t in c.ax.texts))
 
 # == 来源模块：test_v07_o6_ok ==
 """V0.7 O6/O9：OK 负样本可见性回归锁（体检第 7 项 + 三处呈现）。"""
@@ -1014,12 +1102,14 @@ class OkVisibilityTest(unittest.TestCase):
         self.assertIn("OK 负样本：训练 41 张 / 验证 5 张", text)
         self.assertIn("误检 0.12 框/张", text)
 
-    def test_labelme_badge_and_menu_sources(self):
-        src = Path("labelme/app.py").read_text(encoding="utf-8")
-        self.assertIn("is_negative_dir_name", src)
-        self.assertIn("[OK]", src)
-        self.assertIn("_mark_dir_as_ok", src)
-        self.assertIn("把所在文件夹设为 OK/良品目录", src)
+    def test_labelme_badge_wiring(self):
+        """labelme 宿主良品目录接线：助手语义 + OK 标记方法在位。"""
+        import labelme.app  # noqa: F401  宿主模块可离线导入
+        from xccv.engine.dataset.reader import is_negative_dir_name
+
+        self.assertTrue(is_negative_dir_name("OK"))
+        self.assertFalse(is_negative_dir_name("缺陷"))
+        self.assertTrue(hasattr(labelme.app.MainWindow, "_mark_dir_as_ok"))
 
 # == 来源模块：test_v07_o8_ignore ==
 """V0.7 O8：`__ignore__` 忽略区域近似语义回归锁（训练剔除 + 评估同口径）。"""

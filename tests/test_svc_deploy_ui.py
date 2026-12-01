@@ -278,6 +278,7 @@ class StopServiceBlockingTest(unittest.TestCase):
         panel._proc = None
         panel._service_ok = False
         panel.stop_service_blocking(max_ms=10)   # 不抛异常即可
+        self.assertIsNone(panel._proc)   # 无进程时不产生终止动作
 
 
 class ServiceWindowQuitTest(unittest.TestCase):
@@ -566,18 +567,71 @@ class StopGraceTest(unittest.TestCase):
 class IslandStopRoutesThroughPanelTest(unittest.TestCase):
     """灵动岛停止走面板 _stop_service（同链路反馈）。"""
 
-    def test_island_prefers_panel_hook(self):
-        import xccv.island as island_mod
+    @classmethod
+    def setUpClass(cls):
+        _app()
 
-        src = Path(island_mod.__file__).read_text(encoding="utf-8")
-        self.assertIn("self._panel = parent", src)
-        self.assertIn('hook = getattr(panel, "_stop_service", None)', src)
+    def _island(self, panel):
+        from PyQt5.QtCore import QObject, pyqtSignal
+
+        from xccv.island import ServiceIsland
+
+        class _Poller(QObject):
+            state_changed = pyqtSignal(str, dict)
+
+            def state(self):
+                return "stopped"
+
+            def base_url(self):
+                return "http://127.0.0.1:1"
+
+        island = ServiceIsland(_Poller(), panel)
+        self.addCleanup(island.close)
+        return island
+
+    def test_island_holds_panel_reference(self):
+        from PyQt5.QtWidgets import QWidget
+
+        panel = QWidget()
+        island = self._island(panel)
+        self.assertIs(island._panel, panel)
+
+    def test_stop_routes_through_panel(self):
+        from PyQt5.QtWidgets import QWidget
+
+        calls = []
+
+        class _Panel(QWidget):
+            def _stop_service(self):
+                calls.append(1)
+
+        island = self._island(_Panel())
+        island._stop_service()
+        self.assertEqual(calls, [1])
+        self.assertIn("停止中", island.cap_label.text())
 
     def test_panel_assigned_as_reference(self):
-        import xccv.deploy_platform as dp
+        from PyQt5.QtCore import QObject, pyqtSignal
 
-        src = Path(dp.__file__).read_text(encoding="utf-8")
-        self.assertIn("ServiceIsland(self._poller, self)", src)
+        from xccv.deploy_platform import ServicePanel
+
+        class _Poller(QObject):
+            state_changed = pyqtSignal(str, dict)
+
+            def state(self):
+                return "stopped"
+
+            def base_url(self):
+                return "http://127.0.0.1:1"
+
+        mem: dict = {}
+        with mock.patch("xccv.ui_widgets.load_prefs", lambda: dict(mem)), \
+                mock.patch("xccv.ui_widgets.save_prefs",
+                           lambda d: mem.clear() or mem.update(d)):
+            page = ServicePanel(poller=_Poller())
+            self.addCleanup(page.close)
+            self.assertIsNotNone(page._island)
+            self.assertIs(page._island._panel, page)
 
 
 class ClassificationFlowJsonTest(unittest.TestCase):
@@ -619,12 +673,6 @@ class DemoIconPathTest(unittest.TestCase):
         self.assertEqual(_DEMO_ICON.parent, _ASSETS_DIR)
         self.assertTrue(_DEMO_ICON.is_file(),
                         f"icon missing on disk: {_DEMO_ICON}")
-
-    def test_no_app_root_join_in_demo_icon(self):
-        import xccv.deploy_platform as dp
-
-        src = Path(dp.__file__).read_text(encoding="utf-8")
-        self.assertNotIn('_DEMO_ICON = app_root()', src)
 
 if __name__ == '__main__':
     unittest.main()

@@ -122,7 +122,7 @@ class TrainingPageSnapshotTest(unittest.TestCase):
     """页级拆分前置：信息页/训练页结构快照（页级组合根契约）。
 
     ProjectWindow.training_window 拆分为 panels/* 时，以本快照核对
-    页面组合未漂移。有意变更页面结构时：跑 runs/gen_page_snapshot19.py
+    页面组合未漂移。有意变更页面结构时：跑 tools/gen_training_snapshot.py
 重新生成快照（差异属于有意的 UI 变更）。
     """
 
@@ -130,7 +130,7 @@ class TrainingPageSnapshotTest(unittest.TestCase):
     def setUpClass(cls):
         from xccv.i18n import set_lang
 
-        set_lang("zh")   # 快照口径锁定 zh4654用后复位）
+        set_lang("zh")   # 快照口径锁定 zh（用后复位）
         cls._lang_reset = True
         from tests.synthetic import make_classification_dataset, make_labelme_dataset
         from xccv.training import project as project_mod
@@ -212,7 +212,7 @@ class TrainingPageSnapshotTest(unittest.TestCase):
             self.assertEqual(
                 got, snap[key],
                 f"{key} 页结构与快照不一致（拆分漂移或有意变更——"
-                f"跑 runs/gen_page_snapshot19.py 重生成并登记）")
+                f"跑 tools/gen_training_snapshot.py 重生成并登记）")
 
     def test_quick_panel_present(self):
         from xccv.training.project import load_project

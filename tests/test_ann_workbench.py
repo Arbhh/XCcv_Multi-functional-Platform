@@ -121,7 +121,7 @@ class TemplatesTest(unittest.TestCase):
         t = next(t for t in list_templates()
                  if t["template"] == "tmpl_ai_filter")
         flow = _normalize_types(t["flow"])
-        Executor(flow, RunContext()).validate()  # 不抛即结构/类型/无环
+        self.assertIsNone(Executor(flow, RunContext()).validate())  # 抛错=结构/类型/环失败
 
 
 class WorkbenchTest(unittest.TestCase):

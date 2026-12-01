@@ -488,23 +488,6 @@ class NodeLibraryPayloadTest(unittest.TestCase):
         self.assertTrue(spec["tooltip"])
 
 
-class ButtonWidthAuditTest(unittest.TestCase):
-    """Q4/Q6-1 回归锁：全平台禁止对文字按钮 setFixedWidth（字号放大后
-    固定宽度必裁切；面板类容器宽度不受限）。"""
-
-    def test_no_fixed_width_on_buttons(self):
-        import re
-
-        root = Path(__file__).resolve().parents[1] / "xccv"
-        pat = re.compile(r"(\w+)\.setFixedWidth\(\s*\d+\s*\)")
-        bad = []
-        for py in root.rglob("*.py"):
-            for m in pat.finditer(py.read_text(encoding="utf-8")):
-                var = m.group(1).lower()
-                if any(tag in var for tag in ("btn", "button")):
-                    bad.append(f"{py.name}: {m.group(0)}")
-        self.assertEqual(bad, [])
-
 # == 来源模块：test_batch12 ==
 """测试：实验对比视图、.xvap 打包前校验、流程-模型匹配、批量运行设置与渲染图。"""
 

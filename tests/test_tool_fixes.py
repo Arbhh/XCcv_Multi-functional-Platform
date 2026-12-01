@@ -293,24 +293,41 @@ class FlowClassificationsExportTest(unittest.TestCase):
 class RcnnPatchRestoreTest(unittest.TestCase):
     """fit 的工业损失补丁必须 finally 兜底恢复（异常路径防全局污染）。"""
 
-    def test_fit_has_finally_restore(self):
-        import ast
+    def test_fit_exception_still_restores_patches(self):
+        """行为锁：fit 进入 try 后异常（数据集构建失败）也必须恢复损失补丁。
 
-        tree = ast.parse(
-            (_ROOT / "xccv" / "engine" / "models" / "rcnn.py").read_text("utf-8"))
-        fit = next(n for n in ast.walk(tree)
-                   if isinstance(n, ast.FunctionDef) and n.name == "fit")
+        走剪枝恢复分支跳过网络重建（本用例不打网络）；RcnnDataset 打桩
+        抛错，验证异常路径后 torchvision 原生损失函数已复位。
+        """
+        import torchvision.models.detection.roi_heads as rh
 
-        def _calls(node):
-            for sub in ast.walk(node):
-                if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name):
-                    yield sub.func.id
+        from xccv.engine.dataset.base import TaskType
+        from xccv.engine.models import rcnn
+        from xccv.engine.models.base import TrainConfig
+        from xccv.engine.models.rcnn import RCNNModel
 
-        guarded = any(
-            isinstance(n, ast.Try) and n.finalbody
-            and "_restore_rcnn_loss_patches" in list(_calls(n.finalbody[0]))
-            for n in ast.walk(fit))
-        self.assertTrue(guarded, "fit 内缺少 finally 恢复损失补丁的兜底")
+        self.addCleanup(rcnn._restore_rcnn_loss_patches)   # 失败也不污染进程
+        orig = rh.fastrcnn_loss
+        m = RCNNModel.__new__(RCNNModel)
+        m.arch = "fasterrcnn"
+        m.task = TaskType.DETECTION
+        m.with_masks = False
+        m.industrial = False
+        m.mask_head_light = False
+        m.device = "cpu"
+        m.num_classes = 2
+        m.resume_weights = True   # 跳过网络重建分支
+        m.net = None
+        cfg = TrainConfig(task=TaskType.DETECTION, dataset_dir="",
+                          output_dir="", model_name="fasterrcnn",
+                          epochs=1, batch_size=1, val_ratio=0.25,
+                          image_size=64, workers=0, use_pretrained=False,
+                          industrial_opt=True, resume_from_pruned=True)
+        with mock.patch("xccv.engine.models.rcnn.RcnnDataset",
+                        side_effect=RuntimeError("数据集构建失败（模拟）")):
+            with self.assertRaises(RuntimeError):
+                m.fit(mock.MagicMock(), cfg, reporter=None)
+        self.assertIs(rh.fastrcnn_loss, orig)   # 异常路径同样恢复原生损失
 
     def test_restore_idempotent(self):
         import torchvision.models.detection.roi_heads as rh

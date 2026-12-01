@@ -888,22 +888,59 @@ if __name__ == '__main__':
 class TrainingWaitDialogTest(unittest.TestCase):
     """打开项目改为顶部悬浮胶囊提示（对齐标注平台横幅）。
 
-    弹窗样式要求：两行模态弹窗不符预期——单行提示、去"首次加载"字样、
-    半透明、颜色与标注平台微差（training_window._open_project）。
+    样式要求：单行提示、无"首次加载"字样、半透明圆角胶囊、非模态
+    （training_window._open_project）。_show_busy_banner/_finish_busy_banner
+    为 TrainingWindow 方法，以 QWidget 宿主 unbound 调用即可验证横幅本体。
     """
 
-    def test_wait_dialog_in_open_project(self):
-        import xccv.training.training_window as tw
+    @staticmethod
+    def _banner_gone(banner, host) -> bool:
+        """横幅已收尾：隐藏或已被 deleteLater 销毁。"""
+        try:
+            return not banner.isVisibleTo(host)
+        except RuntimeError:
+            return True   # C++ 对象已随 DeferredDelete 回收
 
-        src = Path(tw.__file__).read_text(encoding="utf-8")
-        # V0.7.2 i18n：横幅文案走 tr()——锁 tr 键与插值结构
-        self.assertIn("{tr('正在打开项目')}「{name}」…", src)
-        self.assertIn("openProjectBanner", src)
-        self.assertIn("rgba(", src)                      # 半透明背景
-        self.assertIn("border-radius: 12px", src)        # 圆角胶囊
-        self.assertIn("QApplication.processEvents()", src)
-        self.assertNotIn("首次打开需加载深度学习组件", src)  # 字样去除
-        self.assertNotIn("QDialog(self)", src)           # 不再是模态弹窗
+    def test_busy_banner_is_hovering_pill(self):
+        from PyQt5.QtWidgets import QDialog, QLabel, QWidget
+
+        from xccv.i18n import tr
+        from xccv.training.training_window import TrainingWindow
+
+        host = QWidget()
+        host.resize(420, 300)
+        banner, t0 = TrainingWindow._show_busy_banner(
+            host, f"{tr('正在打开项目')}「demo」…")
+        try:
+            self.assertIsInstance(banner, QLabel)
+            self.assertNotIsInstance(banner, QDialog)   # 悬浮提示，非模态弹窗
+            self.assertEqual(banner.objectName(), "openProjectBanner")
+            self.assertIn("正在打开项目", banner.text())
+            self.assertNotIn("首次", banner.text())
+            sheet = banner.styleSheet()
+            self.assertIn("rgba(", sheet)               # 半透明背景
+            self.assertIn("border-radius: 12px", sheet)  # 圆角胶囊
+            self.assertTrue(banner.isVisibleTo(host))   # 已上屏
+        finally:
+            TrainingWindow._finish_busy_banner(host, banner, t0, min_ms=0)
+        _APP.processEvents()
+        self.assertTrue(self._banner_gone(banner, host))   # 收尾已隐藏
+
+    def test_finish_banner_keeps_min_visible_time(self):
+        from PyQt5.QtWidgets import QWidget
+
+        from xccv.training.training_window import TrainingWindow
+
+        host = QWidget()
+        banner, t0 = TrainingWindow._show_busy_banner(host, "正在打开项目…")
+        TrainingWindow._finish_busy_banner(host, banner, time.monotonic(),
+                                           min_ms=50)
+        self.assertFalse(self._banner_gone(banner, host))  # 未到最小可见时长仍显示
+        deadline = time.monotonic() + 2
+        while not self._banner_gone(banner, host) and time.monotonic() < deadline:
+            _APP.processEvents()
+            time.sleep(0.02)
+        self.assertTrue(self._banner_gone(banner, host))  # 时长到后隐藏
 
 if __name__ == '__main__':
     unittest.main()

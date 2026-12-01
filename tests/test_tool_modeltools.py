@@ -418,6 +418,19 @@ class ModelToolsWindowTest(unittest.TestCase):
         w.source_edit.setText(str(src))
         self.assertEqual(w.source_edit.text(), str(src))
 
+    def test_accel_target_combo(self):
+        """导出目标双档：TensorRT（精度可选）/ OpenVINO（FP32 固定，精度禁用）。"""
+        self.win._open_tool("accel")
+        w = self.win.open_tool_windows()["accel"]
+        self.assertEqual(w.target_combo.currentData(), "engine")
+        self.assertTrue(w.precision_combo.isEnabled())
+        w.target_combo.setCurrentIndex(1)
+        self.assertEqual(w.target_combo.currentData(), "ovir")
+        self.assertFalse(w.precision_combo.isEnabled())
+        self.assertIn("OpenVINO", w.btn_export.text())
+        w.target_combo.setCurrentIndex(0)
+        self.assertTrue(w.precision_combo.isEnabled())
+
     def test_prune_window_selection(self):
         """剪枝窗口：项目/记录选择与源权重识别（best.pt）。"""
         self.win._open_tool("prune")

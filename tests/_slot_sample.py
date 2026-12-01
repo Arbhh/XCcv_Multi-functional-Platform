@@ -1,4 +1,4 @@
-"""槽包装测试的样例模块（test_qt_slots 的 apply_auto_slot_module 扫描对象）。"""
+"""槽包装扫描的样例模块（test_trn_platform 的 apply_auto_slot_module 扫描对象）。"""
 
 from PyQt5.QtCore import QObject
 

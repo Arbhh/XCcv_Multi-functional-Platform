@@ -362,12 +362,24 @@ class TestingWindowStructureTest(unittest.TestCase):
         from xccv.testing.threshold_panel import ThresholdPanel
         self.assertIsInstance(w.review_page.threshold_panel, ThresholdPanel)
         # 关闭/启动兜底清缓存——close 后 review_cache 目录必须消失
-        cache = Path("platform_data/review_cache")
-        cache.mkdir(parents=True, exist_ok=True)
-        (cache / "复盘缓存.json").write_text("{}", encoding="utf-8")
-        w.close()
-        self.assertFalse((cache / "复盘缓存.json").is_file(),
-                         "closeEvent 未清理复盘缓存")
+        # （缓存根重定向临时目录，不触真实 platform_data）
+        import shutil
+
+        from xccv.testing import review_page as _rp
+
+        cache = Path(tempfile.mkdtemp()) / "review_cache"
+        orig_dir, orig_file = _rp._CACHE_DIR, _rp._CACHE_FILE
+        _rp._CACHE_DIR = cache
+        _rp._CACHE_FILE = cache / "复盘缓存.json"
+        try:
+            cache.mkdir(parents=True, exist_ok=True)
+            _rp._CACHE_FILE.write_text("{}", encoding="utf-8")
+            w.close()
+            self.assertFalse(_rp._CACHE_FILE.is_file(),
+                             "closeEvent 未清理复盘缓存")
+        finally:
+            _rp._CACHE_DIR, _rp._CACHE_FILE = orig_dir, orig_file
+            shutil.rmtree(cache.parent, ignore_errors=True)
         w._switch_mode(0)
 
 # == 来源模块：test_v07_o1_per_class ==
@@ -470,30 +482,34 @@ class UltralyticsPerClassAp50Test(unittest.TestCase):
 
 
 class TrainingWindowWiringTest(unittest.TestCase):
-    """UI 接线源码锁：表格构建 + 三处调用点（开始清空/历史详情/训练完成）。"""
-
-    def test_call_sites_present(self):
-        # 0.7.6 页级拆分：逐类表构建在 panels/train_page.py，刷新逻辑与
-        # 导入在 panels/history_view.py——锁改为跨两文件计数（口径不变）
-        train_src = Path("xccv/training/panels/train_page.py").read_text(
-            encoding="utf-8")
-        history_src = Path("xccv/training/panels/history_view.py").read_text(
-            encoding="utf-8")
-        self.assertIn("self.per_class_table = QTableWidget(0, 9)", train_src)
-        self.assertEqual(
-            history_src.count("self._update_per_class_table(")
-            + train_src.count("self._update_per_class_table("), 5,
-            "5 处调用（开始/进行中/历史详情×2/完成×2）；定义在 history_view")
-        self.assertIn(
-            "from ...engine.metrics.per_class import per_class_rows",
-            history_src)
+    """训练窗逐类表接线：构建与刷新的行为断言在 test_tst_charts
+    TrainingWindowLockTest（ProjectWindow 实例级），此处只锁评估器输出。"""
 
     def test_engine_per_class_key_emitted(self):
-        # R-CNN/YOLO 评估器的 additive 键（源码锁，不跑真训练）
-        rcnn_src = Path("xccv/engine/models/rcnn.py").read_text(encoding="utf-8")
-        self.assertIn('out["per_class_ap50"] = coco_per_class_ap50(prec)', rcnn_src)
-        yolo_src = Path("xccv/engine/models/yolo.py").read_text(encoding="utf-8")
-        self.assertIn('out["per_class_ap50"] = per_ap', yolo_src)
+        # R-CNN/YOLO 评估器的 additive 键：宽松口径共享段 per_class=True
+        # 时必须输出 per_class_ap50（逐类 AP@50 取 IoU 0.50 档），YOLO
+        # 侧逐类 AP 已由 ultralytics_per_class_ap50 行为用例覆盖
+        from pycocotools.coco import COCO
+
+        from xccv.engine.metrics.loose import loose_bbox_metrics
+
+        gt = COCO()
+        gt.dataset = {
+            "images": [{"id": 0, "width": 100, "height": 100}],
+            "annotations": [{"id": 1, "image_id": 0, "category_id": 1,
+                             "bbox": [10, 10, 20, 20], "area": 400,
+                             "iscrowd": 0}],
+            "categories": [{"id": 1, "name": "a"}],
+        }
+        gt.createIndex()
+        det = [{"image_id": 0, "category_id": 1,
+                "bbox": [10, 10, 20, 20], "score": 0.9}]
+        out = loose_bbox_metrics(gt, det, per_class=True)
+        self.assertAlmostEqual(out["map_loose"], 1.0, places=3)
+        self.assertEqual(out["per_class_ap50"], [1.0])
+        empty = loose_bbox_metrics(gt, [], per_class=True)
+        self.assertEqual(empty["map_loose"], 0.0)
+        self.assertEqual(empty["per_class_ap50"], [])
 
 # == 来源模块：test_v07_o21_ab ==
 """V0.7 O21：模型 A/B 批量比对回归锁（纯逻辑 + 对话框冒烟）。"""

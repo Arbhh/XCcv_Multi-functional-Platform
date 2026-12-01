@@ -549,10 +549,28 @@ class AppliedThresholdLabelTest(unittest.TestCase):
 
     def test_threshold_flow_task_source(self):
         """流程图模板 task 取 self.task（回归锁：曾误引不存在的 _task）。"""
-        src = Path("xccv/testing/testing_window.py").read_text(
-            encoding="utf-8")
-        self.assertIn('getattr(self, "task", "")', src)
-        self.assertNotIn('getattr(self, "_task", "")', src)
+        from unittest.mock import patch
+
+        from xccv.engine.flow import threshold_flow
+
+        win = TestingWindow()
+        try:
+            win._loaded_weights_path = "w/best.pt"
+            win._flow_jump_dialog = lambda *a, **k: None
+            win.task = "segmentation"
+            with patch.object(threshold_flow, "save_threshold_flow") as sas:
+                sas.return_value = "f.json"
+                win._generate_threshold_flow({"conf": 0.5})
+            self.assertEqual(sas.call_args.kwargs.get("task"), "segmentation")
+            del win.task   # 属性缺失场景回退检测默认
+            with patch.object(threshold_flow, "save_threshold_flow") as sas:
+                sas.return_value = "f.json"
+                win._generate_threshold_flow({"conf": 0.5})
+            self.assertEqual(sas.call_args.kwargs.get("task"), "detection")
+        finally:
+            win.model = None
+            win.close()
+            win.deleteLater()
 
 
 class AnomalyImageScoreSchemaTest(unittest.TestCase):

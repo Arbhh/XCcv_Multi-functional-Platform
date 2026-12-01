@@ -76,12 +76,89 @@ class EvalIouDecoupledTest(unittest.TestCase):
 
         self.assertEqual(EVAL_IOU, 0.5)
 
-    def test_stats_callsites_use_eval_iou(self):
-        """两处 collect_match_stats 调用点不再喂推理滑条值（源码锁）。"""
-        for rel in ("xccv/testing/review_page.py", "xccv/testing/testing_window.py"):
-            src = (ROOT / rel).read_text(encoding="utf-8")
-            self.assertIn("iou_thr=EVAL_IOU", src, rel)
-            self.assertNotIn("iou_thr=self._iou", src, rel)
+    def test_batch_thread_eval_iou_fixed(self):
+        """标准批量线程：滑条喂 0.9，统计仍按常量 EVAL_IOU 匹配。"""
+        import os
+        from unittest.mock import patch
+
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt5.QtWidgets import QApplication
+
+        _app = QApplication.instance() or QApplication([])
+        from xccv.engine.io_utils import imwrite_unicode
+        from xccv.engine.models.base import Prediction
+        from xccv.testing.testing_window import EVAL_IOU, _BatchThread
+
+        model = type("M", (), {})()
+        model.predict = lambda image, conf=0.25, iou=0.5: Prediction(
+            labels=[0], scores=[0.9], boxes=[[10, 10, 40, 40]])
+        captured = {}
+
+        def _rec(results, **kwargs):
+            captured.update(kwargs)
+            return {}
+
+        with tempfile.TemporaryDirectory() as td:
+            img = Path(td) / "a.png"
+            imwrite_unicode(str(img), np.zeros((60, 60, 3), dtype=np.uint8))
+            with patch("xccv.engine.metrics.batch_match.collect_match_stats",
+                       _rec):
+                th = _BatchThread(model, [img], 0.25, 0.9, None, ["sq"],
+                                  "detection", save_json=False)
+                th.run()   # 同步执行，不经事件循环
+        self.assertEqual(captured.get("iou_thr"), EVAL_IOU)
+        self.assertNotEqual(captured.get("iou_thr"), 0.9)
+        self.assertEqual(th.summary.get("eval_iou"), EVAL_IOU)
+
+    def test_review_thread_eval_iou_fixed(self):
+        """复盘线程：滑条喂 0.9，统计仍按常量 EVAL_IOU 匹配。"""
+        import os
+        from unittest.mock import patch
+
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt5.QtWidgets import QApplication
+
+        _app = QApplication.instance() or QApplication([])
+        import xccv.testing.review_page as rp
+        from xccv.engine.io_utils import imwrite_unicode
+        from xccv.engine.models.base import Prediction
+        from xccv.testing.review_page import EVAL_IOU, ReviewThread
+
+        def _fake_load(path, device=None):
+            fm = type("FM", (), {})()
+            fm.classes = ["a"]
+            fm.task = "detection"
+            fm.predict = lambda image, conf=0.25, iou=0.5: Prediction()
+            return fm
+
+        captured = {}
+
+        def _rec(results, **kwargs):
+            captured.update(kwargs)
+            return {}
+
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            ds = tdp / "ds"
+            ds.mkdir()
+            imwrite_unicode(str(ds / "a.png"),
+                            np.zeros((60, 60, 3), dtype=np.uint8))
+            cache = tdp / "cache"
+            cache.mkdir()
+            orig = (rp._CACHE_DIR, rp._CACHE_FILE)
+            rp._CACHE_DIR = cache
+            rp._CACHE_FILE = cache / "复盘缓存.json"
+            try:
+                with patch("xccv.engine.models.load_model", _fake_load), \
+                        patch("xccv.engine.metrics.batch_match"
+                              ".collect_match_stats", _rec):
+                    rt = ReviewThread(tdp / "m.pt", ds, tdp / "proj",
+                                      0.25, 0.9)
+                    rt.run()
+            finally:
+                rp._CACHE_DIR, rp._CACHE_FILE = orig
+        self.assertEqual(captured.get("iou_thr"), EVAL_IOU)
+        self.assertNotEqual(captured.get("iou_thr"), 0.9)
 
 
 # == A4 .xvap 解包净化 ==
@@ -205,20 +282,13 @@ class AutoAnnotateShapesTest(unittest.TestCase):
 # == A6 sip 统一出口 ==
 
 class QtSipExportTest(unittest.TestCase):
-    """统一出口：独立进程可先 import qt_sip 再用；源码不再裸 import sip。"""
+    """统一出口：独立进程可先 import qt_sip 再用；裸 import sip 由
+    tools/policy_lint.py 全仓守卫。"""
 
     def test_qt_sip_exports_binding(self):
         from xccv.qt_sip import sip
 
         self.assertTrue(hasattr(sip, "isdeleted"))
-
-    def test_no_bare_sip_imports_left(self):
-        """xccv 内不再出现裸 `import sip`（一律经 qt_sip 出口）。"""
-        for p in (ROOT / "xccv").rglob("*.py"):
-            for i, line in enumerate(p.read_text(encoding="utf-8").splitlines()):
-                s = line.strip()
-                if s == "import sip":
-                    self.fail(f"裸 import sip 残留: {p.relative_to(ROOT)}:{i + 1}")
 
 
 # == A7 det_filters 接 ImageData ==
