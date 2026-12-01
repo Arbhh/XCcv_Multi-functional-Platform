@@ -404,7 +404,7 @@ class ModelServiceWindow(ChromeMainWindow, _HttpMixin):
     def _pick_model(self):
         path, _ = QFileDialog.getOpenFileName(
             self, "选择模型 / 流程包", "",
-            "模型与流程 (*.pt *.engine *.xvap *.json);;"
+            "模型与流程 (*.pt *.engine *.ovir *.xvap *.json);;"
             "流程包 (*.xvap *.json);;所有文件 (*)")
         if path:
             self.path_edit.setText(path)
@@ -1099,7 +1099,7 @@ class ServicePanel(QWidget, _HttpMixin):
             return
         model_path, _ = QFileDialog.getOpenFileName(
             self, "选择参与自检的模型权重（服务能加载的同一份）", "",
-            "权重 (*.pt *.engine)")
+            "权重 (*.pt *.engine *.ovir)")
         if not model_path:
             return
         image_path, _ = QFileDialog.getOpenFileName(

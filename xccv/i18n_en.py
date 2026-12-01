@@ -17,7 +17,6 @@ TABLE = {
     "剪枝结果保存为所选记录文件夹内的 best_pruned.pt（源权重不变）；\n可在测试平台直接加载该文件，与原模型对比速度与精度。": "The pruning result is saved as best_pruned.pt inside the selected record folder (source weights unchanged);\\nload it in the testing platform to compare speed and accuracy against the original model.",
     "引擎输入尺寸（YOLO 用；分类/R-CNN 按训练尺寸自动确定）；\n支持矩形（高x宽），与训练尺寸一致时矩形模型效果最佳": "Engine input size (YOLO; classifier/R-CNN derive it from the training size automatically);\\nrectangular (height x width) is supported — matching the training size gives the best results for rectangular models",
     "FP16：引擎体积约减半、推理更快，检出分数可能有小数级漂移；\nFP32：与 torch 权重推理数值最接近，体积较大": "FP16: roughly half the engine size and faster inference; detection scores may drift slightly;\\nFP32: numerically closest to torch weight inference, larger file",
-    "引擎输出为源权重同目录的同名 .engine 文件；\n测试平台可直接加载 .engine 进行预测（需同款 GPU + TensorRT 环境）。": "The engine is written as a same-name .engine file next to the source weights;\\nbuilding requires an NVIDIA GPU and the TensorRT runtime (recommended on the target deployment machine);\\nthe engine is bound to the GPU model and TensorRT version it was built with and loads only in that environment;\\nthe testing platform can load .engine directly for inference (needs the same GPU + TensorRT environment).",
     "⚠️ 导出失败（详见平台日志 logs/tools.log）": "⚠️ Export failed (see platform log logs/tools.log)",
     "未能从源权重识别输入尺寸，可手动设置": "Input size not recognized from the source weights — set it manually",
     "正在读取源权重的训练输入尺寸…": "Reading the training input size of the source weights…",
@@ -27,7 +26,6 @@ TABLE = {
     "640 或 高x宽（如 586x1920）": "640 or height x width (e.g. 586x1920)",
     "浏览…": "Browse…",
     "选择要加速的权重文件（.pt）": "Select the weight file to accelerate (.pt)",
-    "TensorRT 引擎导出": "TensorRT engine export",
     "模型默认": "Model default",
     "■ 紧急终止剪枝": "■ Emergency-stop pruning",
     "▶ 执行剪枝": "▼ Run pruning",
@@ -43,7 +41,6 @@ TABLE = {
     "即将上线": "Coming soon",
 
     "剪掉的通道比例：30% 起步通常精度损失 <1 个点，微调可恢复；\n只剪骨干/颈部冗余通道，分类头/检测头/RPN/工业模块不受影响；\nYOLO 权重剪枝已停用（torch-pruning 上游对 ultralytics 图内存爆炸）；\n剪后副本与源文件同格式，测试平台可直接加载对比效果": "Ratio of channels to prune: start at 30% (usually <1 point of accuracy loss, recoverable by fine-tuning);\nonly redundant backbone/neck channels are pruned — classifier/detection head/RPN/industrial modules are untouched;\nYOLO weight pruning is disabled (torch-pruning upstream blows up memory on ultralytics graphs);\nthe pruned copy keeps the source format and loads directly in the testing platform for comparison",
-    "引擎输出为源权重同目录的同名 .engine 文件；\n构建需要 NVIDIA GPU 与 TensorRT 运行库（建议在目标部署机执行）；\n引擎与构建时的 GPU 型号、TensorRT 版本绑定，只能在该环境加载；\n测试平台可直接加载 .engine 进行预测（需同款 GPU + TensorRT 环境）。": "The engine is written as a same-name .engine file next to the source weights;\nbuilding requires an NVIDIA GPU and the TensorRT runtime (recommended on the target deployment machine);\nthe engine is bound to the GPU model and TensorRT version it was built with and loads only in that environment;\nthe testing platform can load .engine directly for inference (needs the same GPU + TensorRT environment).",
     # ---- xccv/app.py（主界面/设置） ----
     "XCcv 视觉模型训练平台": "XCcv Vision Training Platform",
     "传统视觉算法平台": "Classic Vision Platform",
@@ -422,7 +419,6 @@ TABLE = {
     "图片数量: 0/0": "Images: 0/0",
     # ---- 模型工具 ----
     "XCcv 模型工具": "XCcv Model Tools",
-    "TensorRT 引擎导出": "TensorRT Engine Export",
     "▶ 导出 TensorRT 引擎": "▶ Export TensorRT Engine",
     "选择要加速的权重文件（.pt）":
         "Weights to accelerate (.pt)",
@@ -1212,16 +1208,26 @@ TABLE = {
     "重复图检测上限（张）": "Duplicate scan cap (imgs)",
     # 模型工具
     "模型剪枝": "Model Pruning",
-    "模型加速（TensorRT）": "Model Acceleration (TensorRT)",
+    "模型加速（TensorRT / OpenVINO）": "Model Acceleration (TensorRT / OpenVINO)",
+    "加速导出（TensorRT / OpenVINO）": "Accelerated export (TensorRT / OpenVINO)",
+    "导出目标": "Export target",
+    "TensorRT 引擎（.engine，需 NVIDIA GPU）": "TensorRT engine (.engine, NVIDIA GPU required)",
+    "OpenVINO 模型（.ovir，CPU 可用）": "OpenVINO model (.ovir, CPU works)",
+    "▶ 导出 OpenVINO 模型": "▶ Export OpenVINO model",
+    "导出中…（OpenVINO 导出约需 1~5 分钟，取决于模型规模）": "Exporting… (OpenVINO export takes 1–5 min by model size)",
+    "加速模型导出完成": "Accelerated model export finished",
+    "TensorRT 引擎与构建环境（GPU/TensorRT 版本）绑定，请在同款部署环境使用；OpenVINO 模型需目标机装有 openvino 运行库；": "TensorRT engines are bound to the build environment (GPU/TensorRT); deploy on the same setup. OpenVINO models require openvino on the target machine; ",
+    "测试平台可直接加载加速模型预测。": "The testing platform loads accelerated models for prediction directly.",
+    "加速模型输出为源权重同目录的同名 .engine / .ovir 文件；\nTensorRT 构建需要 NVIDIA GPU 与 TensorRT 运行库（建议在目标部署机执行）；\nOpenVINO 导出 CPU 即可，目标机加载需安装 openvino 运行库；\n测试平台可直接加载 .engine / .ovir 进行预测（需对应运行环境）。": "Accelerated models are written as same-name .engine / .ovir files beside the source weights; \nTensorRT builds need an NVIDIA GPU and TensorRT runtime (run on the target machine); \nOpenVINO export works on CPU, the target machine needs openvino installed; \nthe testing platform loads .engine / .ovir for prediction directly (matching runtime required).",
     "缺陷生成": "Defect Generation",
     "点击打开窗口 →": "Click to open →",
     "敬请期待": "Coming soon",
     "结构化通道剪枝：压缩参数量、提升推理速度；剪后副本可在测试平台与原模型直接对比":
         "Structured channel pruning: fewer params, faster inference; the "
         "pruned copy compares head-to-head in Testing",
-    "导出 TensorRT 引擎，产线推理提速数倍；支持分类 / YOLO / Mask R-CNN（特征段加速），单文件 .engine":
-        "Export TensorRT engines for multi-fold production speedups; "
-        "cls/YOLO/Mask R-CNN (feature-segment), single .engine",
+    "导出 TensorRT / OpenVINO 加速模型，产线推理提速；支持分类 / YOLO / Mask R-CNN，单文件 .engine / .ovir":
+        "Export TensorRT / OpenVINO accelerated models for production "
+        "speedups; cls/YOLO/Mask R-CNN, single .engine / .ovir",
     "DefectAugmentStudio：在背景板上合成缺陷样本（抠图/融合/批量），扩充训练集":
         "DefectAugmentStudio: composites defect samples onto boards "
         "(cutout/blend/batch) to expand the training set",
@@ -1248,7 +1254,6 @@ TABLE = {
     "（已剪枝）": "(pruned)",
     "✅ 剪枝完成：": "✅ Pruned: ",
     "✅ 剪枝模型已生成：": "✅ Pruned model: ",
-    "✅ 引擎导出完成：": "✅ Engine export finished: ",
     "❌ 剪枝失败：": "❌ Pruning failed: ",
     "🛑 剪枝已终止：": "🛑 Pruning aborted: ",
     "完成：": "Done: ",
@@ -1488,9 +1493,9 @@ TABLE = {
     "打包取消：流程校验未通过（见弹窗清单）": "Packaging cancelled: flow validation failed (see dialog list)",
     "（纯算子流程，不含模型）": " (pure-op flow, no model)",
     "选择文件": "Select file",
-    "图片/模型/流程 (*.jpg *.jpeg *.png *.bmp *.pt *.engine *.json *.xvap);;所有文件 (*)": "Image/model/flow (*.jpg *.jpeg *.png *.bmp *.pt *.engine *.json *.xvap);;All files (*)",
+    "图片/模型/流程 (*.jpg *.jpeg *.png *.bmp *.pt *.engine *.ovir *.json *.xvap);;所有文件 (*)": "Image/model/flow (*.jpg *.jpeg *.png *.bmp *.pt *.engine *.ovir *.json *.xvap);;All files (*)",
     "选择模型文件": "Select model file",
-    "模型权重 (*.pt *.engine);;所有文件 (*)": "Model weights (*.pt *.engine);;All files (*)",
+    "模型权重 (*.pt *.engine *.ovir);;所有文件 (*)": "Model weights (*.pt *.engine *.ovir);;All files (*)",
     "选择用于框选区域的图片": "Select image for region drawing",
     "图片 (*.jpg *.jpeg *.png *.bmp)": "Images (*.jpg *.jpeg *.png *.bmp)",
     "读取图片失败: ": "Failed to read image: ",
@@ -1514,7 +1519,7 @@ TABLE = {
     "图片 (*.jpg *.jpeg *.png *.bmp *.webp)": "Images (*.jpg *.jpeg *.png *.bmp *.webp)",
     "流程过滤后": "after flow",
     "参数：": "Parameters:",
-    "模型权重/流程包 (*.pt *.engine *.xvap *.json);;流程包 (*.xvap);;所有文件 (*)": "Weights/flows (*.pt *.engine *.xvap *.json);;Flows (*.xvap);;All files (*)",
+    "模型权重/流程包 (*.pt *.engine *.ovir *.xvap *.json);;流程包 (*.xvap);;所有文件 (*)": "Weights/flows (*.pt *.engine *.ovir *.xvap *.json);;Flows (*.xvap);;All files (*)",
     "的模型储存目录下没有可加载的模型权重（best.pt），": "'s model dir has no loadable weights (best.pt); ",
     "请先在训练平台完成训练。": "finish a training run in the training platform first.",
     "选择图片": "Select image",
@@ -1556,15 +1561,12 @@ TABLE = {
     "（终止是安全的：源权重不受影响，半截输出不会落盘）": "(Safe to kill: source weights untouched, partial output not written)",
     "数据集路径不存在：": "Dataset path does not exist: ",
     "请在训练平台的项目信息中检查。": "Check it in the training platform's project info.",
-    "引擎导出完成": "Engine export finished",
     "耗时": "took",
-    "引擎与构建环境（GPU/TensorRT 版本）绑定，请在同款部署环境使用；": "The engine is bound to the build environment (GPU/TensorRT); deploy on the same machine spec. ",
-    "测试平台可直接加载 .engine 预测。": "Testing platform loads .engine for prediction directly.",
     "导出自定义算子": "Export Custom Op",
     "XCcv 自定义算子 (*.xcvop)": "XCcv custom op (*.xcvop)",
     "已导出：": "Exported: ",
     "选择模型权重": "Select model weights",
-    "模型 (*.pt *.engine)": "Models (*.pt *.engine)",
+    "模型 (*.pt *.engine *.ovir)": "Models (*.pt *.engine *.ovir)",
     "请选择有效的模型权重文件": "Pick a valid model weights file",
     "请选择图片文件夹": "Pick an image folder",
     "AI 批量预标注": "AI Batch Pre-annotation",
@@ -2209,6 +2211,7 @@ TABLE = {
     "模型文件不是有效的 torch 权重（既非 zip 也非 pickle 格式）：{}": "Not a valid torch weights file (neither zip nor pickle format): {}",
     "模型文件为空或损坏：{}": "Model file is empty or corrupted: {}",
     "模型文件是旧版加密容器（.xva/.xcs），当前版本只支持明文权重，请重新训练或重新导出：{}": "Model file is a legacy encrypted container (.xva/.xcs); only plaintext weights are supported now — retrain or re-export it: {}",
+    "模型权重 (*.pt *.engine *.onnx *.ovir);;所有文件 (*)": "Model weights (*.pt *.engine *.onnx *.ovir);;All files (*)",
     "模型权重 (*.pt *.engine *.onnx);;所有文件 (*)": "Model weights (*.pt *.engine *.onnx);;All files (*)",
     "模型档案：　": "Model profile: ",
     "模型节点尚未选择权重文件（右键节点 → 选择模型文件）": "Model node has no weights selected (right-click the node → Select model file)",
