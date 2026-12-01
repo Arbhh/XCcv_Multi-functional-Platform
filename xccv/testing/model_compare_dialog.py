@@ -221,7 +221,7 @@ class ModelCompareDialog(QDialog):
     def _pick_model(self):
         path, _ = QFileDialog.getOpenFileName(
             self, "选择模型 B 权重", "",
-            "模型权重 (*.pt *.engine);;全部文件 (*.*)")
+            "模型权重 (*.pt *.engine *.ovir);;全部文件 (*.*)")
         if not path:
             return
         self._model_b_path = Path(path)

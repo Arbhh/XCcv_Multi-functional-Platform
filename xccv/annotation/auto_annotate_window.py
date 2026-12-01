@@ -126,7 +126,7 @@ class AutoAnnotateDialog(QDialog):
     # ---------- 选择 ----------
     def _pick_model(self):
         path, _ = QFileDialog.getOpenFileName(
-            self, tr("选择模型权重"), "", tr("模型 (*.pt *.engine)"))
+            self, tr("选择模型权重"), "", tr("模型 (*.pt *.engine *.ovir)"))
         if path:
             self.model_edit.setText(path)
 

@@ -47,26 +47,22 @@ class VideoFramesWindow(DataToolWindow):
         self.interval_spin = NoWheelSpin()
         self.interval_spin.setRange(1, 10000)
         self.interval_spin.setValue(30)
-        self.interval_spin
         form.addRow(tr("间隔帧数（与目标帧率二选一）"), self.interval_spin)
 
         self.fps_spin = NoWheelDoubleSpin()
         self.fps_spin.setRange(0.0, 240.0)
         self.fps_spin.setSingleStep(0.5)
         self.fps_spin.setValue(0.0)
-        self.fps_spin
         form.addRow(tr("目标帧率（>0 优先生效）"), self.fps_spin)
 
         self.dur_spin = NoWheelDoubleSpin()
         self.dur_spin.setRange(0.0, 100000.0)
         self.dur_spin.setValue(0.0)
-        self.dur_spin
         form.addRow(tr("时长上限（秒，0=不限）"), self.dur_spin)
 
         self.max_spin = NoWheelSpin()
         self.max_spin.setRange(0, 1000000)
         self.max_spin.setValue(0)
-        self.max_spin
         form.addRow(tr("导出帧数上限（0=不限）"), self.max_spin)
 
         self.dedup_box = QCheckBox(tr("感知哈希去重（跳过连续近似帧）"))

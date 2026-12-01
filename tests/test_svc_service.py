@@ -16,6 +16,7 @@
 
 import json
 import os
+import shutil
 import tempfile
 import threading
 import unittest
@@ -1088,11 +1089,17 @@ class DefectgenWhitelistTest(unittest.TestCase):
         cls.dg = dg
         cls.tmp = Path(tempfile.mkdtemp(prefix="dg_allow_"))
         dg._REG_OVERRIDE = str(cls.tmp / "allowed_dirs.json")
+        # 相对输出根重定向临时目录（含后台线程写盘），不触真实 platform_data
+        cls._orig_pd = dg._platform_data_dir
+        dg._platform_data_dir = lambda: cls.tmp / "platform_data"
         cls.client = TestClient(dg.app)
 
     @classmethod
     def tearDownClass(cls):
         cls.dg._REG_OVERRIDE = None
+        cls.dg._platform_data_dir = cls._orig_pd
+        time.sleep(1.0)   # 后台作业收尾后再清理
+        shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def _batch_payload(self, output_dir, background=None):
         return {"assets": {}, "instances": [],

@@ -219,11 +219,19 @@ class BridgeTest(unittest.TestCase):
         orig = qw.QFileDialog.getOpenFileName
         qw.QFileDialog.getOpenFileName = staticmethod(
             lambda *a, **k: ("E:/models/best.pt", ""))
+        sent = []
+        orig_send = w.bridge.send
+        w.bridge.send = sent.append
         try:
             w.bridge.message('XCCV:{"action": "pick_model", "node_id": 2}')
             app.processEvents()
         finally:
             qw.QFileDialog.getOpenFileName = orig
+            w.bridge.send = orig_send
+        self.assertEqual(len(sent), 1, "选型结果应回发一次")
+        self.assertEqual(sent[0]["event"], "model_file")
+        self.assertEqual(sent[0]["node_id"], 2)
+        self.assertEqual(sent[0]["path"], "E:/models/best.pt")
         w.close()
 
 

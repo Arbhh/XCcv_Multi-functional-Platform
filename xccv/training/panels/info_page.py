@@ -647,7 +647,7 @@ class InfoPageMixin:
     def _pick_transfer_file(self):
         path, _ = QFileDialog.getOpenFileName(
             self, "选择迁移学习起始权重", "",
-            "模型权重 (*.pt *.engine);;所有文件 (*)")
+            "模型权重 (*.pt *.engine *.ovir);;所有文件 (*)")
         if path:
             self.par_transfer_edit.setText(path)
             self.par_transfer.setChecked(True)

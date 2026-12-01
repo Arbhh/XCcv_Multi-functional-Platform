@@ -5,6 +5,50 @@
 
 English changelog: [CHANGELOG_EN.md](CHANGELOG_EN.md)
 
+## [0.8.5] - 2026-12-01
+
+> 主题：工程基建批。lint / 类型 / 覆盖率三道新门与统一启动器夯实可持续
+> 交付底线；新增 OpenVINO 推理后端档；测试锁从"文本比对"转向"行为断言"。
+
+### 模型工具
+
+- **OpenVINO 导出与推理**：加速窗口双档选择 TensorRT 或 OpenVINO；
+  `.ovir` 容器格式，CPU 即可导出与推理；分类 / YOLO / Mask R-CNN 三档
+  与 TensorRT 档同构，复用同一 predict 契约、文件过滤器与 `.xvap`
+  打包白名单；`pip install openvino` 为可选依赖。YOLO 导出按
+  ultralytics 实际产物取 IR 并随包 metadata.yaml，加载侧目录形态与
+  元数据满足 ultralytics 识别要求（真实导出 / 真实推理冒烟入契约组）。
+
+### 标注平台
+
+- 标签输入对话框补窗口标题「输入标签」（此前标题为空，窗口栏显示进程名）。
+
+### 训练 / 测试
+
+- **宽松口径指标合一**：IoU 0.10/0.25/0.50 三档 bbox mAP/mAR 收敛到
+  `engine/metrics/loose.py` 单一实现，YOLO 与 R-CNN 评估同口径，
+  并新增逐类 AP@50 输出。
+
+### 工程
+
+- **三道新门**：ruff 静态检查走豁免基线增量门（tools/run_lint.py，
+  存量冻结、新增即红）并配 pre-commit 钩子与 black 报告步；
+  coverage 行覆盖率接入 run_tests（`--cov`，CI 门槛 60% 起步）；
+  mypy engine 层基线报告制（197 错存量入档，逐版收缩）；
+- **版本矩阵单一真相源** `tools/versions.json`：setup_env / doc_reconcile /
+  constraints.txt / README 中英五处并列对账；constraints.txt 固化实测
+  组合，安装命令统一带 `-c`；CI 增 PR 阶段 pip-audit 报告步；
+- **统一启动器** run.py：9 个平台 bat 改 3 行薄转发，解释器探测逻辑单份；
+- **测试锁行为化**：评审指出的 106 处读源码断言字面的文本锁逐域改为
+  构造窗口、驱动信号、断言实值的行为锁；新增 ultralytics 升级契约组
+  `python -m tests.contracts_ultralytics`；
+- 测试卫生与提速：--failfast 与逐模块耗时汇总；训练页快照生成脚本入仓
+  （字节级可复现）；测试不再触真实 platform_data；i18n 覆盖基线
+  （条目 / 文案覆盖率入 tools/i18n_baseline.json）；仓库级策略守卫
+  （旧字样 / 按钮固定宽 / 裸 sip / Demo 密钥）迁 CI policy lint；
+- labelme vendored 副本补上游 commit 基线与同步流程说明；
+  CONTRIBUTING 增跑单测 / 加算子 / 改 i18n 三篇实操。
+
 ## [0.8.4] - 2026-11-29
 
 > 推理服务产线化：安全与可观测水位。新增只读指标端点、健康检查分级、

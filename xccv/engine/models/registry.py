@@ -26,6 +26,7 @@ log = logging.getLogger(__name__)
 _LEGACY_MAGIC = b"XCVA"
 
 ENGINE_SUFFIX = ".engine"  # TensorRT 导出引擎（明文，含元数据头）
+OVIR_SUFFIX = ".ovir"  # OpenVINO 导出 IR 容器（明文，含元数据头）
 
 
 def _unlink_quiet(path: str) -> None:
@@ -34,6 +35,13 @@ def _unlink_quiet(path: str) -> None:
         os.unlink(path)
     except OSError:
         pass
+
+
+def _rmtree_quiet(path: str) -> None:
+    """atexit 清理：进程结束时删除 .ovir 桥接临时目录（缺删不报错）。"""
+    import shutil
+
+    shutil.rmtree(path, ignore_errors=True)
 
 
 def _is_legacy_container(path: Path) -> bool:
@@ -199,6 +207,65 @@ def load_model(weights_path: Path, device: str = "auto") -> BaseModel:
             raise
         atexit.register(lambda p=tmp: _unlink_quiet(p))
         return model
+
+    # OpenVINO 导出 IR 容器：按 kind 路由（与 .engine 分支同构）；
+    # 加载只需 openvino 运行库，CPU 即可用（无 GPU 先验拦截）。
+    if path.suffix == OVIR_SUFFIX:
+        from ..model_export import unpack_engine_blob, yolo_ovir_metadata_fallback
+        from ..ov_runtime import _OV_UNAVAILABLE_MSG, OvUnavailableError
+
+        meta, blob, extra = unpack_engine_blob(path.read_bytes())
+        if not meta or meta.get("backend") != "openvino":
+            raise ValueError(
+                f"{path.name}：.ovir 容器元数据缺失或非 OpenVINO 产物，"
+                "文件可能损坏（请用「模型工具 → 模型加速」重新导出）")
+        try:
+            from ..ov_runtime import unpack_ovir_zip
+
+            xml_bytes, bin_bytes, meta_yaml = unpack_ovir_zip(blob)
+            payload = (xml_bytes, bin_bytes)
+            if meta.get("kind") == "classifier":
+                from ..ov_runtime import OvClassifierModel
+
+                m = OvClassifierModel(meta["classes"],
+                                      meta.get("image_size", 160), device)
+                m.load_engine(payload)
+                log.info("格式: OpenVINO 分类模型 (arch=%s, %d 类, 加载耗时 %.1fs)",
+                         meta.get("arch"), len(meta["classes"]),
+                         time.perf_counter() - t0)
+                return m
+            if meta.get("kind") == "rcnn":
+                from ..ov_runtime import OvRcnnModel
+
+                m = OvRcnnModel(meta, device)
+                m.load_engine(payload, heads_ckpt=extra or None)
+                log.info("格式: OpenVINO R-CNN 模型 (arch=%s, 任务=%s, %d 类,"
+                         " 加载耗时 %.1fs)",
+                         meta.get("arch"), meta.get("task"),
+                         len(meta["classes"]), time.perf_counter() - t0)
+                return m
+            log.info("格式: OpenVINO YOLO 模型（ultralytics 原生加载）")
+            # YOLO 需要目录形态（model.xml/bin）：解包到临时目录由
+            # ultralytics OpenVINO 后端消费，保留到进程退出。
+            # 目录名必须以 _openvino_model 结尾——ultralytics 仅按目录名
+            # 含 _openvino_model 判定 OpenVINO 格式（AutoBackend）；
+            # metadata.yaml 与 xml 同目录强依赖（batch/stride/names 必读，
+            # 缺失抛 UnboundLocalError），容器未随包时按容器头合成
+            tmpdir = tempfile.mkdtemp(suffix="_openvino_model")
+            (Path(tmpdir) / "model.xml").write_bytes(xml_bytes)
+            (Path(tmpdir) / "model.bin").write_bytes(bin_bytes)
+            (Path(tmpdir) / "metadata.yaml").write_bytes(
+                meta_yaml or yolo_ovir_metadata_fallback(meta))
+            model = YoloModel("yolo11n", TaskType.DETECTION, 1, device,
+                              use_pretrained=False)
+            model.load_weights(Path(tmpdir))
+            model.apply_engine_meta(meta)  # 容器头 task/classes/imgsz 回填
+            atexit.register(lambda d=tmpdir: _rmtree_quiet(d))
+            return model
+        except ModuleNotFoundError as e:
+            if "openvino" not in str(e):
+                raise
+            raise OvUnavailableError(_OV_UNAVAILABLE_MSG) from e
 
     try:
         ckpt = torch.load(path, map_location="cpu", weights_only=False)

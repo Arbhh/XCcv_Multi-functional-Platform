@@ -765,7 +765,7 @@ class ReporterMessageHookTest(unittest.TestCase):
 
         class _R(TrainReporter):
             pass
-        _R().on_message("任意消息", None)
+        self.assertIsNone(_R().on_message("任意消息", None))
 
     def test_qt_reporter_forwards_status_message(self):
         from PyQt5.QtCore import QObject, pyqtSignal

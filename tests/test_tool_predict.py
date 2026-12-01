@@ -407,13 +407,38 @@ class DefectgenEntryContractTest(unittest.TestCase):
             self.assertTrue((assets / f).is_file(), f)
 
     def test_window_module_discipline_text(self):
-        """不导入模块，锁定 设计纪律点（动态端口/停服/页面销毁/GL 共享）。"""
-        src = (ROOT / "xccv" / "defectgen" / "defectgen_window.py"
-               ).read_text(encoding="utf-8")
-        for token in ("AA_ShareOpenGLContexts", "port=0", "should_exit",
-                      "deleteLater", "QTWEBENGINE_CHROMIUM_FLAGS",
-                      "actual_port"):
-            self.assertIn(token, src, token)
+        """行为锁：窗口模块在全新子进程可安全导入（QtWebEngine 必须先于
+        QApplication 导入——本进程已建 app，隔离子进程验证），并探查
+        窗口/服务线程/页面类的关键成员与固定优先端口纪律。"""
+        import subprocess
+        import sys
+
+        code = (
+            "import os, sys\n"
+            "sys.path.insert(0, r'%s')\n"
+            "os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')\n"
+            "assert 'QTWEBENGINE_CHROMIUM_FLAGS' not in os.environ\n"
+            "from xccv.defectgen import defectgen_window as dw\n"
+            "assert '--no-sandbox' in os.environ.get(\n"
+            "    'QTWEBENGINE_CHROMIUM_FLAGS', '')\n"
+            "for name in ('_poll_port', '_on_download', 'closeEvent'):\n"
+            "    assert hasattr(dw.DefectGenWindow, name), name\n"
+            "assert hasattr(dw.DefectGenWindow, 'tool_key')\n"
+            "assert hasattr(dw._Page, 'javaScriptConsoleMessage')\n"
+            "assert callable(dw.build_window)\n"
+            "assert callable(dw._UvicornThread.actual_port)\n"
+            "p = dw._pick_port()\n"
+            "assert dw._DEFECTGEN_PORT_PREFERRED <= p \\\n"
+            "    < dw._DEFECTGEN_PORT_PREFERRED + 48, p\n"
+            "dw._release_port(p)\n"
+            "print('DEFECTGEN_IMPORT_OK')\n"
+        ) % str(ROOT)
+        env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+        env.pop("QTWEBENGINE_CHROMIUM_FLAGS", None)
+        proc = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                              text=True, env=env, cwd=str(ROOT), timeout=180)
+        self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
+        self.assertIn("DEFECTGEN_IMPORT_OK", proc.stdout)
 
 
 def _shell_ok():

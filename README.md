@@ -24,7 +24,7 @@ XCcv 是一个面向工业视觉场景的**离线桌面端**多功能深度学�
 | 训练平台 | 项目制管理；**五类任务 14 种内置模型**（分类 / 检测 / 分割 / 无监督与少样本异常检测 PatchCore、CIF、SubspaceAD / OCR CRNN，含 ResNet / MobileNetV3 / YOLO11 / Faster R-CNN / Mask R-CNN）；快速配置与专家模式双轨参数；工业优化（CBAM/ECA、DCNv2、Focal 系损失等）；训练加速（冻结骨干、AMP、TF32、早停、灰度、确定性复现）；P2 小目标头、负样本训练、切图训练；逐类指标表、数据网格、划分环形图随参数实时重绘、图像增强全算子实时预览、Loss 判读、run_manifest、数据体检、多训练对比 |
 | 测试平台 | 单图 / 批量推理；置信度与 IOU 阈值实时调节；类别筛选；4K 大图分块推理；结果导出为统一 JSON / labelme / COCO；**标准 / 项目复盘双页**（自动对训练集批量；复盘页**已评估 / 未评估解耦**——已评估按 正确 / 漏检 / 过检 三组，未评估生产图按 OK / NG 两组）、维度阈值拖线与键入（置信度/面积/短边/长边/灰度差，扫描曲线给出阈值处各分组的图数、与右侧分组同口径，切换范围曲线随之换口径）、复判回流、模型 A/B 比对（比对结果缓存复用 + 总体优劣比例条）、推理耗时/显存统计；分数语义随模型声明（置信度 / 分类概率 / 图像分数 z） |
 | 部署平台 | **HTTP 推理服务**（FastAPI）：模型/流程加载为常驻 API、单帧与批量推理、叠加图渲染、WebSocket 二进制流推理、耗时分段打点（`X-XCcv-Timing` 响应头）；API Key 认证、并发准入、模型路径白名单、自托管离线 Swagger 文档；**模型加载**窗口与 **C# 测试** Demo（`service/csharp` 单文件 SDK + WinForms 演示，系统 csc 直接编译）；一键一致性自检（本地推理 vs 服务推理逐框比对） |
-| 模型工具 | **结构化通道剪枝**（Torch-Pruning DepGraph；训练前预剪枝供迁移学习 / 训练后剪枝，独立子进程 + 内存水位看门狗 + 紧急终止）；**TensorRT 引擎导出**（YOLO 走 ultralytics 原生路径；分类走内存 ONNX→TRT；Mask R-CNN 特征段加速，跨显卡算力预检与友好降级） |
+| 模型工具 | **结构化通道剪枝**（Torch-Pruning DepGraph；训练前预剪枝供迁移学习 / 训练后剪枝，独立子进程 + 内存水位看门狗 + 紧急终止）；**TensorRT 引擎导出**（YOLO 走 ultralytics 原生路径；分类走内存 ONNX→TRT；Mask R-CNN 特征段加速，跨显卡算力预检与友好降级）；**OpenVINO 模型导出**（.ovir，CPU 即可导出与推理，与 TensorRT 档同构：分类 / YOLO / Mask R-CNN 特征段加速） |
 | 流程图 | 与 AI 平台同级的独立模块：内置 **57 个 AI 与通用算子**（模型推理 / 传统视觉算子：斑点分析、模板匹配、找线找圆、测量定位 / 检出过滤 / 裁图与合并 / 逻辑判定 / 外部算子插件后端 / 输出）；Web 画布拖拽编排，节点库分「AI 算子 / 传统算子」；支持运行预览、保存 JSON、打包 / 解包 `.xvap`、批量运行；附 9 个模板（AI 过滤、级联裁图合并、检测→分割级联、模板匹配预筛等） |
 | 缺陷样本合成 | 把缺陷贴图以泊松融合自然合成到良品图上，扩充稀缺缺陷样本（独立进程，内嵌 Web 界面） |
 | 界面语言 | **中文 / English 一键切换**：主界面「设置」对话框切换后全平台自动生效；常驻界面文案与高频消息同步翻译（详见 [README_EN](README_EN.md)） |
@@ -38,8 +38,8 @@ XCcv 是一个面向工业视觉场景的**离线桌面端**多功能深度学�
 - Python 3.11（建议使用独立虚拟环境）
 - GPU：可选。NVIDIA 显卡可显著加速训练与推理；CPU 亦可运行（推荐配合小模型）
 - 磁盘：依赖（PyTorch 等）约需 6~8 GB 空间
-- 可选：TensorRT 运行库（模型加速 / `.engine` 推理需要；`pip install tensorrt`，
-  或设置环境变量 `TENSORRT_DIR` 指向含 `nvinfer_10.dll` 的目录）
+- 可选：TensorRT 运行库（模型加速 / `.engine` 推理需要；`pip install tensorrt`，  或设置环境变量 `TENSORRT_DIR` 指向含 `nvinfer_10.dll` 的目录）
+- 可选：OpenVINO 推理（`.ovir` 加速模型，CPU 即可导出与推理；`pip install openvino==2026.4.1`）
 
 ## 安装
 
@@ -57,17 +57,19 @@ venv\Scripts\activate
 :: 2) 安装 PyTorch（版本矩阵：torch==2.9.1 + torchvision==0.24.1，与 CI 一致；
 ::    本地按显卡选源，示例为 CUDA 12.8；ultralytics 8.4.7 约束 torch<2.10，
 ::    请勿安装 torch 2.10 及以上）
-pip install torch==2.9.1 torchvision==0.24.1 --index-url https://download.pytorch.org/whl/cu128
+pip install torch==2.9.1 torchvision==0.24.1 -c constraints.txt --index-url https://download.pytorch.org/whl/cu128
 
-:: 3) 安装其余依赖
-pip install -r requirements.txt
+:: 3) 安装其余依赖（-c 把传递依赖锁在实测组合上）
+pip install -r requirements.txt -c constraints.txt
 ```
 
-> **torch 源与版本矩阵口径**：版本固定为 torch==2.9.1 + torchvision==0.24.1。
-> 本地按显卡选源——较新的 NVIDIA 驱动/RTX 50 系用 `cu128`，较旧驱动可退
-> `cu126`；**CI 用 CPU 源**（`--index-url https://download.pytorch.org/whl/cpu`），
-> 无 NVIDIA 显卡的机器同样用 CPU 源。三方口径（README / requirements.txt 注释 /
-> ci.yml）由 `tools/doc_reconcile.py` 依赖对账保障一致。
+> **torch 源与版本矩阵口径**：版本固定为 torch==2.9.1 + torchvision==0.24.1，
+> 单一真相源 `tools/versions.json`。本地按显卡选源——较新的 NVIDIA 驱动/
+> RTX 50 系用 `cu128`，较旧驱动可退 `cu126`；**CI 用 CPU 源**
+> （`--index-url https://download.pytorch.org/whl/cpu`），无 NVIDIA 显卡的
+> 机器同样用 CPU 源。五处口径（versions.json / requirements.txt 注释 /
+> constraints.txt / ci.yml / README 中英）由 `tools/doc_reconcile.py`
+> 依赖对账保障一致。
 
 ## 快速开始
 
@@ -96,7 +98,7 @@ pip install -r requirements.txt
    单帧 / 批量 / WebSocket 推理；C# 测试卡片一键编译运行 WinForms Demo；
 5. **流程图**：选择数据路径与流程 JSON →「运行流程」看单图结果，
    或「编辑流程」在画布中拖拽 AI / 传统算子编排，支持打包为 `.xvap` 与批量运行；
-6. **模型工具**：训练前/后剪枝生成轻量模型；把 best.pt 导出为 TensorRT 引擎（.engine）提速产线推理；
+6. **模型工具**：训练前/后剪枝生成轻量模型；把 best.pt 导出为 TensorRT 引擎（.engine）或 OpenVINO 模型（.ovir）提速产线推理；
 7. **缺陷样本合成**（可选）：主界面卡片进入，合成缺陷样本扩充训练集；
 8. **界面语言**：主界面「设置」→「界面语言」选 English，保存后全平台窗口自动切换。
 
@@ -107,7 +109,7 @@ scripts\run_annotation.bat   :: 标注平台
 scripts\run_training.bat     :: 训练平台
 scripts\run_testing.bat      :: 测试平台
 scripts\run_flow.bat         :: 流程图（独立窗口；主界面左侧导航亦可进入）
-scripts\run_modeltools.bat   :: 模型工具（剪枝 / TensorRT 加速）
+scripts\run_modeltools.bat   :: 模型工具（剪枝 / TensorRT / OpenVINO 加速）
 scripts\run_deploy.bat       :: 部署平台（推理服务 / 模型加载 / C# 测试）
 scripts\run_service.bat      :: 推理服务（无界面服务进程）
 scripts\run_defectgen.bat    :: 缺陷样本合成
@@ -145,7 +147,7 @@ scripts\run_defectgen.bat    :: 缺陷样本合成
 缺失时相关功能给出明确指引，其余功能不受影响。全部模型权重统一存放于引擎
 权重目录 `xccv/engine/weights/`（安装态为 `<安装根>/weights/`）；
 `.gitignore` 已排除该目录运行时产物、`xccv/defectgen/testdata/` 与
-`*.pt / *.pth / *.onnx / *.engine / *.xva / *.xcs`。
+`*.pt / *.pth / *.onnx / *.engine / *.ovir / *.xva / *.xcs`。
 
 ## 目录结构
 
@@ -157,7 +159,7 @@ XCcv-Multi-functional-Platform/
 │   ├── testing/           #   测试平台（标准页 + 项目复盘页）
 │   ├── deploy_platform.py #   部署平台（推理服务窗口 / 模型加载 / C# 测试）
 │   ├── service/           #   HTTP 推理服务（FastAPI + C# SDK 与 Demo）
-│   ├── modeltools/        #   模型工具窗口（剪枝 / TensorRT / 百宝箱）+ 流程画布宿主
+│   ├── modeltools/        #   模型工具窗口（剪枝 / TensorRT / OpenVINO / 百宝箱）+ 流程画布宿主
 │   ├── defectgen/         #   缺陷样本合成（FastAPI + 内嵌 Web）
 │   ├── flow_platform.py   #   流程图页（与 AI 平台同级）
 │   ├── workbench.py       #   传统算子工作台

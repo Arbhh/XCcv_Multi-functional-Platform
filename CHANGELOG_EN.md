@@ -6,6 +6,61 @@ Notable changes to the XCcv Multi-functional Platform. The format follows
 
 Chinese changelog: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.8.5] - 2026-12-01
+
+> Theme: engineering-infrastructure batch. Three new gates (lint / typing /
+> coverage) and a unified launcher solidify the delivery baseline; a new
+> OpenVINO inference backend tier; test locks move from "source text
+> comparison" to behavioral assertions.
+
+### Model Tools
+
+- **OpenVINO export & inference**: the acceleration window offers two tiers,
+  TensorRT or OpenVINO; `.ovir` container format, export & inference on CPU
+  alone; classification / YOLO / Mask R-CNN tiers mirror the TensorRT track,
+  reusing the same predict contract, file filters and the `.xvap` pack
+  whitelist; `pip install openvino` is an optional dependency. YOLO export
+  packs the IR files ultralytics actually produces together with
+  metadata.yaml, and the load side matches ultralytics' directory /
+  metadata expectations (real-export / real-inference smokes live in the
+  contract suite).
+
+### Annotation
+
+- The label input dialog now carries a proper window title (previously
+  empty, so the OS title bar showed the process name).
+
+### Training / Testing
+
+- **Loose-metric consolidation**: the IoU 0.10/0.25/0.50 three-tier bbox
+  mAP/mAR now live in a single implementation `engine/metrics/loose.py`,
+  shared by YOLO and R-CNN evaluation, with a new per-class AP@50 output.
+
+### Engineering
+
+- **Three new gates**: ruff static checks behind an exemption-baseline
+  incremental gate (tools/run_lint.py; existing issues frozen, new ones
+  block) with pre-commit hooks and a black report step; coverage wired into
+  run_tests (`--cov`, CI threshold 60% to start); mypy engine-layer baseline
+  report (197 legacy findings archived, shrinking per release);
+- **Version-matrix single source of truth** `tools/versions.json`: setup_env /
+  doc_reconcile / constraints.txt / README (both languages) reconciled five
+  ways; constraints.txt pins the tested combo, install commands carry `-c`;
+  CI gains a PR-stage pip-audit report step;
+- **Unified launcher** run.py: the 9 platform bat files become 3-line
+  forwards; interpreter probing lives in one place;
+- **Behavioral test locks**: the 106 source-text locks flagged in review are
+  rewritten per domain into behavioral locks (build the window, drive the
+  signal, assert real values); new ultralytics upgrade contract suite
+  `python -m tests.contracts_ultralytics`;
+- Test hygiene and speed: --failfast and per-module durations; the training
+  page snapshot generator is now in-repo (byte-reproducible); tests no longer
+  touch real platform_data; i18n coverage baseline (entry / copy rates in
+  tools/i18n_baseline.json); repo-wide policy guards (legacy wording / fixed
+  button width / bare sip / demo key) moved to CI policy lint;
+- labelme vendored copy gains an upstream commit baseline and sync process;
+  CONTRIBUTING gains three how-tos (run tests / add operators / edit i18n).
+
 ## [0.8.4] - 2026-11-29
 
 > Inference service production hardening: security and observability. New

@@ -238,7 +238,7 @@ class _Bridge(QObject):
     def do_pick_model(self, msg):
         path, _ = QFileDialog.getOpenFileName(
             self.win, tr("选择模型文件"), "",
-            tr("模型权重 (*.pt *.engine);;所有文件 (*)"))
+            tr("模型权重 (*.pt *.engine *.ovir);;所有文件 (*)"))
         if path:
             self.send({"event": "model_file", "node_id": msg.get("node_id"), "path": path})
 
@@ -246,7 +246,7 @@ class _Bridge(QObject):
         """schema 面板 path 型参数的文件浏览（path 参数复用同一桥接链路）。"""
         path, _ = QFileDialog.getOpenFileName(
             self.win, tr("选择文件"), "",
-            tr("图片/模型/流程 (*.jpg *.jpeg *.png *.bmp *.pt *.engine *.json *.xvap);;所有文件 (*)"))
+            tr("图片/模型/流程 (*.jpg *.jpeg *.png *.bmp *.pt *.engine *.ovir *.json *.xvap);;所有文件 (*)"))
         if path:
             self.send({"event": "param_file", "node_id": msg.get("node_id"),
                        "key": msg.get("key"), "path": path})

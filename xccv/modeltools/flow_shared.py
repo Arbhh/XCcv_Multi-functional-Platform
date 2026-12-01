@@ -22,7 +22,7 @@ from ..i18n import tr
 log = logging.getLogger(__name__)
 
 _EMPTY_FLOW = {"last_node_id": 0, "last_link_id": 0, "nodes": [], "links": []}
-_MODEL_FILE_DLG = tr('模型权重 (*.pt *.engine *.onnx);;所有文件 (*)')
+_MODEL_FILE_DLG = tr('模型权重 (*.pt *.engine *.onnx *.ovir);;所有文件 (*)')
 
 
 def _write_flow_json(path: Path, flow: dict) -> None:

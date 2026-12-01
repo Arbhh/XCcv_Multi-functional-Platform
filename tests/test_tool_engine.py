@@ -28,6 +28,59 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from xccv.engine.dataset.base import TaskType  # noqa: E402
 
 
+class LaunchersContractTest(unittest.TestCase):
+    """统一启动器 run.py：平台映射 + bat 兼容转发（解释器探测单份）。"""
+
+    def test_platform_map_covers_bats(self):
+        import importlib.util
+
+        root = Path(__file__).resolve().parents[1]
+        spec = importlib.util.spec_from_file_location("xccv_run", root / "run.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual(
+            mod.PLATFORMS,
+            {"main": "xccv.app",
+             "annotation": "xccv.annotation.annotator_window",
+             "defectgen": "xccv.defectgen.defectgen_window",
+             "deploy": "xccv.deploy_platform",
+             "flow": "xccv.flow_platform",
+             "modeltools": "xccv.modeltools.modeltools_window",
+             "service": "xccv.service.main",
+             "testing": "xccv.testing.testing_window",
+             "training": "xccv.training.training_window"})
+        # 每个平台 bat 都经 run.py 转发且平台名在映射内
+        import re
+
+        bats = [root / "run_main.bat"] + sorted(
+            (root / "scripts").glob("run_*.bat"))
+        self.assertGreaterEqual(len(bats), 9)
+        for bat in bats:
+            text = bat.read_text(encoding="ascii")
+            m = re.search(r"run\.py (\w+)", text)
+            self.assertIsNotNone(m, f"{bat.name} 未转发 run.py")
+            self.assertIn(m.group(1), mod.PLATFORMS)
+
+    def test_dry_run_prints_module_command(self):
+        import subprocess
+
+        root = Path(__file__).resolve().parents[1]
+        r = subprocess.run(
+            [sys.executable, str(root / "run.py"), "--dry-run", "testing"],
+            capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("-m xccv.testing.testing_window", r.stdout)
+
+    def test_unknown_platform_usage_exit(self):
+        import subprocess
+
+        root = Path(__file__).resolve().parents[1]
+        r = subprocess.run(
+            [sys.executable, str(root / "run.py"), "no_such"],
+            capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 2)
+
+
 class EngineLoadWeightsTest(unittest.TestCase):
     """.engine 元数据 str 不再做 .to(device)。"""
 
@@ -1078,6 +1131,284 @@ class DocReconcileDependencyTest(unittest.TestCase):
             doc_reconcile.check_dependency_matrix(root, problems)
             self.assertTrue(any("requirements.txt 不应包含 torch" in p
                                 for p in problems))
+
+
+class OvExportContractTest(unittest.TestCase):
+    """OpenVINO 导出/容器/路由契约（无需 openvino 运行库；重路径以替身驱动）。"""
+
+    def test_ovir_zip_roundtrip(self):
+        from xccv.engine.model_export import _ovir_zip
+        from xccv.engine.ov_runtime import unpack_ovir_zip
+
+        xml, bin_ = b"<xml/>" * 64, b"\x00bin" * 64
+        got_xml, got_bin, got_yaml = unpack_ovir_zip(_ovir_zip(xml, bin_))
+        self.assertEqual((got_xml, got_bin, got_yaml), (xml, bin_, b""))
+        got_xml, got_bin, got_yaml = unpack_ovir_zip(
+            _ovir_zip(xml, bin_, b"batch: 1\n"))
+        self.assertEqual((got_xml, got_bin, got_yaml),
+                         (xml, bin_, b"batch: 1\n"))
+
+    def test_export_yolo_openvino_packs_container(self):
+        """YOLO：ultralytics openvino 导出 → .ovir 容器（meta 与 zip 内容验证）。
+
+        替身按真实产物建模：ultralytics 产出 <stem>_openvino_model/ 目录，
+        IR 按权重主干命名（best.xml/best.bin，另有 metadata.yaml）。"""
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from xccv.engine import model_export
+        from xccv.engine.ov_runtime import unpack_ovir_zip
+
+        with tempfile.TemporaryDirectory() as td:
+            odir = Path(td) / "best_openvino_model"
+            odir.mkdir()
+            (odir / "best.xml").write_bytes(b"<xml/>")
+            (odir / "best.bin").write_bytes(b"BIN")
+            (odir / "metadata.yaml").write_bytes(b"meta")
+
+            class _FakeYOLO:
+                def __init__(self, path):
+                    pass
+
+                def export(self, format=None, imgsz=None, verbose=False, **k):
+                    return str(odir)
+
+            src = Path(td) / "best.pt"
+            src.write_bytes(b"x")
+            dst = Path(td) / "best.ovir"
+            with mock.patch("ultralytics.YOLO", _FakeYOLO):
+                model_export._export_yolo_openvino(
+                    src, dst, imgsz=640,
+                    meta={"kind": "yolo", "task": "detect", "classes": ["a"]})
+            self.assertTrue(dst.is_file())
+            meta, blob, extra = model_export.unpack_engine_blob(
+                dst.read_bytes())
+            self.assertEqual(meta["kind"], "yolo")
+            self.assertEqual(meta["backend"], "openvino")
+            self.assertEqual(meta["imgsz"], [640, 640])
+            self.assertEqual(extra, b"")
+            self.assertEqual(unpack_ovir_zip(blob),
+                             (b"<xml/>", b"BIN", b"meta"))
+
+    def test_export_yolo_openvino_missing_ir_clear_error(self):
+        """导出目录缺 IR 对时给出明确文案，不产生半截容器。"""
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from xccv.engine import model_export
+
+        with tempfile.TemporaryDirectory() as td:
+            odir = Path(td) / "best_openvino_model"
+            odir.mkdir()
+            (odir / "metadata.yaml").write_bytes(b"meta")
+
+            class _FakeYOLO:
+                def __init__(self, path):
+                    pass
+
+                def export(self, format=None, imgsz=None, verbose=False, **k):
+                    return str(odir)
+
+            src = Path(td) / "best.pt"
+            src.write_bytes(b"x")
+            dst = Path(td) / "best.ovir"
+            with mock.patch("ultralytics.YOLO", _FakeYOLO), \
+                    self.assertRaises(RuntimeError) as ctx:
+                model_export._export_yolo_openvino(src, dst, imgsz=640)
+            self.assertIn(".xml", str(ctx.exception))
+            self.assertFalse(dst.exists())
+            self.assertFalse(odir.exists())  # 中间目录随失败一并清理
+
+    def test_registry_routes_ovir_yolo_tmpdir(self):
+        """YOLO .ovir 解包临时目录以 _openvino_model 结尾（ultralytics 仅认
+        目录名含 _openvino_model 为 OpenVINO 格式），载荷为 model.xml/bin
+        加 metadata.yaml（未随包时按容器头合成回退）。"""
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from xccv.engine import model_export
+        from xccv.engine.models import registry
+
+        meta = {"kind": "yolo", "task": "detection", "classes": ["defect"],
+                "backend": "openvino", "imgsz": [640, 640]}
+        meta_yaml = b"task: detect\nbatch: 1\nnames:\n  0: defect\n"
+        path = Path(tempfile.mkdtemp()) / "best.ovir"
+        path.write_bytes(model_export.pack_engine_blob(
+            meta, model_export._ovir_zip(b"<xml/>", b"BIN", meta_yaml)))
+
+        class _StubYolo:
+            def __init__(self, *a, **k):
+                self.loaded_from = None
+                self.engine_meta = None
+
+            def load_weights(self, p):
+                self.loaded_from = Path(p)
+
+            def apply_engine_meta(self, meta):
+                self.engine_meta = meta
+
+        with mock.patch.object(registry, "YoloModel", _StubYolo):
+            m = registry.load_model(path, device="cpu")
+        self.assertIsInstance(m, _StubYolo)
+        self.assertTrue(str(m.loaded_from).endswith("_openvino_model"))
+        self.assertEqual((m.loaded_from / "model.xml").read_bytes(), b"<xml/>")
+        self.assertEqual((m.loaded_from / "model.bin").read_bytes(), b"BIN")
+        self.assertEqual(
+            (m.loaded_from / "metadata.yaml").read_bytes(), meta_yaml)
+        self.assertEqual(m.engine_meta["classes"], ["defect"])
+
+        # 未随包 metadata 的容器（旧形态）：按容器头合成回退
+        path2 = Path(tempfile.mkdtemp()) / "old.ovir"
+        path2.write_bytes(model_export.pack_engine_blob(
+            meta, model_export._ovir_zip(b"<xml/>", b"BIN")))
+        with mock.patch.object(registry, "YoloModel", _StubYolo):
+            registry.load_model(path2, device="cpu")
+        # 回退目录暂存于类外不可达——改由全新 stub 捕获
+        holder = []
+
+        class _CaptureYolo(_StubYolo):
+            def load_weights(self, p):
+                super().load_weights(p)
+                holder.append(Path(p))
+
+        with mock.patch.object(registry, "YoloModel", _CaptureYolo):
+            registry.load_model(path2, device="cpu")
+        got = (holder[-1] / "metadata.yaml").read_bytes().decode("utf-8")
+        self.assertIn("batch: 1", got)
+        self.assertIn("task: detect", got)
+        self.assertIn("stride: 32", got)
+        self.assertIn("0: 'defect'", got)
+
+    def test_registry_routes_ovir_classifier(self):
+        """.ovir 分类容器经 registry 路由到 OvClassifierModel（IR 替身）。"""
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from xccv.engine import model_export
+        from xccv.engine.models import registry
+
+        class _StubOvEngine:
+            def __init__(self, xml, bin_, device="AUTO"):
+                self.xml, self.bin = xml, bin_
+                self.input_names = ["images"]
+                self.output_names = ["logits"]
+                self.input_shape = (1, 3, 64, 64)
+
+        meta = {"kind": "classifier", "backend": "openvino",
+                "arch": "resnet18", "classes": ["a", "b"], "image_size": 64}
+        path = Path(tempfile.mkdtemp()) / "m.ovir"
+        path.write_bytes(model_export.pack_engine_blob(
+            meta, model_export._ovir_zip(b"<xml/>", b"BIN")))
+        with mock.patch("xccv.engine.ov_runtime._OvFeatureEngine",
+                        _StubOvEngine):
+            m = registry.load_model(path, device="cpu")
+        self.assertEqual(m.family, "ov-classifier")
+        self.assertEqual(m.classes, ["a", "b"])
+        self.assertEqual(m._engine.xml, b"<xml/>")
+        self.assertEqual(m._engine.bin, b"BIN")
+
+    def test_ovir_bad_meta_rejected(self):
+        """元数据缺失/非 OpenVINO 产物的 .ovir 明确拒绝。"""
+        import tempfile
+        from pathlib import Path
+
+        from xccv.engine import model_export
+        from xccv.engine.models import registry
+
+        path = Path(tempfile.mkdtemp()) / "bad.ovir"
+        path.write_bytes(model_export.pack_engine_blob(
+            {"kind": "yolo", "backend": "tensorrt"}, b"junk"))
+        with self.assertRaises(ValueError):
+            registry.load_model(path, device="cpu")
+
+    def test_ov_unavailable_message(self):
+        """未装 openvino 时给出中文指引（预期情况，纯文案不弹堆栈）。"""
+        from xccv.engine.ov_runtime import (
+            _OvFeatureEngine,
+            OvUnavailableError,
+            openvino_available,
+        )
+
+        if openvino_available():
+            self.skipTest("本机已安装 openvino：缺依赖分支无法覆盖")
+        with self.assertRaises(OvUnavailableError) as ctx:
+            _OvFeatureEngine(b"<xml/>", b"BIN")
+        self.assertIn("openvino", str(ctx.exception))
+
+    def test_ov_feature_engine_real_infer_smoke(self):
+        """真实 openvino 推理冒烟（装了 openvino 才跑）：最小 IR 经
+        _OvFeatureEngine 编译与推理，验证 CompiledModel.outputs 取输出路径。"""
+        import numpy as np
+
+        from xccv.engine.ov_runtime import _OvFeatureEngine, openvino_available
+
+        if not openvino_available():
+            self.skipTest("未安装 openvino：真实推理冒烟不可用")
+        xml = (
+            b'<?xml version="1.0"?>'
+            b'<net name="smoke" version="10"><layers>'
+            b'<layer id="0" name="feat_in" type="Parameter" version="opset1">'
+            b'<data element_type="f32" shape="1,4"/>'
+            b'<output><port id="0" precision="FP32">'
+            b'<dim>1</dim><dim>4</dim></port></output></layer>'
+            b'<layer id="1" name="feat_out" type="Result" version="opset1">'
+            b'<input><port id="0" precision="FP32">'
+            b'<dim>1</dim><dim>4</dim></port></input></layer>'
+            b'</layers>'
+            b'<edges><edge from-layer="0" from-port="0" '
+            b'to-layer="1" to-port="0"/></edges></net>')
+        eng = _OvFeatureEngine(xml, b"", device="CPU")
+        self.assertEqual(eng.input_shape, (1, 4))
+        x = np.array([[1.0, 2.0, 3.0, 4.0]], dtype=np.float32)
+        outs = eng.infer({eng.input_names[0]: x})
+        self.assertEqual(len(outs), 1)
+        arr = np.asarray(list(outs.values())[0])
+        np.testing.assert_allclose(arr, x, rtol=1e-6)
+
+    def test_export_yolo_openvino_real_ultralytics_smoke(self):
+        """真实 ultralytics 导出冒烟（装了 openvino 才跑）：yaml 建模 →
+        真实 openvino 导出 → 容器打包与中间目录清理（复刻产线 _export_yolo_
+        openvino 全路径，imgsz=320 控制耗时）。"""
+        import os
+        import shutil
+        import tempfile
+        from pathlib import Path
+
+        import ultralytics
+
+        from xccv.engine import model_export
+        from xccv.engine.ov_runtime import openvino_available, unpack_ovir_zip
+
+        if not openvino_available():
+            self.skipTest("未安装 openvino：真实导出冒烟不可用")
+        src_yaml = (Path(ultralytics.__file__).parent / "cfg" / "models"
+                    / "11" / "yolo11.yaml")
+        if not src_yaml.is_file():
+            self.skipTest("ultralytics 配置目录无 yolo11.yaml")
+        cwd = os.getcwd()
+        with tempfile.TemporaryDirectory() as td:
+            os.chdir(td)
+            try:
+                work = Path(td) / "best.yaml"
+                shutil.copy(src_yaml, work)
+                dst = Path(td) / "best.ovir"
+                model_export._export_yolo_openvino(
+                    work, dst, imgsz=320,
+                    meta={"kind": "yolo", "task": "detect", "classes": ["a"]})
+                self.assertTrue(dst.is_file())
+                xml, bin_, meta_yaml = unpack_ovir_zip(
+                    model_export.unpack_engine_blob(dst.read_bytes())[1])
+                self.assertEqual(xml[:5], b"<?xml")
+                self.assertGreater(len(bin_), 0)
+                self.assertIn(b"batch:", meta_yaml)  # ultralytics 随包 metadata
+                # 产物目录名 = 主干_openvino_model；打包成功后已清理
+                self.assertFalse((Path(td) / "best_openvino_model").exists())
+            finally:
+                os.chdir(cwd)
 
 if __name__ == '__main__':
     unittest.main()

@@ -25,7 +25,7 @@ from ..dataset.converters import _clipped_bbox, _seg_points, shift_shapes
 from ..dataset.transforms import maybe_apply_ops
 from ..io_utils import imread_unicode
 from ..metrics.detection import detection_confusion_matrix
-from ..metrics.per_class import coco_per_class_ap50
+from ..metrics.loose import loose_bbox_metrics
 from .modules import CBAM, replace_convs_with_dcn
 from .base import BaseModel, Prediction, TrainConfig, TrainReporter, negative_fp_stats
 
@@ -75,6 +75,44 @@ class RcnnDataset(Dataset):
         """读图（灰度模式转灰再复制 3 通道，下游增强/张量化零改动）。"""
         return imread_unicode(path, color=not self._grayscale)
 
+    def _collect_shape(self, sh, ci: int, w: int, h: int,
+                       boxes, labels, areas, masks) -> None:
+        """单个有效 shape 追加训练目标（框/类别/面积/掩码）。
+
+        掩码按传入画布尺寸 (w, h) 计算；无效轮廓占位零掩码，
+        保持空目标图的 maskrcnn 训练协议。
+        """
+        bbox = _clipped_bbox(sh, w, h)
+        if bbox is None:
+            return
+        boxes.append(bbox)
+        labels.append(ci + 1)  # torchvision 0 号是背景
+        areas.append((bbox[2] - bbox[0]) * (bbox[3] - bbox[1]))
+        if self.with_masks:
+            pts = _seg_points(sh, w, h)
+            if pts is None:
+                masks.append(torch.zeros((h, w), dtype=torch.uint8))
+            else:
+                rles = maskUtils.frPyObjects([[c for p in pts for c in p]], h, w)
+                rle = maskUtils.merge(rles)
+                masks.append(torch.from_numpy(maskUtils.decode(rle)))
+
+    @staticmethod
+    def _make_target(boxes, labels, areas, masks, index: int,
+                     with_masks: bool, h: int, w: int) -> dict:
+        """四列表组装 torchvision 训练目标（image_id 从 1 起，与内存 COCO GT 对齐）。"""
+        target = {
+            "boxes": torch.tensor(boxes, dtype=torch.float32).reshape(-1, 4),
+            "labels": torch.tensor(labels, dtype=torch.int64),
+            "image_id": torch.tensor([index + 1]),
+            "area": torch.tensor(areas, dtype=torch.float32),
+            "iscrowd": torch.zeros(len(labels), dtype=torch.int64),
+        }
+        if with_masks:  # 空目标图也要有空的 masks 张量（maskrcnn 训练协议）
+            target["masks"] = (torch.stack(masks).to(torch.uint8) if masks
+                               else torch.zeros((0, h, w), dtype=torch.uint8))
+        return target
+
     def __getitem__(self, index: int):
         if self._entries is not None:
             return self._getitem_tiled(index)
@@ -91,34 +129,12 @@ class RcnnDataset(Dataset):
 
         boxes, labels, areas, masks = [], [], [], []
         for sh in shapes:
-            bbox = _clipped_bbox(sh, w, h)
             ci = self.classes.index(sh.label) if sh.label in self.classes else -1
-            if bbox is None or ci < 0:
+            if ci < 0:
                 continue
-            x1, y1, x2, y2 = bbox
-            boxes.append([x1, y1, x2, y2])
-            labels.append(ci + 1)  # torchvision 0 号是背景
-            areas.append((x2 - x1) * (y2 - y1))
-            if self.with_masks:
-                pts = _seg_points(sh, w, h)
-                if pts is None:
-                    masks.append(torch.zeros((h, w), dtype=torch.uint8))
-                else:
-                    rles = maskUtils.frPyObjects([[c for p in pts for c in p]], h, w)
-                    rle = maskUtils.merge(rles)
-                    masks.append(torch.from_numpy(maskUtils.decode(rle)))
-
-        target = {
-            "boxes": torch.tensor(boxes, dtype=torch.float32).reshape(-1, 4),
-            "labels": torch.tensor(labels, dtype=torch.int64),
-            "image_id": torch.tensor([index + 1]),
-            "area": torch.tensor(areas, dtype=torch.float32),
-            "iscrowd": torch.zeros(len(labels), dtype=torch.int64),
-        }
-        if self.with_masks:  # 空目标图也要有空的 masks 张量（maskrcnn 训练协议）
-            target["masks"] = (torch.stack(masks).to(torch.uint8) if masks
-                               else torch.zeros((0, h, w), dtype=torch.uint8))
-        return img, target
+            self._collect_shape(sh, ci, w, h, boxes, labels, areas, masks)
+        return img, self._make_target(boxes, labels, areas, masks, index,
+                                      self.with_masks, h, w)
 
     def _getitem_tiled(self, index: int):
         """切图条目：加载整图→在线增强（画布口径）→裁 tile→标签
@@ -181,37 +197,9 @@ class RcnnDataset(Dataset):
             ci, sh = metas[raw_i]
             # 标签几何在【tile 本地坐标】内重算：无增强即原坐标减偏移，
             # 几何增强后为本地点同步变换结果，两种情况均与 crop 对齐
-            bbox = _clipped_bbox(sh, cw, ch)
-            if bbox is None:
-                continue
-            boxes.append(bbox)
-            labels.append(ci + 1)
-            areas.append((bbox[2] - bbox[0]) * (bbox[3] - bbox[1]))
-            if self.with_masks:
-                pts = _seg_points(sh, cw, ch)
-                if pts is None:
-                    masks.append(torch.zeros((th, tw), dtype=torch.uint8))
-                else:
-                    # _seg_points 返回 [[x,y], ...] 点对列表（原按
-                    # "多边形列表"双层解包抛 cannot unpack float，
-                    # 切图+分割组合从未跑通）
-                    flat = [c for p in pts for c in p]
-                    rles = maskUtils.frPyObjects([flat], th, tw)
-                    rle = maskUtils.merge(rles)
-                    masks.append(torch.from_numpy(maskUtils.decode(rle)))
-
-        target = {
-            "boxes": torch.tensor(boxes, dtype=torch.float32).reshape(-1, 4),
-            "labels": torch.tensor(labels, dtype=torch.int64),
-            "image_id": torch.tensor([index + 1]),
-            "area": torch.tensor(areas, dtype=torch.float32),
-            "iscrowd": torch.zeros(len(labels), dtype=torch.int64),
-        }
-        if self.with_masks:
-            target["masks"] = (torch.stack(masks).to(torch.uint8) if masks
-                               else torch.zeros((0, th, tw),
-                                                dtype=torch.uint8))
-        return img, target
+            self._collect_shape(sh, ci, cw, ch, boxes, labels, areas, masks)
+        return img, self._make_target(boxes, labels, areas, masks, index,
+                                      self.with_masks, th, tw)
 
 
 def memory_coco(samples, classes: list[str], task: str) -> COCO:
@@ -1162,37 +1150,11 @@ class RCNNModel(BaseModel):
             prefix = "" if iou_type == "bbox" else "mask_"
             out[f"{prefix}map50"] = _sane(ev.stats[1])
             out[f"{prefix}map50_95"] = _sane(ev.stats[0])
-        # 宽松口径：IoU 阈值 {0.10, 0.25, 0.50} 三档 AP 平均（比 COCO 的
+        # 宽松口径：IoU 阈值 {0.10,0.25,0.50} 三档 AP 平均（比 COCO 的
         # [0.50:0.95] 十档平均宽松得多，工业缺陷框匹配更宽容）；
-        # COCO 标准口径照常并存。
-        ev = COCOeval(coco_gt, coco_dt, iouType="bbox")
-        ev.params.iouThrs = np.array([0.10, 0.25, 0.50])
-        ev.evaluate()
-        ev.accumulate()
-        ev.summarize()
-        # stats 槽位固定对应 IoU .5/.75 摘要，自定义 iouThrs 下语义失效
-        # （曾把 map10 读成 -1→0、mar_loose 读成 AP@0.5）——逐档直接取
-        # precision/recall 数组（area=all、maxDets=100）
-        if ev.eval is None:  # 无有效评估组合（如验证集无 GT）
-            out.update(map_loose=0.0, map10=0.0, map25=0.0, mar_loose=0.0)
-            out["per_class_ap50"] = []
-            return out
-        prec = ev.eval["precision"]  # [T,R,K,A,M]
-        rec = ev.eval["recall"]      # [T,K,A,M]
-
-        def _avg(arr: np.ndarray) -> float:
-            v = arr[arr > -1]
-            return float(v.mean()) if v.size else 0.0
-
-        aps = [_avg(prec[t, :, :, 0, -1]) for t in range(3)]
-        ars = [_avg(rec[t, :, 0, -1]) for t in range(3)]
-        out["map10"] = _sane(aps[0])
-        out["map25"] = _sane(aps[1])
-        out["map_loose"] = _sane(sum(aps) / 3.0)
-        out["mar_loose"] = _sane(sum(ars) / 3.0)
-        # 逐类 AP@50——取宽松评估数组 IoU 0.50 档（area=all、
-        # maxDets=末档，与标准 map50 同口径），仅 additive 不影响既有键
-        out["per_class_ap50"] = coco_per_class_ap50(prec)
+        # COCO 标准口径照常并存。逐类 AP@50 取宽松数组 IoU 0.50 档
+        # （与标准 map50 同口径）。
+        out.update(loose_bbox_metrics(coco_gt, dets, per_class=True))
         return out
 
     def _collect_detections(self, vloader) -> list:

@@ -1,0 +1,13 @@
+# 本地提交前钩子：ruff 静态检查 + black 格式化变更文件。
+# 仓库级豁免见 pyproject.toml [tool.ruff] / [tool.black]；
+# 存量违规基线见 tools/run_lint.py（CI 增量门），本地钩子不跑基线对账。
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff
+        args: [--no-fix]
+  - repo: https://github.com/psf/black
+    rev: 26.10.1
+    hooks:
+      - id: black

@@ -290,34 +290,47 @@ class ServiceStartCommandTest(unittest.TestCase):
     """编译安装态推理服务必须走 importlib（-m 在 .pyd 下秒退）。"""
 
     def test_importlib_start_and_log_redirect(self):
-        """服务启动一律 importlib 形式（.pyd 下 -m 秒退）+ 日志落盘。"""
-        import xccv.deploy_platform as dp
+        """真实启动路径：命令为 importlib 直调（无 -m 形态），stdio 重定向到
+        platform_data/logs/service.log（日志目录自动创建，导入期崩溃也留痕）。"""
+        import socket
+        import subprocess
 
-        src = Path(dp.__file__).read_text(encoding="utf-8")
-        self.assertIn("importlib.import_module('xccv.service.main').main()", src)
-        self.assertNotIn('"-m", "xccv.service.main"', src)   # 移除 -m 形式
-        self.assertIn("stdout=logf", src)                    # 日志落盘（不再 DEVNULL）
-        self.assertIn("stderr=subprocess.STDOUT", src)
-        self.assertIn("service.log", src)
-        self.assertIn("mkdir(parents=True, exist_ok=True)", src)
+        from xccv.deploy_platform import ServicePanel, app_root
 
-    def test_log_redirect_targets_service_log(self):
-        import xccv.deploy_platform as dp
-
-        src = Path(dp.__file__).read_text(encoding="utf-8")
-        self.assertIn('service.log', src)
-        self.assertIn('mkdir(parents=True, exist_ok=True)', src)
+        _app()
+        blocker = socket.socket()
+        blocker.bind(("127.0.0.1", 0))
+        free_port = blocker.getsockname()[1]
+        blocker.close()
+        page = ServicePanel()
+        self.addCleanup(page.deleteLater)
+        page.host_combo.setCurrentText("127.0.0.1")
+        page.port_spin.setValue(free_port)
+        page._service_ok = False
+        with mock.patch("xccv.deploy_platform._service_exe_frozen",
+                        return_value=None), \
+                mock.patch("xccv.deploy_platform._save_service_cfg"), \
+                mock.patch("xccv.gpu_monitor.query_gpu", return_value=None), \
+                mock.patch("xccv.deploy_platform.subprocess.Popen") as mp:
+            mp.return_value.poll.return_value = None   # 看门狗视角进程存活
+            page._start_service()
+        self.assertIsNotNone(page._proc)
+        (cmd,), kwargs = mp.call_args
+        self.assertNotIn("-m", cmd)
+        self.assertIn("importlib.import_module('xccv.service.main').main()",
+                      cmd[cmd.index("-c") + 1])
+        logf = kwargs["stdout"]
+        try:
+            self.assertEqual(Path(logf.name).name, "service.log")
+            self.assertEqual(kwargs["stderr"], subprocess.STDOUT)
+            self.assertEqual(kwargs["stdin"], subprocess.DEVNULL)
+        finally:
+            logf.close()
+        self.assertTrue((app_root() / "platform_data" / "logs").is_dir())
 
 
 class ModelLoadProbeTest(unittest.TestCase):
     """模型加载窗口独立模式不得写死"运行中"。"""
-
-    def test_service_state_probes_in_standalone(self):
-        import xccv.deploy_platform as dp
-
-        src = Path(dp.__file__).read_text(encoding="utf-8")
-        self.assertIn("_probe_service", src)
-        self.assertNotIn("return True, \"\"   # 独立模式不预判", src)
 
     def test_probe_returns_false_when_port_closed(self):
         from xccv.deploy_platform import ModelServiceWindow
@@ -332,43 +345,89 @@ class ModelLoadProbeTest(unittest.TestCase):
 
 
 class FlowRunGuardTest(unittest.TestCase):
-    """流程图空运行——选图守卫必须先于模型加载。"""
+    """流程图空运行——选图守卫必须先于模型加载。
 
-    def test_guard_precedes_model_load(self):
-        import xccv.flow_platform as fp
+    用 MagicMock 作 self 调未绑定方法（同 test_ann_shell.FlowPageXcvRunTest
+    口径：不构造真实 FlowPage，避免测试进程析构原生崩溃）。
+    """
 
-        src = Path(fp.__file__).read_text(encoding="utf-8")
-        run = src[src.index("def _run_flow(self):"):src.index("def _pack_flow")]
-        img_guard = run.index("img_path = self._selected_image()")
-        model_load = run.index("self._resolve_model(flow)")
-        self.assertLess(img_guard, model_load)
-        self.assertIn("_pick_image_dialog", run)   # 兜底文件选择器
+    _LEGACY_FLOW = {"last_node_id": 0, "last_link_id": 0,
+                    "nodes": [], "links": []}   # 无 xccv2/ 节点 → 旧链分支
+
+    def test_no_image_selected_skips_model_load(self):
+        """未选图：弹选图对话框兜底，模型加载绝不发生（守卫先于加载）。"""
+        from xccv.flow_platform import FlowPage
+
+        page = mock.MagicMock()
+        page._require_flow.return_value = Path("f.json")
+        page._read_flow.return_value = self._LEGACY_FLOW
+        page._selected_image.return_value = None
+        page._pick_image_dialog.return_value = None   # 用户取消也不加载
+        with mock.patch("xccv.flow_platform.QMessageBox.question",
+                        return_value=QtWidgets.QMessageBox.Yes):
+            FlowPage._run_flow(page)
+        page._pick_image_dialog.assert_called_once()
+        page._resolve_model.assert_not_called()
+
+    def test_selected_image_resolves_model(self):
+        """已选图：正常走到模型加载（守卫不误拦）。"""
+        from xccv.flow_platform import FlowPage
+
+        page = mock.MagicMock()
+        page._require_flow.return_value = Path("f.json")
+        page._read_flow.return_value = self._LEGACY_FLOW
+        page._is_xcv_flow.return_value = False   # 旧链分支
+        page._selected_image.return_value = Path("img.png")
+        with mock.patch("xccv.flow_platform.imread_unicode", return_value=None):
+            FlowPage._run_flow(page)
+        page._resolve_model.assert_called_once()
 
 
 class AiBannerTest(unittest.TestCase):
-    """AI 等待横幅——加载中显示、就绪收起。"""
+    """AI 等待横幅——加载中显示、就绪/失败/普通消息收起。
 
-    def _win(self):
-        from labelme.app import MainWindow
+    用最小 QMainWindow 宿主真调 MainWindow._on_ai_banner（不构造完整
+    标注窗口：重模块导入顺序会改变 sip 托管，测试进程退出期原生崩溃）。
+    """
 
-        # 直接构造过重：用最小替身验证判定逻辑
-        class _Stub:
-            pass
+    @classmethod
+    def setUpClass(cls):
+        _app()
 
-        w = _Stub()
-        w._ai_banner = None
-        return w
+    def _host(self):
+        host = QtWidgets.QMainWindow()
+        host._ai_banner = None
+        self.addCleanup(host.close)
+        return host
 
     def test_wait_words_shown_and_ready_hides(self):
-        from xccv.annotation import ai_assist  # noqa: F401  触发依赖链检查
-        import labelme.app as la
+        from labelme.app import MainWindow
 
-        src = Path(la.__file__).read_text(encoding="utf-8")
-        self.assertIn("_on_ai_banner", src)
-        self.assertIn("加载中", src)
-        self.assertIn("aiWaitBanner", src)
-        # 就绪路径收起横幅
-        self.assertIn("self._on_ai_banner(None, None)", src)
+        host = self._host()
+        MainWindow._on_ai_banner(host, "AI 模型加载中…", None)
+        banner = host._ai_banner
+        self.assertIsNotNone(banner)
+        self.assertEqual(banner.objectName(), "aiWaitBanner")
+        self.assertTrue(banner.isVisibleTo(host))
+        self.assertIn("加载中", banner.text())
+        MainWindow._on_ai_banner(host, None, None)   # 就绪路径收起
+        self.assertFalse(banner.isVisibleTo(host))
+
+    def test_plain_and_failure_messages_hide_banner(self):
+        from labelme.app import MainWindow
+
+        host = self._host()
+        MainWindow._on_ai_banner(host, "AI 模型加载中…", None)
+        self.assertTrue(host._ai_banner.isVisibleTo(host))
+        # 普通消息不属等待词：横幅收起
+        MainWindow._on_ai_banner(host, "普通提示", None)
+        self.assertFalse(host._ai_banner.isVisibleTo(host))
+        # 失败文本：横幅保持收起且走状态栏展示
+        sb = mock.MagicMock()
+        with mock.patch.object(host, "statusBar", return_value=sb):
+            MainWindow._on_ai_banner(host, None, "AI 模型加载失败：boom")
+        self.assertFalse(host._ai_banner.isVisibleTo(host))
+        sb.showMessage.assert_called_once()
 
 
 class PlatformMessageHookTest(unittest.TestCase):
@@ -478,11 +537,38 @@ class WinQosTest(unittest.TestCase):
         m.assert_called_once()
 
     def test_main_and_service_entries_opt_out(self):
-        """主界面与推理服务入口同样声明（源码锁：两处均为进程入口）。"""
-        app_src = (Path(__file__).resolve().parents[1] / "xccv" / "app.py").read_text(encoding="utf-8")
-        svc_src = (Path(__file__).resolve().parents[1] / "xccv" / "service" / "main.py").read_text(encoding="utf-8")
-        self.assertIn("opt_out_power_throttling()", app_src)
-        self.assertIn("opt_out_power_throttling()", svc_src)
+        """主界面与推理服务入口同样声明 HighQoS（真实调用入口函数验证）。
+
+        app.main 以「已有实例转发后退出」路径驱动（opt_out 之后的重活全部
+        不会发生）；service.main 打桩 uvicorn.Server（不真起服务）。
+        """
+        from xccv import app as app_mod
+        from xccv.service import main as svc_main
+        from xccv.service.config import ServiceConfig
+
+        _ = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        with mock.patch("sys.argv", ["x"]), \
+                mock.patch("xccv.taskbar.set_process_app_user_model_id"), \
+                mock.patch("xccv.win_qos.opt_out_power_throttling",
+                           return_value=True) as m_app, \
+                mock.patch("xccv.logsetup.setup_logging"), \
+                mock.patch("xccv.app.install_excepthook"), \
+                mock.patch("xccv.single_instance.already_running",
+                           return_value=True):
+            with self.assertRaises(SystemExit):
+                app_mod.main()
+        m_app.assert_called_once()
+
+        cfg = ServiceConfig(api_key="unit-test-key",
+                            metrics_key="unit-test-metrics")
+        with mock.patch("xccv.service.main.load_config", return_value=cfg), \
+                mock.patch("xccv.service.main.setup_logging"), \
+                mock.patch("xccv.win_qos.opt_out_power_throttling",
+                           return_value=True) as m_svc, \
+                mock.patch("xccv.gui_utils.install_excepthook"), \
+                mock.patch("uvicorn.Server"):
+            svc_main.main([])
+        m_svc.assert_called_once()
 
 if __name__ == '__main__':
     unittest.main()

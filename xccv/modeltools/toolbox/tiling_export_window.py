@@ -54,28 +54,24 @@ class TilingExportWindow(DataToolWindow):
         self.tile_spin = NoWheelSpin()
         self.tile_spin.setRange(128, 4096)
         self.tile_spin.setValue(TILE_DEFAULT)
-        self.tile_spin
         form.addRow(tr("tile 边长（像素）"), self.tile_spin)
 
         self.overlap_spin = NoWheelDoubleSpin()
         self.overlap_spin.setRange(0.0, 0.9)
         self.overlap_spin.setSingleStep(0.05)
         self.overlap_spin.setValue(OVERLAP_DEFAULT)
-        self.overlap_spin
         form.addRow(tr("相邻重叠率"), self.overlap_spin)
 
         self.bg_spin = NoWheelDoubleSpin()
         self.bg_spin.setRange(0.0, 1.0)
         self.bg_spin.setSingleStep(0.05)
         self.bg_spin.setValue(BG_KEEP_DEFAULT)
-        self.bg_spin
         form.addRow(tr("背景 tile 保留率"), self.bg_spin)
 
         self.vis_spin = NoWheelDoubleSpin()
         self.vis_spin.setRange(0.0, 1.0)
         self.vis_spin.setSingleStep(0.05)
         self.vis_spin.setValue(MIN_VIS_DEFAULT)
-        self.vis_spin
         form.addRow(tr("目标最小可见率"), self.vis_spin)
 
         self.full_box = QCheckBox(tr("同时导出整图副本"))

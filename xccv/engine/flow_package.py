@@ -24,7 +24,7 @@ MODEL_PARAM_KEYS = ("model_file", "model_path")
 MAX_JSON_BYTES = 64 * 1024 * 1024
 MAX_MEMBERS = 128
 MAX_TOTAL_BYTES = 8 * 1024 * 1024 * 1024
-ALLOWED_MODEL_SUFFIXES = (".pt", ".engine", ".onnx")
+ALLOWED_MODEL_SUFFIXES = (".pt", ".engine", ".ovir", ".onnx")
 
 
 def _check_member_name(name: str) -> None:
