@@ -911,6 +911,8 @@ class VcRuntimeContractTest(unittest.TestCase):
             self.assertTrue((qt5_bin / "msvcp140.dll").is_file(),
                             "系统侧缺失时不得停用 wheel 旧库")
 
+    @unittest.skipUnless(sys.platform == "win32",
+                         "DLL 文件版本比较为 Windows 行为（Linux 上归未知、按语义不动）")
     def test_neutralize_idempotent_after_reinstall(self):
         """重装依赖还原旧 DLL 后重跑：停用件覆盖替换，不抛异常不残留双份。"""
         import os
