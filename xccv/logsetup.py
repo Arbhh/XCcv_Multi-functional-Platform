@@ -9,7 +9,9 @@
 """
 
 import logging
+import os
 import sys
+from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -27,6 +29,42 @@ def logs_dir() -> Path:
     return crash_log_path().parent
 
 
+class _ResilientRotatingHandler(RotatingFileHandler):
+    """轮转失败降级的日志处理器。
+
+    目标文件被其他进程占用（如历史 GUI 句柄、杀毒扫描）时，标准
+    RotatingFileHandler 的改名会失败并从此静默丢日志——本实现改为
+    切换到带时间戳的新文件继续记录并写一条告警，旧文件保留不动；
+    新文件超限时按正常轮转继续。
+    """
+
+    def doRollover(self):
+        try:
+            super().doRollover()
+            return
+        except OSError:
+            # 目标被占用（PermissionError 等 OSError 族）→ 降级切新文件
+            try:
+                if self.stream:
+                    self.stream.close()
+            except OSError as exc:
+                logging.getLogger(__name__).debug("旧日志流关闭失败: %s", exc)
+            p = Path(self.baseFilename)
+            fallback = p.with_name(
+                f"{p.stem}_{datetime.now().strftime('%Y%m%d_%H%M%S')}{p.suffix}")
+            self.baseFilename = os.fspath(fallback)
+            self.stream = self._open()
+            # 告警直写新文件（轮转路径不走 emit，避免 LogRecord 依赖与重入）
+            try:
+                stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                self.stream.write(
+                    f"{stamp}  WARNING  [logsetup]  "
+                    f"日志轮转失败，已切换新文件继续记录: {fallback.name}\n")
+                self.stream.flush()
+            except OSError as exc:
+                logging.getLogger(__name__).debug("降级告警写入失败: %s", exc)
+
+
 def setup_logging(platform: str, console_level: int = logging.WARNING) -> Path:
     """初始化根日志器并写会话分隔头；返回日志文件路径。重复调用安全。"""
     global _configured, _fault_file
@@ -34,7 +72,7 @@ def setup_logging(platform: str, console_level: int = logging.WARNING) -> Path:
     root.setLevel(logging.INFO)
     log_file = logs_dir() / f"{platform}.log"
     if not _configured:
-        file_handler = RotatingFileHandler(
+        file_handler = _ResilientRotatingHandler(
             log_file, maxBytes=5 * 1024 * 1024, backupCount=4, encoding="utf-8")
         file_handler.setFormatter(logging.Formatter(_FMT_FILE))
         root.addHandler(file_handler)

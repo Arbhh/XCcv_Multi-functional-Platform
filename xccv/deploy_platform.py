@@ -130,6 +130,18 @@ def _save_service_cfg(cfg) -> None:
     save_config(cfg)
 
 
+def _load_service_cfg_safe() -> tuple:
+    """(cfg, 错误文本|None)：配置损坏时界面按默认值展示（文件已备份，
+    服务启动侧仍拒启动）——部署页可开、可看，不落裸异常。"""
+    from .service.config import ServiceConfig, load_config
+
+    try:
+        return load_config(), None
+    except RuntimeError as e:
+        log.warning("服务配置损坏：界面按默认值展示", exc_info=True)
+        return ServiceConfig(), str(e)
+
+
 def _service_exe_frozen() -> Path | None:
     """打包态的独立服务 exe（在安装根；开发态返回 None）。"""
     exe = Path(sys.prefix).resolve().parent / "XCcv推理服务.exe"
@@ -528,7 +540,7 @@ class ServicePanel(QWidget, _HttpMixin):
         self._build_thread: _DemoBuildThread | None = None
         self._island = None
         self._init_http()
-        self._cfg = _load_service_cfg()
+        self._cfg, self._cfg_error = _load_service_cfg_safe()
         self._nam = QNetworkAccessManager(self)
         self._watchdog_left = 0
         self._wait_restarts = 0
@@ -944,7 +956,17 @@ class ServicePanel(QWidget, _HttpMixin):
                 f"{tr('端口')} {self.port_spin.value()} "
                 f"{tr('已被占用：可能是旧的推理服务残留。请更换端口，或在任务管理器结束旧 python 进程后重试')}")
             return
-        self._cfg = _load_service_cfg()
+        if self._cfg_error:
+            # 先重读一次：用户可能已按指引修复配置文件（修复后无需重启界面）
+            self._cfg, self._cfg_error = _load_service_cfg_safe()
+            if self._cfg_error:
+                QMessageBox.critical(self, tr("启动服务失败"), self._cfg_error)
+                return
+        else:
+            self._cfg, self._cfg_error = _load_service_cfg_safe()
+            if self._cfg_error:
+                QMessageBox.critical(self, tr("启动服务失败"), self._cfg_error)
+                return
         self._cfg.host = host
         self._cfg.port = self.port_spin.value()
         _save_service_cfg(self._cfg)
@@ -968,10 +990,15 @@ class ServicePanel(QWidget, _HttpMixin):
             log_dir.mkdir(parents=True, exist_ok=True)
             logf = open(log_dir / "service.log", "a", encoding="utf-8",
                         errors="replace")
-            self._proc = subprocess.Popen(
-                cmd, creationflags=flags, cwd=str(app_root()),
-                stdin=subprocess.DEVNULL, stdout=logf,
-                stderr=subprocess.STDOUT)
+            try:
+                self._proc = subprocess.Popen(
+                    cmd, creationflags=flags, cwd=str(app_root()),
+                    stdin=subprocess.DEVNULL, stdout=logf,
+                    stderr=subprocess.STDOUT)
+            finally:
+                # 子进程已继承该句柄；GUI 侧立即释放，避免占用文件导致
+                # 服务进程内日志轮转失败与连续启停句柄累积
+                logf.close()
         except Exception as e:
             log.warning("推理服务启动失败（已弹窗提示）: %s", e, exc_info=True)
             from .i18n import tr
@@ -993,13 +1020,18 @@ class ServicePanel(QWidget, _HttpMixin):
         """单次 nvidia-smi 查询刷新 GPU 状态行（不可用即隐藏并停表）。"""
         from .gpu_monitor import format_gpu_line, query_gpu
 
-        info = query_gpu()
-        if info is None:
+        try:
+            info = query_gpu()
+            if info is None:
+                self.gpu_label.setVisible(False)
+                self._gpu_timer.stop()
+                return
+            self.gpu_label.setText(format_gpu_line(info))
+            self.gpu_label.setVisible(True)
+        except Exception:
+            log.warning("GPU 状态行刷新失败（已隐藏该行）", exc_info=True)
             self.gpu_label.setVisible(False)
             self._gpu_timer.stop()
-            return
-        self.gpu_label.setText(format_gpu_line(info))
-        self.gpu_label.setVisible(True)
 
     def _watchdog(self):
         if not self._watchdog_left:
@@ -1149,7 +1181,10 @@ class ServicePanel(QWidget, _HttpMixin):
                 tr("旧的 Key 将立即失效，已接入的 C# 端需要更新。")
                 + tr("服务运行中会自动重启生效。继续吗？")) != QMessageBox.Yes:
             return
-        self._cfg = _load_service_cfg()
+        self._cfg, cfg_err = _load_service_cfg_safe()
+        if cfg_err:
+            QMessageBox.critical(self, tr("重新生成 API Key"), cfg_err)
+            return
         self._cfg.port = self.port_spin.value()
         self._cfg.api_key = generate_api_key()
         _save_service_cfg(self._cfg)

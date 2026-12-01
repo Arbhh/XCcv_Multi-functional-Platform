@@ -21,6 +21,12 @@ if __name__ == "__main__":  # -m 直启先亮加载中界面，再做下方重�
 # QtWebEngine 早期初始化（与 platform_entry 同理，主界面也可能派生工具流程）
 import logging
 log = logging.getLogger(__name__)
+
+# VC++ 运行库预载必须先于下方任何 PyQt5 导入（机理见 xccv/vc_runtime.py）
+from .vc_runtime import preload as _vc_preload
+
+_vc_preload()
+
 from PyQt5.QtCore import Qt as _Qt
 from PyQt5.QtWidgets import QApplication as _QApp
 

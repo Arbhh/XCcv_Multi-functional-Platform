@@ -49,13 +49,22 @@ def _f(v: str) -> float | None:
         return None
 
 
+def _num(v, unit: str = "") -> str:
+    """数值渲染：None（nvidia-smi [N/A]）以"—"占位，不参与格式化。"""
+    if isinstance(v, (int, float)):
+        return f"{v:.0f}{unit}"
+    return "—"
+
+
 def format_gpu_line(info: dict) -> str:
-    """dict → 一行 UI 文案（P6/P8 掉频提示）。"""
+    """dict → 一行 UI 文案（P6/P8 掉频提示）；字段缺失/不可解析时不抛错。"""
     warn = ""
     p = str(info.get("pstate") or "").upper()
     if p in ("P6", "P8", "P10", "P12"):
         warn = "　⚠ 疑似掉频（性能状态偏低，查电源/驱动设置）"
-    return (f"GPU：性能状态 {info.get('pstate')}　温度 {info.get('temp_c'):.0f}℃"
-            f"　功耗 {info.get('power_w'):.0f}W　利用率 {info.get('util_pct'):.0f}%"
-            f"　SM 频率 {info.get('sm_mhz'):.0f}MHz{warn}")
+    return (f"GPU：性能状态 {info.get('pstate') or '—'}"
+            f"　温度 {_num(info.get('temp_c'))}℃"
+            f"　功耗 {_num(info.get('power_w'))}W"
+            f"　利用率 {_num(info.get('util_pct'))}%"
+            f"　SM 频率 {_num(info.get('sm_mhz'))}MHz{warn}")
 

@@ -10,6 +10,12 @@ import sys
 import logging
 log = logging.getLogger(__name__)
 
+# VC++ 运行库预载必须先于下方任何 PyQt5 导入（机理见 xccv/vc_runtime.py）；
+# python -m 直启时本模块是首个 xccv 导入点，不经过包 __init__ 的场景在此补齐
+from .vc_runtime import preload as _vc_preload
+
+_vc_preload()
+
 # QtWebEngine 硬性约束：必须在 QApplication 创建前导入/初始化
 # （测试平台加载 .xvap 流程包、模型工具流程图编辑器都依赖它）。
 # 必须发生在本模块导入时——各平台的 QApplication 都在 run_platform 内才创建。
