@@ -2,7 +2,7 @@
 # 运行环境以 requirements.txt 为准（含 torch 安装源说明），本文件不参与 pip 安装。
 [project]
 name = "xccv-multi-functional-platform"
-version = "0.8.4"
+version = "0.8.5"
 description = "XCcv Multi-functional Platform：离线工业视觉平台（标注 / 训练 / 测试 / 部署服务 / 模型工具 / 流程图 / 缺陷样本合成）"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -19,3 +19,51 @@ classifiers = [
 [project.urls]
 Repository = "https://github.com/Arbhh/XCcv_Multi-functional-Platform"
 Changelog = "https://github.com/Arbhh/XCcv_Multi-functional-Platform/blob/master/CHANGELOG.md"
+
+# ---- 0.8.5 工程基建批工具配置 ----
+
+[tool.ruff]
+line-length = 99
+extend-exclude = ["labelme", "runs", "_tools_diff", "_backup", "platform_data",
+                  "docs", "xccv/service/csharp"]
+
+[tool.ruff.lint]
+# 首轮精确码位豁免策略：存量违规全量冻结在 tools/lint_baseline.json，
+# 门禁只拦"新增违规"；豁免清单逐版收缩。
+# E4 家族不选（E402 与合并测试模块的段内导入风格冲突，见 tests/modules 约定）。
+select = [
+    "E7", "E9",
+    "F401", "F811", "F821", "F841", "F601", "F541",
+    "I001",
+    "RUF100", "RUF012", "RUF046", "RUF059", "RUF022", "RUF007",
+    "BLE001", "PLW1510", "S110", "S112", "G201", "LOG014",
+    "SIM117", "SIM115", "SIM102", "SIM114", "SIM103",
+    "ISC004", "PLR0402", "PLR2044",
+    "B018", "B008", "B023", "B010", "B017", "B033", "B009",
+    "TRY004", "C408", "C402", "PERF102", "RET501",
+    "UP031", "UP009", "UP045", "UP020", "UP035", "UP032", "UP034",
+    "UP036", "UP037",
+    "FURB105", "FURB161", "FURB136", "FURB188", "FURB192", "FURB168",
+    "PIE808", "FLY002", "PYI041",
+]
+
+[tool.black]
+line-length = 99
+force-exclude = "labelme/|runs/|_tools_diff/|platform_data/|docs/|xccv/service/csharp/"
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+# mypy 报告制基线（存量豁免入档）：
+# python -m mypy xccv/engine --no-incremental；基线只增不减，清零后翻转 CI 阻断
+
+[tool.coverage.run]
+source = ["xccv"]
+omit = ["xccv/service/csharp/*"]
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+]

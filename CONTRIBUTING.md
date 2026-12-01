@@ -5,8 +5,71 @@
 ## 环境搭建
 
 1. Windows 10/11（x64），Python 3.11；
-2. 按 [README](README.md)「安装」章节创建虚拟环境并安装依赖；
+2. 按 [README](README.md)「安装」章节创建虚拟环境并安装依赖（带 `-c constraints.txt`
+   固定实测组合），或直接运行根目录 `install.bat`；
 3. 运行根目录 `run_main.bat` 确认主界面可打开。
+
+## 开发实操
+
+### 如何跑单测
+
+```bat
+:: 全量（逐模块子进程隔离，Windows 上避免 Qt 资源表上限；约 20 分钟）
+python tools\run_tests.py
+
+:: 只跑指定模块（点名带包路径）
+python tools\run_tests.py tests.test_trn_platform tests.test_svc_service
+
+:: 列出全部模块
+python tools\run_tests.py --list
+
+:: 全量 + 行覆盖率报告（60%% 门槛）
+python tools\run_tests.py --cov
+```
+
+- 运行器自动注入 `XCCV_UI_LANG=zh`、`QT_QPA_PLATFORM=offscreen`，测试与 CI 同口径；
+- 新用例并入既有领域模块（标注 ann / 训练 trn / 测试 tst / 服务 svc / 流程 flow /
+  工具 tool），核心契约行为放 `tests/modules/`；版本回归集中在
+  `tests/test_v084_regress.py` 一类统一出口模块；
+- **升级 ultralytics 先跑契约组**：`python -m tests.contracts_ultralytics`
+  （聚合版本敏感的导出/验证器/权重行为锁，见 tests/contracts_ultralytics/__init__.py）；
+- 训练页结构快照锁：有意变更页面结构后运行 `python tools/gen_training_snapshot.py`
+  重生成快照并在 CHANGELOG 登记；
+- 提交前本地过一遍 `python tools\policy_lint.py`、`python tools\run_lint.py`
+  （ruff 增量门）与 `python tools\doc_reconcile.py`（CI 同款门禁）；
+  本地启用 pre-commit：`pip install pre-commit && pre-commit install`。
+
+### 如何加流程算子
+
+1. 在 `xccv/engine/flow/ops/` 新建或并入现有模块，定义算子类并挂 `@register_node`；
+   `INPUTS`/`OUTPUTS` 声明端口与类型，参数用 `ParamSpec`（类型/默认值/范围）；
+2. 纯逻辑实现放进算子类本体；图像类算子从 `ImageData.mat` 取像素；
+   集合型输入按节点语义声明 HANDLES_LIST；
+3. 行为测试并入 `tests/test_flow_ops.py`（契约级进 `tests/modules/test_mod_flow_engine.py`）；
+4. 对账：`python tools/doc_reconcile.py` 静态统计 @register_node 类数，README 中英的
+   算子数/节点数漂移会直接报错——改完算子同步改 README 两处数字；
+5. 画布展示名/参数面板由注册元数据驱动，无需改前端。
+
+### 如何改界面文案（i18n）
+
+1. 中文为源语言：界面字符串一律 `tr("中文")` 包裹，动态消息同样走 tr；
+2. 英文表在 `xccv/i18n_en.py`：新增 tr 站点必须同步补键，未命中回退中文；
+3. 对账：`python tools/i18n_audit.py` 检查 tr 站点覆盖与英文表缺失（CI 报告步同款）；
+4. 语言偏好持久化在 `platform_data/ui_lang.json`：测试涉及写盘时把
+   `xccv.i18n._LANG_FILE` 重定向到临时目录，勿触真实用户偏好。
+
+## 提交历史约定 / Commit history conventions
+
+- **0.8.4 及以前为版本快照提交**（一版一个提交）；**0.8.5 起按子系统切片**：
+  一版切成若干个 `type(scope): subject` 语义提交（build → engine → service →
+  training → testing → annotation → modeltools → defectgen → shell → tools →
+  tests → docs，scope 固定不变），经 PR `--no-ff` 合并进 master；
+- 查看方式：`git log --first-parent master` 看版本脉络；`git log vX.Y.Z..vX.Y.Z+1`
+  看单版改动；`git blame` / `git log -S` 可定位到具体文件与行；
+- Commits up to 0.8.4 are per-version snapshots; starting with 0.8.5, each release is
+  sliced into per-subsystem conventional commits merged into master via PRs. Use
+  `git log --first-parent master` for the version line and a `vX.Y.Z..vX.Y.Z+1` range
+  for a single release.
 
 ## 如何贡献
 

@@ -19,11 +19,17 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        include:
+          # 覆盖率门槛只在一条腿上跑（coverage 接 run_tests，60% 起步）
+          - os: ubuntu-latest
+            covargs: "--cov --cov-fail-under 60"
     env:
       QT_QPA_PLATFORM: offscreen
       PYTHONIOENCODING: utf-8    # Windows runner 控制台 cp1252，脚本打印中文即崩
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # PR black 步骤需要对 base 的 git diff
 
       - uses: actions/setup-python@v5
         with:
@@ -46,14 +52,36 @@ jobs:
           pip install "torch==2.9.1" "torchvision==0.24.1" --index-url https://download.pytorch.org/whl/cpu
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: |
+          pip install -r requirements.txt
+          pip install coverage==7.18.0
 
       - name: Syntax compile
         run: python -m compileall -q xccv labelme tools
 
+      # 策略 lint：旧字样清零 / 按钮禁固定宽 / 裸 import sip / Demo 密钥口径
+      - name: Policy lint
+        run: python tools/policy_lint.py
+
+      # 增量门：存量违规冻结在 tools/lint_baseline.json，新增即红
+      - name: Ruff baseline gate
+        run: |
+          pip install ruff==0.17.6
+          python tools/run_lint.py
+
+      # black 报告制（PR 才比对变更文件；本地 pre-commit 强制，逐版收紧）
+      - name: Black check (PR changed files, report-only)
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        run: |
+          pip install black==26.10.1
+          BASE=${{ github.event.pull_request.base.sha }}
+          FILES=$(git diff --name-only --diff-filter=ACMR $BASE HEAD -- '*.py')
+          if [ -n "$FILES" ]; then black --check $FILES; else echo "no .py changed"; fi
+
       # 逐模块子进程隔离（单进程连跑全套 Qt 测试在 Windows 上会撞资源表上限）
       - name: Run unit tests
-        run: python tools/run_tests.py
+        run: python tools/run_tests.py ${{ matrix.covargs }}
 
       # 文档对账（README/SECURITY 口径 + 版本矩阵；纯静态解析不依赖 torch）
       - name: Doc reconcile
@@ -63,3 +91,17 @@ jobs:
       - name: i18n audit (report, non-blocking)
         continue-on-error: true
         run: python tools/i18n_audit.py --top 20
+
+  # 依赖漏洞审计（仅 PR 触发；报告制不阻断——已知告警随日志评审）
+  audit:
+    name: pip-audit (PR, report-only)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+      - run: pip install pip-audit
+      - run: pip-audit -r requirements.txt --progress-spinner off

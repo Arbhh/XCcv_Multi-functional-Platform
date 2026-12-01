@@ -12,6 +12,9 @@ PyQtWebEngine==5.15.7
 #   （CI 即此 CPU 源口径）；或直接运行根目录 install.bat 自动选择）
 ultralytics==8.4.7
 onnxruntime==1.19.2
+# OpenVINO 推理后端（可选，R-CNN/分类/YOLO 加速模型 .ovir 的加载与导出）：
+#   pip install openvino==2026.4.1
+# openvino
 
 # 图像与数值
 numpy==2.4.6

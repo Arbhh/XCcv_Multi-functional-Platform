@@ -4,6 +4,8 @@ __pycache__/
 *.egg-info/
 .venv/
 venv/
+.coverage
+.coverage.*
 
 # 本机解释器配置（每台机器不同，不入库）
 python_path.txt
@@ -22,6 +24,7 @@ xccv/engine/weights/*
 *.pth
 *.onnx
 *.engine
+*.ovir
 *.xva
 *.xcs
 # 缺陷样本合成示例数据（独立数据包分发）
@@ -52,6 +55,7 @@ docs/0.8.1/
 docs/0.8.2/
 docs/0.8.3/
 docs/0.8.4/
+docs/0.8.5/
 
 # Office 锁文件
 ~$*.docx
@@ -67,3 +71,4 @@ docs/V0.7.*/
 
 # 旧品牌 docx（0.8.0 起由 docs/XCcv多功能视觉平台_项目简介*.docx 取代，本地留存）
 docs/XCcv社区版_项目简介.docx
+.ruff_cache/
