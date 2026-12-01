@@ -15,13 +15,25 @@ English changelog: [CHANGELOG_EN.md](CHANGELOG_EN.md)
 - **OpenVINO 导出与推理**：加速窗口双档选择 TensorRT 或 OpenVINO；
   `.ovir` 容器格式，CPU 即可导出与推理；分类 / YOLO / Mask R-CNN 三档
   与 TensorRT 档同构，复用同一 predict 契约、文件过滤器与 `.xvap`
-  打包白名单；`pip install openvino` 为可选依赖。YOLO 导出按
-  ultralytics 实际产物取 IR 并随包 metadata.yaml，加载侧目录形态与
-  元数据满足 ultralytics 识别要求（真实导出 / 真实推理冒烟入契约组）。
+  打包白名单；`pip install openvino` 为可选依赖；
+- **OpenVINO 修复**（三项，逐项改动）：
+  - YOLO 导出不再按固定文件名读 IR——按导出目录实际产物
+    （`<权重主干>.xml/.bin` + `metadata.yaml`）成对取用；产物不恰为
+    一对时给出明确文案并自动清理导出中间目录（此前 FileNotFoundError）；
+  - 加载侧临时目录后缀改为 `_openvino_model`——ultralytics 按目录名
+    含该子串判定 OpenVINO 格式（此前 TypeError）；
+  - `.ovir` 容器随包 `metadata.yaml`（YOLO 档）；旧容器按容器头合成
+    task/batch/imgsz/stride/names 回退——ultralytics xml 分支强依赖
+    同目录 metadata.yaml，缺失即 UnboundLocalError；
+  - 推理取 `CompiledModel.outputs`——openvino 2026 已移除旧
+    `.model` 属性（此前分类/R-CNN 推理 AttributeError）；
+  - 契约组新增真实冒烟两例（真实 ultralytics 导出建模 / 最小 IR 真实
+    openvino 编译推理，缺依赖自动跳过）。
 
 ### 标注平台
 
-- 标签输入对话框补窗口标题「输入标签」（此前标题为空，窗口栏显示进程名）。
+- 标签输入对话框补窗口标题「输入标签」（此前打包态标题为空，窗口栏显示
+  pythonw 进程名）。
 
 ### 训练 / 测试
 
@@ -48,6 +60,56 @@ English changelog: [CHANGELOG_EN.md](CHANGELOG_EN.md)
   （旧字样 / 按钮固定宽 / 裸 sip / Demo 密钥）迁 CI policy lint；
 - labelme vendored 副本补上游 commit 基线与同步流程说明；
   CONTRIBUTING 增跑单测 / 加算子 / 改 i18n 三篇实操。
+
+### 评审止血
+
+- **项目重命名修复**：目标目录已存在时改为逐子项迁移合并（同名冲突保留
+  目标侧），不再出现 <新>/<旧> 嵌套目录；迁移后 project.json 内指向旧
+  目录的 model_dir/dataset_dir/transfer_file 同步改写到新目录；
+- **服务配置损坏防护**：config.json 解析失败时原文件备份为
+  config.json.corrupt-<时间戳> 并拒绝启动（部署平台给出中文指引，不再被
+  默认值静默覆写）；配置字段逐项类型/范围校验（坏值回退默认并记日志）；
+  缺 Key 时只追加密钥字段，不整体覆写既有配置；
+- **流程上传护栏统一**：/v1/flows/run 图片上传并入流式计量限额与像素上限
+  （与其余上传路径同口径，分块无声明体同样受控）；.xvap 解包上限参数化，
+  服务端上传面按 max_upload_mb 收口（本地白名单路径沿用 8 GiB 桌面口径）；
+- **流程会话缓存语义修复**：缓存键去除对象 id——输入按内容签名（图像
+  SHA-1 摘要、集合逐项展开），源节点按路径参数的文件 mtime_ns+size 纳键；
+  源文件覆写 / 目录新增 / 图像内容变化必然重算，同源数据仍命中；共享键
+  写入幂等化（值未变不递增缓存代数）——AI 流程会话缓存恢复命中；命中
+  日志带键摘要；
+- **/metrics 渲染快照化**：锁内取数据快照、锁外执行仪表与拼串——抓取
+  /metrics 不再与模型池/推理锁级联互卡；
+- **指标标签归一化**：Registry.inc/observe 入参归一（裸字符串按 endpoint
+  处理、非成对标签拒绝）；WS 推理耗时上报改标准标签形（消除畸形标签）；
+- **服务日志句柄治理**：部署平台拉起服务后立即关闭 GUI 侧 service.log
+  句柄（连续启停句柄不累积、不再阻碍服务进程内日志轮转）；日志轮转失败
+  降级为切换时间戳新文件继续记录并告警；
+- **GPU 状态行空值兜底**：nvidia-smi 返回 [N/A]（None 字段）以"—"占位，
+  不再每刷新周期抛 TypeError；刷新定时器回调外层容错；
+- **标注归类路径净化**：「归类到类别」的类别名经 basename 净化并拒绝路径
+  分隔符——归档目录不可越出数据集根；
+- **PyQt5 自带旧版运行库冲突根治**（GUI 进程先导 PyQt5 后延迟 import torch
+  时 c10.dll 撞旧版运行库初始化失败 WinError 1114 的产品级修复，三层防线）：
+  - 新增 `xccv/vc_runtime.py`——进程入口（包 `__init__` / 平台统一入口 /
+    主界面三处）在任何 PyQt5 导入之前用 ctypes 按文件版本择优预载 VC++
+    运行库（候选目录覆盖 System32 / SysWOW64 / `scikit_learn.libs` /
+    `torch/lib` / Python 根，排除 `PyQt5\Qt5\bin`，9 个 DLL 全家含
+    vcomp140 OpenMP）；Windows 加载器同名 DLL 先入为主，预载后 PyQt5
+    wheel 自带的 2020 年旧版（14.26 系列）不再占坑，系统运行库偏旧时
+    也可由轮子新版胜出；幂等、全兜底，非 Windows / DLL 缺失 / 加载失败
+    一律静默跳过；
+  - 一键安装器（`tools/setup_env.py`）装依赖时接入 `constraints.txt` 约束，
+    装完后自动检测 `PyQt5/Qt5/bin` 内旧于系统 System32 的运行库（按文件
+    版本四元组逐段比较），旧则幂等覆盖改名停用为 `.stale-<版本>.dll`
+    （改名非删除，去掉后缀即回滚；重装还原后重跑同样幂等）；系统侧缺失
+    时不处置（精简系统旧库仍是可用兜底）；随后执行 `verify_runtime_chain`
+    真实导入终验（干净环境实跑 `import xccv, PyQt5.QtWidgets,
+    PyQt5.QtWebEngineWidgets, torch`），失败时给出 VC++ 2015-2022 x64
+    官方下载链接，杜绝安装器报成功却装出无法运行的环境；
+  - 环境体检（`tools/env_check.py`）同步检验 `xccv + PyQt5.QtWebEngineWidgets
+    + torch` 真实导入链并新增 VC++ 运行库检查段：命中 WinError 1114 /
+    c10.dll 或实际加载落入 `PyQt5\Qt5\bin` 即给出中文修复指引与官方下载链接。
 
 ## [0.8.4] - 2026-11-29
 

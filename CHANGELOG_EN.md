@@ -19,16 +19,32 @@ Chinese changelog: [CHANGELOG.md](CHANGELOG.md)
   TensorRT or OpenVINO; `.ovir` container format, export & inference on CPU
   alone; classification / YOLO / Mask R-CNN tiers mirror the TensorRT track,
   reusing the same predict contract, file filters and the `.xvap` pack
-  whitelist; `pip install openvino` is an optional dependency. YOLO export
-  packs the IR files ultralytics actually produces together with
-  metadata.yaml, and the load side matches ultralytics' directory /
-  metadata expectations (real-export / real-inference smokes live in the
-  contract suite).
+  whitelist; `pip install openvino` is an optional dependency;
+- **OpenVINO field fixes** (three issues, itemized):
+  - YOLO export no longer assumes fixed IR file names — the IR pair is taken
+    from what the export directory actually contains
+    (`<weight-stem>.xml/.bin` + `metadata.yaml`); when the pair is not
+    exactly one, a clear message is shown and the intermediate export
+    directory is cleaned up (previously FileNotFoundError);
+  - the load-side temp directory suffix is now `_openvino_model` —
+    ultralytics detects the OpenVINO format by that substring in the
+    directory name (previously TypeError);
+  - the `.ovir` container now ships `metadata.yaml` (YOLO tier); older
+    containers fall back to synthesizing task/batch/imgsz/stride/names from
+    the container header — ultralytics' xml branch hard-depends on a
+    same-directory metadata.yaml and raised UnboundLocalError without it;
+  - inference reads `CompiledModel.outputs` — openvino 2026 removed the
+    legacy `.model` attribute (previously AttributeError on
+    classification / R-CNN inference);
+  - the contract suite gains two real smoke tests (real ultralytics export
+    modeling / minimal-IR real openvino compile+infer, auto-skipped when
+    the dependency is absent).
 
 ### Annotation
 
 - The label input dialog now carries a proper window title (previously
-  empty, so the OS title bar showed the process name).
+  empty in the packaged state, so the OS title bar showed the pythonw
+  process name).
 
 ### Training / Testing
 
@@ -60,6 +76,72 @@ Chinese changelog: [CHANGELOG.md](CHANGELOG.md)
   button width / bare sip / demo key) moved to CI policy lint;
 - labelme vendored copy gains an upstream commit baseline and sync process;
   CONTRIBUTING gains three how-tos (run tests / add operators / edit i18n).
+
+### Review stop-gap fixes
+
+- **Project rename fix**: renaming into an existing directory now merges
+  per-child (name conflicts keep the target side) instead of nesting
+  <new>/<old>; project.json fields pointing into the old directory
+  (model_dir/dataset_dir/transfer_file) are rewritten to the new root;
+- **Service config corruption guard**: a corrupted config.json is backed up as
+  config.json.corrupt-<timestamp> and startup is refused with clear guidance
+  (never silently overwritten by defaults); per-field type/range validation
+  with fallback-and-log for bad values; missing API keys are appended only,
+  preserving all other existing fields;
+- **Unified flow upload guards**: /v1/flows/run now routes image uploads
+  through the same streaming size limit and pixel cap as other upload paths
+  (chunked uploads without Content-Length included); .xvap unpack limit is
+  parameterized — the service upload surface follows max_upload_mb while
+  local whitelisted paths keep the 8 GiB desktop cap;
+- **Flow session cache semantics fix**: cache keys no longer use object ids —
+  inputs are content-signed (SHA-1 image digests, per-item for lists) and
+  source nodes key on path parameters' mtime_ns+size; overwritten source
+  files / new directory entries / changed image content always recompute while
+  identical source data still hits; shared-key writes are idempotent (unchanged
+  values no longer bump the cache generation), restoring AI flow cache hits;
+  cache-hit logs carry a key digest;
+- **/metrics render snapshotting**: data snapshot inside the lock, gauge
+  execution and text assembly outside — scraping /metrics no longer
+  cascades into model-pool / inference locks;
+- **Metric label normalization**: Registry.inc/observe normalize inputs
+  (bare strings become endpoint labels; malformed labels rejected); the WS
+  inference timing report now emits the standard label form;
+- **Service log handle hygiene**: the deploy page closes its service.log
+  handle right after spawning the process (no handle accumulation across
+  start/stop cycles, no blocked in-process log rotation); failed rotations
+  fall back to a fresh timestamped file with a logged warning;
+- **GPU status line null guard**: nvidia-smi [N/A] fields render as an
+  em-dash instead of raising TypeError on every refresh tick; the refresh
+  timer callback is wrapped in a top-level guard;
+- **Annotation archive path sanitization**: class names for "archive to
+  class" are basename-sanitized with path separators rejected — archive
+  directories cannot escape the dataset root;
+- **PyQt5 bundled-runtime conflict root fix** (product-level fix for the
+  WinError 1114 crash when a GUI process imports PyQt5 first and defers
+  `import torch`, whose c10.dll then hits the legacy runtime; three layers):
+  - new `xccv/vc_runtime.py` — process entries (package `__init__`, the
+    unified platform entry and the main window) preload the highest-version
+    VC++ runtime via ctypes across candidate directories (System32 /
+    SysWOW64 / `scikit_learn.libs` / `torch/lib` / Python base prefix,
+    excluding `PyQt5\Qt5\bin`; all 9 DLLs including vcomp140 OpenMP)
+    **before any PyQt5 import**; the Windows loader keeps the first same-name
+    DLL, so the 2020-era 14.26 series bundled inside the PyQt5-Qt5 wheel no
+    longer wins the slot, and a newer wheel copy still beats an outdated
+    System32 copy; idempotent and fully guarded — silently skipped on
+    non-Windows, missing DLLs or load failures;
+  - the one-click installer (`tools/setup_env.py`) passes `-c constraints.txt`
+    for default pinned installs, compares each runtime DLL in `PyQt5/Qt5/bin`
+    against System32 by the file-version quad and idempotently replaces stale
+    copies with `.stale-<version>.dll` (rename, not delete — drop the suffix
+    to roll back; safe across reinstalls); when the system copy is absent the
+    wheel copy is kept as fallback; then runs `verify_runtime_chain` in a
+    clean subprocess (`import xccv, PyQt5.QtWidgets,
+    PyQt5.QtWebEngineWidgets, torch`) and fails with the official Microsoft
+    VC++ 2015-2022 Redistributable (x64) link if DLL conflicts persist;
+  - the environment checker (`tools/env_check.py`) now probes the full
+    `xccv + PyQt5.QtWebEngineWidgets + torch` import chain and adds a VC++
+    runtime check section with actionable repair guidance on WinError 1114 /
+    c10.dll or `PyQt5\Qt5\bin` loads.
 
 ## [0.8.4] - 2026-11-29
 
