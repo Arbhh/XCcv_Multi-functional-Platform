@@ -17,6 +17,7 @@ from ..dataset.converters import _clipped_bbox
 from ..io_utils import imread_unicode
 from ..weights.ensure_weight import ensure_pretrained_weight
 from ..metrics.detection import detection_confusion_matrix
+from ..metrics.loose import loose_bbox_metrics
 from ..metrics.per_class import ultralytics_per_class_ap50
 from .base import BaseModel, Prediction, TrainConfig, TrainReporter, negative_fp_stats
 from .modules import NWDCIoUBboxLoss
@@ -36,6 +37,40 @@ except Exception:
 
 def _clean_yolo_key(k: str) -> str:
     return k.split("/")[-1].replace("(B)", "").replace("(M)", "").replace("(P)", "").strip()
+
+
+def _memory_gt(data):
+    """验证集内存 COCO GT（0 基图 id，与检出收集的 image_id 对齐）；
+    类别表外的形状与无效框不参与评估。"""
+    from pycocotools.coco import COCO
+
+    cats = [{"id": i + 1, "name": c} for i, c in enumerate(data.classes)]
+    imgs, anns = [], []
+    ann_id = 1
+    for si, s in enumerate(data.val_samples):
+        imgs.append({"id": si, "width": int(s.width),
+                     "height": int(s.height)})
+        for sh in s.shapes:
+            if sh.label not in data.classes:
+                continue
+            xs = [float(p[0]) for p in sh.points]
+            ys = [float(p[1]) for p in sh.points]
+            x1, y1 = max(0.0, min(xs)), max(0.0, min(ys))
+            x2 = min(float(s.width), max(xs))
+            y2 = min(float(s.height), max(ys))
+            if x2 - x1 < 1 or y2 - y1 < 1:
+                continue
+            anns.append({"id": ann_id, "image_id": si,
+                         "category_id": data.classes.index(sh.label) + 1,
+                         "bbox": [x1, y1, x2 - x1, y2 - y1],
+                         "area": (x2 - x1) * (y2 - y1),
+                         "iscrowd": 0})
+            ann_id += 1
+    gt = COCO()
+    gt.dataset = {"images": imgs, "annotations": anns,
+                  "categories": cats}
+    gt.createIndex()
+    return gt
 
 
 def _masks_to_original(res, orig_hw) -> list:
@@ -391,40 +426,9 @@ class YoloModel(BaseModel):
                 return self.model.predict(p, conf=0.05, iou=0.6,
                                           verbose=False,
                                           device=self.device)[0]
-        import numpy as np
-
         try:
-            from pycocotools.coco import COCO
-            from pycocotools.cocoeval import COCOeval
-        except Exception:  # noqa: BLE001  无 pycocotools 时跳过
-            return {}
-
-        def _sane(x: float) -> float:
-            return round(max(0.0, float(x)), 4)
-
-        cats = [{"id": i + 1, "name": c} for i, c in enumerate(data.classes)]
-        imgs, anns, dets = [], [], []
-        ann_id = 1
-        try:
+            dets = []
             for si, s in enumerate(data.val_samples):
-                imgs.append({"id": si, "width": int(s.width),
-                             "height": int(s.height)})
-                for sh in s.shapes:
-                    if sh.label not in data.classes:
-                        continue
-                    xs = [float(p[0]) for p in sh.points]
-                    ys = [float(p[1]) for p in sh.points]
-                    x1, y1 = max(0.0, min(xs)), max(0.0, min(ys))
-                    x2 = min(float(s.width), max(xs))
-                    y2 = min(float(s.height), max(ys))
-                    if x2 - x1 < 1 or y2 - y1 < 1:
-                        continue
-                    anns.append({"id": ann_id, "image_id": si,
-                                 "category_id": data.classes.index(sh.label) + 1,
-                                 "bbox": [x1, y1, x2 - x1, y2 - y1],
-                                 "area": (x2 - x1) * (y2 - y1),
-                                 "iscrowd": 0})
-                    ann_id += 1
                 pred = predict_fn(str(s.image_path))
                 for b in pred.boxes:
                     px1, py1, px2, py2 = (float(v) for v in b.xyxy[0])
@@ -432,41 +436,13 @@ class YoloModel(BaseModel):
                                  "category_id": int(b.cls.item()) + 1,
                                  "bbox": [px1, py1, px2 - px1, py2 - py1],
                                  "score": float(b.conf.item())})
+            return loose_bbox_metrics(_memory_gt(data), dets)
         except Exception as e:  # noqa: BLE001
             import traceback as _tb
 
             log.warning("YOLO 宽松口径评估失败: {}\n{}".format(
                 e, _tb.format_exc()))
             return {}
-        empty = {"map_loose": 0.0, "map10": 0.0, "map25": 0.0,
-                 "mar_loose": 0.0}
-        if not anns or not dets:
-            return empty
-        coco_gt = COCO()
-        coco_gt.dataset = {"images": imgs, "annotations": anns,
-                           "categories": cats}
-        coco_gt.createIndex()
-        coco_dt = coco_gt.loadRes(dets)
-        ev = COCOeval(coco_gt, coco_dt, iouType="bbox")
-        ev.params.imgIds = list(range(len(imgs)))
-        ev.params.iouThrs = np.array([0.10, 0.25, 0.50])
-        ev.evaluate()
-        ev.accumulate()
-        ev.summarize()
-        if ev.eval is None:
-            return empty
-        prec = ev.eval["precision"]   # [T,R,K,A,M]
-        rec = ev.eval["recall"]       # [T,K,A,M]
-
-        def _avg(arr) -> float:
-            v = arr[arr > -1]
-            return float(v.mean()) if v.size else 0.0
-
-        aps = [_avg(prec[t, :, :, 0, -1]) for t in range(3)]
-        ars = [_avg(rec[t, :, 0, -1]) for t in range(3)]
-        return {"map10": _sane(aps[0]), "map25": _sane(aps[1]),
-                "map_loose": _sane(sum(aps) / 3.0),
-                "mar_loose": _sane(sum(ars) / 3.0)}
 
     def _on_epoch_dets_reset(self, trainer):
         """每轮训练开始：清空上一轮的检出累积（宽松口径逐轮隔离）。"""
@@ -528,66 +504,7 @@ class YoloModel(BaseModel):
             dets = getattr(self, "_epoch_dets", None)
             if vd is None or not vd.val_samples or dets is None:
                 return {}
-            import numpy as np
-
-            from pycocotools.coco import COCO
-            from pycocotools.cocoeval import COCOeval
-
-            def _sane(x: float) -> float:
-                return round(max(0.0, float(x)), 4)
-
-            cats = [{"id": i + 1, "name": c}
-                    for i, c in enumerate(vd.classes)]
-            imgs, anns = [], []
-            ann_id = 1
-            for si, s in enumerate(vd.val_samples):
-                imgs.append({"id": si, "width": int(s.width),
-                             "height": int(s.height)})
-                for sh in s.shapes:
-                    if sh.label not in vd.classes:
-                        continue
-                    xs = [float(p[0]) for p in sh.points]
-                    ys = [float(p[1]) for p in sh.points]
-                    x1, y1 = max(0.0, min(xs)), max(0.0, min(ys))
-                    x2 = min(float(s.width), max(xs))
-                    y2 = min(float(s.height), max(ys))
-                    if x2 - x1 < 1 or y2 - y1 < 1:
-                        continue
-                    anns.append({"id": ann_id, "image_id": si,
-                                 "category_id": vd.classes.index(sh.label) + 1,
-                                 "bbox": [x1, y1, x2 - x1, y2 - y1],
-                                 "area": (x2 - x1) * (y2 - y1),
-                                 "iscrowd": 0})
-                    ann_id += 1
-            empty = {"map_loose": 0.0, "map10": 0.0, "map25": 0.0,
-                     "mar_loose": 0.0}
-            if not anns or not dets:
-                return empty
-            coco_gt = COCO()
-            coco_gt.dataset = {"images": imgs, "annotations": anns,
-                               "categories": cats}
-            coco_gt.createIndex()
-            coco_dt = coco_gt.loadRes(list(dets))
-            ev = COCOeval(coco_gt, coco_dt, iouType="bbox")
-            ev.params.imgIds = list(range(len(imgs)))
-            ev.params.iouThrs = np.array([0.10, 0.25, 0.50])
-            ev.evaluate()
-            ev.accumulate()
-            ev.summarize()
-            if ev.eval is None:
-                return empty
-            prec = ev.eval["precision"]   # [T,R,K,A,M]
-            rec = ev.eval["recall"]       # [T,K,A,M]
-
-            def _avg(arr) -> float:
-                v = arr[arr > -1]
-                return float(v.mean()) if v.size else 0.0
-
-            aps = [_avg(prec[t, :, :, 0, -1]) for t in range(3)]
-            ars = [_avg(rec[t, :, 0, -1]) for t in range(3)]
-            return {"map10": _sane(aps[0]), "map25": _sane(aps[1]),
-                    "map_loose": _sane(sum(aps) / 3.0),
-                    "mar_loose": _sane(sum(ars) / 3.0)}
+            return loose_bbox_metrics(_memory_gt(vd), list(dets))
         except Exception as e:  # noqa: BLE001
             log.warning("YOLO 逐轮宽松口径评估失败（跳过本轮）: %s", e)
             return {}

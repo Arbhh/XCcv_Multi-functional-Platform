@@ -1,21 +1,25 @@
-"""TensorRT 引擎导出：把训练/剪枝产物编译为 TensorRT engine，产线推理提速。
+"""模型加速导出：把训练/剪枝产物编译为产线推理后端产物。
 
-- YOLO 家族：走 ultralytics 原生 export(format="engine")（官方优化路径）；
-- 分类 / R-CNN：torch.onnx.export 到内存缓冲 → TensorRT 解析构建 → engine，
-  ONNX 中间产物全程在内存中，不落盘；
-- 引擎产物为明文 .engine（含 XCVE 元数据头）：单文件自包含，测试平台可直接
-  加载预测（需 GPU + TensorRT 环境）；
-- 构建需要 NVIDIA GPU + TensorRT 运行库：缺失时抛出带指引的 RuntimeError，
-  日志记录完整过程（依赖检查、输入尺寸、耗时、构建错误），便于目标部署机排障。
+- TensorRT 档（.engine）：YOLO 走 ultralytics 原生 export(format="engine")；
+  分类 / R-CNN：torch.onnx.export 到内存缓冲 → TensorRT 解析构建 → engine；
+- OpenVINO 档（.ovir）：YOLO 走 ultralytics 原生 export(format="openvino")；
+  分类 / R-CNN：内存 ONNX → OpenVINO 导入 → IR 序列化（CPU 可用，无需
+  NVIDIA GPU）；
+- 产物均为明文单文件自包含容器（XCVE 元数据头；.ovir 的引擎段为
+  zip(model.xml + model.bin)），测试平台可直接加载预测；
+- TensorRT 构建需要 NVIDIA GPU + TensorRT 运行库；OpenVINO 只需 openvino
+  运行库。依赖缺失时抛出带指引的 RuntimeError，日志记录完整过程。
 """
 
 import io
 import json
 import logging
 import os
+import shutil
 import struct
 import sys
 import time
+import zipfile
 from pathlib import Path
 
 import torch
@@ -31,6 +35,7 @@ log = logging.getLogger(__name__)
 _META_MAGIC = b"XCVE"
 
 ENGINE_SUFFIX = ".engine"
+OVIR_SUFFIX = ".ovir"   # OpenVINO IR 容器（引擎段 = zip(model.xml + model.bin)）
 
 
 def pack_engine_blob(meta: dict, engine: bytes, extra: bytes = b"") -> bytes:
@@ -125,6 +130,224 @@ def _resolve_gpu_device(device: str) -> str:
     return resolved
 
 
+def _ovir_zip(xml_bytes: bytes, bin_bytes: bytes,
+              meta_yaml_bytes: bytes = b"") -> bytes:
+    """OpenVINO IR 两件套 → zip 容器字节（.ovir 的引擎段）。
+
+    YOLO 档另附 ultralytics 导出的 metadata.yaml（加载侧强依赖）。"""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("model.xml", xml_bytes)
+        z.writestr("model.bin", bin_bytes)
+        if meta_yaml_bytes:
+            z.writestr("metadata.yaml", meta_yaml_bytes)
+    return buf.getvalue()
+
+
+def yolo_ovir_metadata_fallback(meta: dict) -> bytes:
+    """容器头元数据 → 最小 metadata.yaml 字节（容器未随包 metadata 时用）。
+
+    ultralytics OpenVINO 分支强依赖 xml 同目录 metadata.yaml（batch/stride/
+    names 必读，缺失抛 UnboundLocalError），旧容器按此补齐。"""
+    task = {"detection": "detect", "segmentation": "segment",
+            "classification": "classify"}.get(str(meta.get("task")),
+                                              "detect")
+    classes = meta.get("classes") or []
+    imgsz = meta.get("imgsz") or [640, 640]
+    lines = [f"task: {task}", "batch: 1", f"imgsz: {[int(v) for v in imgsz]}",
+             "stride: 32", "names:",
+             *(f"  {i}: {c!r}" for i, c in enumerate(classes))]
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+def _write_ovir(blob: bytes, dst: Path, meta: dict, extra: bytes = b"") -> None:
+    """IR 容器字节 → 明文 .ovir 落盘（XCVE 元数据头；R-CNN 附加段带头权重）。"""
+    payload = pack_engine_blob(meta, blob, extra)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_bytes(payload)
+    if not dst.is_file() or dst.stat().st_size <= 0:
+        raise RuntimeError(f"OpenVINO 容器落盘校验失败（文件缺失或为空）: {dst}")
+
+
+def export_ov_model(src, dst, imgsz: int | tuple[int, int] | None = None,
+                    progress=None) -> dict:
+    """把权重文件导出为 OpenVINO IR 容器（.ovir；CPU 可用，无需 NVIDIA GPU）。
+
+    - YOLO 家族：ultralytics 原生 export(format="openvino")（官方优化路径）；
+    - 分类 / R-CNN：内存 ONNX → OpenVINO 导入 → IR 序列化（FP32 精度）；
+    - R-CNN 与 TensorRT 档同构：特征段（归一化+Backbone+FPN）进 IR，
+      RPN/RoI 头权重打包在容器附加段、加载后由 torch 侧执行。
+
+    返回 {"dst": 路径, "seconds": 耗时, "kind": yolo/torch}。
+    progress: 可选回调 (frac, text)；frac<0 表示忙碌指示。
+    """
+    from .ov_runtime import _OV_UNAVAILABLE_MSG, openvino_available
+
+    if not openvino_available():
+        raise RuntimeError(_OV_UNAVAILABLE_MSG)
+    src, dst = Path(src), Path(dst)
+    if dst.suffix != OVIR_SUFFIX:
+        dst = dst.with_suffix(OVIR_SUFFIX)
+    t0 = time.perf_counter()
+    log.info("OpenVINO 导出开始: src=%s (%.1f MB) dst=%s",
+             src, src.stat().st_size / 1e6, dst)
+
+    _safe_progress(progress, 0.02, "读取并加载源权重…")
+    model = load_model(src)  # 统一入口：自动识别格式（含日志）
+    _safe_progress(progress, 0.10, "权重已加载，准备导出…")
+    from .models.classifier import ClassifierModel
+    from .models.rcnn import RCNNModel
+    from .models.yolo import YoloModel
+
+    if isinstance(model, YoloModel):
+        kind = "yolo"
+        _export_yolo_openvino(
+            src, dst, imgsz,
+            meta={"kind": "yolo", "task": model.task.value,
+                  "classes": model.classes or []},
+            progress=progress)
+    elif isinstance(model, ClassifierModel):
+        kind = "torch"
+        size = model._input_size
+        h, w = (size, size) if isinstance(size, int) else (int(size[0]), int(size[1]))
+        log.info("分类模型 ONNX 导出（OpenVINO）: 输入 %dx%d, arch=%s", w, h, model.arch)
+        _torch_to_ov(model.net.cpu().eval(), (1, 3, h, w), dst, batched=True,
+                     meta={"kind": "classifier", "arch": model.arch,
+                           "classes": model.classes, "image_size": size},
+                     progress=progress)
+    elif isinstance(model, RCNNModel):
+        kind = "torch"
+        log.info("R-CNN 特征提取段导出（OpenVINO）: arch=%s", model.arch)
+        seg_net, seg_shape, out_names, seg_meta, heads_blob = \
+            _rcnn_export_payload(model)
+        _torch_to_ov(seg_net, seg_shape, dst, batched=True,
+                     output_names=out_names, meta=seg_meta, extra=heads_blob,
+                     progress=progress)
+    else:
+        raise RuntimeError(f"暂不支持该模型家族的 OpenVINO 导出: {type(model).__name__}")
+
+    seconds = time.perf_counter() - t0
+    log.info("OpenVINO 导出完成: %s (%.1f MB, %.1fs)", dst,
+             dst.stat().st_size / 1e6, seconds)
+    return {"dst": str(dst), "seconds": round(seconds, 1), "kind": kind}
+
+
+def _export_yolo_openvino(src: Path, dst: Path, imgsz, meta: dict | None = None,
+                          progress=None):
+    """YOLO：ultralytics 原生 openvino 导出 → .ovir 容器打包。
+
+    ultralytics 在权重同目录产出 <stem>_openvino_model/ 目录，IR 按权重
+    主干命名（<stem>.xml/<stem>.bin，另有 metadata.yaml）；打包前按目录
+    实际产物取 IR 对，打包后清理该中间目录（落点在目录内时保留）。"""
+    from ultralytics import YOLO
+
+    _safe_progress(progress, -1, "YOLO OpenVINO 导出中（ultralytics，1~5 分钟）…")
+    y = YOLO(str(src))
+    imgsz = _resolve_yolo_imgsz(imgsz, y)
+    out = y.export(format="openvino", imgsz=imgsz, verbose=False)
+    odir = Path(out)
+    _safe_progress(progress, 0.90, "导出完成，打包容器…")
+    try:
+        xmls = sorted(odir.glob("*.xml"))
+        bins = sorted(odir.glob("*.bin"))
+        if len(xmls) != 1 or len(bins) != 1:
+            raise RuntimeError(
+                f"OpenVINO 导出产物异常（应为恰好一对 .xml/.bin）: {odir}，"
+                f"实测 xml {len(xmls)} 个、bin {len(bins)} 个，"
+                "请重试导出或检查磁盘空间")
+        meta_yaml = b""
+        ymls = list(odir.glob("metadata.yaml"))
+        if ymls:
+            meta_yaml = ymls[0].read_bytes()
+        meta = dict(meta or {})
+        meta.setdefault("backend", "openvino")
+        meta["imgsz"] = ([imgsz, imgsz] if isinstance(imgsz, int)
+                         else [int(imgsz[0]), int(imgsz[1])])
+        _write_ovir(_ovir_zip(xmls[0].read_bytes(), bins[0].read_bytes(),
+                              meta_yaml), dst, meta)
+    finally:
+        if odir.resolve() != dst.resolve() and odir.is_dir():
+            shutil.rmtree(odir, ignore_errors=True)
+    if not dst.is_file():
+        raise RuntimeError(f"OpenVINO 导出产物缺失（导出中断或被清理）: {dst}")
+
+
+def _torch_to_ov(net: torch.nn.Module, input_shape: tuple, dst: Path,
+                 batched: bool = True, meta: dict | None = None,
+                 output_names: list[str] | None = None, extra: bytes = b"",
+                 progress=None):
+    """torch 模块 → 内存 ONNX → OpenVINO 导入 → IR 序列化 → .ovir 落盘。
+
+    ONNX 中间产物全程在内存/临时目录中，不落盘到仓库。
+    """
+    import tempfile
+
+    import openvino as ov
+
+    _safe_progress(progress, 0.18, "导出 ONNX…")
+    onnx_bytes = _torch_to_onnx_bytes(net, input_shape, batched=batched,
+                                      output_names=output_names)
+    _safe_progress(progress, 0.45, "OpenVINO 导入并转换 IR…")
+    with tempfile.TemporaryDirectory() as td:
+        onnx_path = Path(td) / "model.onnx"
+        onnx_path.write_bytes(onnx_bytes)
+        ov_model = ov.Core().read_model(str(onnx_path))
+        xml_path = Path(td) / "model.xml"
+        bin_path = Path(td) / "model.bin"
+        try:
+            ov.serialize(ov_model, str(xml_path), str(bin_path))
+        except AttributeError:  # 旧版 API 在 runtime 子模块
+            from openvino.runtime import serialize
+
+            serialize(ov_model, str(xml_path), str(bin_path))
+        _safe_progress(progress, 0.90, "导出完成，打包容器…")
+        meta = dict(meta or {})
+        meta.setdefault("backend", "openvino")
+        _write_ovir(_ovir_zip(xml_path.read_bytes(), bin_path.read_bytes()),
+                    dst, meta, extra=extra)
+
+
+class _FpnFeatures(torch.nn.Module):
+    """特征段 = 预处理归一化 + Backbone + FPN（纯卷积、静态 shape）。
+
+    RPN/RoI 头含动态 NMS 与 RoiAlign（加速后端无对应原生层/插件），留在
+    torch 侧直接消费特征段输出（显存零拷贝）。TensorRT 与 OpenVINO 两档共用。
+    """
+
+    def __init__(self, g):
+        super().__init__()
+        self.g = g
+
+    def forward(self, x):
+        images, _ = self.g.transform([x], None)
+        return self.g.backbone(images.tensors)
+
+
+def _rcnn_export_payload(model):
+    """R-CNN 加速导出公共段（TensorRT / OpenVINO 共用）：
+    返回 (特征段网络, 输入形状, 输出名, 容器元数据, 头权重 blob)。"""
+    min_size = int(model._min_size)
+    max_size = int(min_size * 1333 / 800)
+    net = model.net.cpu().eval()
+    keys = list(net.backbone(torch.zeros(1, 3, min_size, max_size)).keys())
+    # torch 侧检测头权重只打包 RPN + RoI 头键（结构开关一并携带）。
+    # 骨干与 FPN 在特征段里已有一份，整网 state_dict 重复封入会让容器
+    # 体积接近"特征段+整模型"之和，比源权重还大
+    heads = {k: v for k, v in net.state_dict().items()
+             if k.startswith(("rpn.", "roi_heads."))}
+    heads_buf = io.BytesIO()
+    torch.save({"format": "xcve-heads-v2", "state_dict": heads,
+                "industrial_opt": model.industrial,
+                "mask_head_light": getattr(model, "mask_head_light", False)},
+               heads_buf)
+    meta = {"kind": "rcnn", "arch": model.arch,
+            "task": model.task.value, "classes": model.classes,
+            "min_size": min_size, "max_size": max_size,
+            "feat_keys": keys}
+    return (_FpnFeatures(net), (3, min_size, max_size),
+            [f"feat_{k}" for k in keys], meta, heads_buf.getvalue())
+
+
 def export_engine(src, dst, imgsz: int | tuple[int, int] | None = None,
                   device: str = "auto",
                   half: bool = True, progress=None) -> dict:
@@ -179,42 +402,12 @@ def export_engine(src, dst, imgsz: int | tuple[int, int] | None = None,
         max_size = int(min_size * 1333 / 800)
         log.info("R-CNN 特征提取段导出: 输入 %dx%d, arch=%s, %s",
                  max_size, min_size, model.arch, "FP16 半精度" if half else "FP32")
-        net = model.net.cpu().eval()
-
-        class _FpnFeatures(torch.nn.Module):
-            """引擎段 = 预处理归一化 + Backbone + FPN（纯卷积、静态 shape）。
-
-            RPN/RoI 头含动态 NMS 与 RoiAlign（TRT 无对应原生层/插件），留在
-            torch 侧直接消费引擎输出的 FPN 特征（显存零拷贝）。
-            """
-
-            def __init__(self, g):
-                super().__init__()
-                self.g = g
-
-            def forward(self, x):
-                images, _ = self.g.transform([x], None)
-                return self.g.backbone(images.tensors)
-
-        keys = list(net.backbone(torch.zeros(1, 3, min_size, max_size)).keys())
-        # torch 侧检测头权重只打包 RPN + RoI 头键（结构开关一并携带）。
-        # 骨干与 FPN 在引擎里已有一份，整网 state_dict 重复封入会让引擎
-        # 体积接近"引擎+整模型"之和，比源权重还大
-        heads = {k: v for k, v in net.state_dict().items()
-                 if k.startswith(("rpn.", "roi_heads."))}
-        heads_buf = io.BytesIO()
-        torch.save({"format": "xcve-heads-v2", "state_dict": heads,
-                    "industrial_opt": model.industrial,
-                    "mask_head_light": getattr(model, "mask_head_light", False)},
-                   heads_buf)
-        _torch_to_engine(_FpnFeatures(net), (3, min_size, max_size), dst,
+        seg_net, seg_shape, out_names, seg_meta, heads_blob = \
+            _rcnn_export_payload(model)
+        _torch_to_engine(seg_net, seg_shape, dst,
                          batched=True, half=half,
-                         output_names=[f"feat_{k}" for k in keys],
-                         meta={"kind": "rcnn", "arch": model.arch,
-                               "task": model.task.value, "classes": model.classes,
-                               "min_size": min_size, "max_size": max_size,
-                               "feat_keys": keys},
-                         extra=heads_buf.getvalue(),
+                         output_names=out_names, meta=seg_meta,
+                         extra=heads_blob,
                          progress=progress)
     else:
         raise RuntimeError(f"暂不支持该模型家族的 TensorRT 导出: {type(model).__name__}")
@@ -361,14 +554,27 @@ def _torch_to_engine(net: torch.nn.Module, input_shape: tuple, dst: Path,
     half=True 时引擎内部以 FP16 精度执行（I/O 保持 FP32），引擎体积约减半、
     推理在 RT 系显卡上更快；仅用于体积/耗时敏感的特征段加速。
     """
+    _safe_progress(progress, 0.18, "导出 ONNX…")
+    onnx_bytes = _torch_to_onnx_bytes(net, input_shape, batched=batched,
+                                      output_names=output_names)
+    _safe_progress(progress, 0.25, "开始构建 TensorRT 引擎…")
+    _build_engine_from_onnx(onnx_bytes, dst, meta=meta, extra=extra, half=half,
+                            progress=progress)
+
+
+def _torch_to_onnx_bytes(net: torch.nn.Module, input_shape: tuple,
+                         batched: bool = True,
+                         output_names: list[str] | None = None) -> bytes:
+    """torch 模块 → 内存 ONNX 字节（TensorRT 与 OpenVINO 两档共用）。
+
+    工业优化 DCN 无 ONNX 算子：导出期间切换为等价的 GridSample 实现。
+    """
     dummy = torch.randn(*input_shape)
     args = (dummy,) if batched else ([dummy],)
     names = ["images", "boxes", "labels", "scores", "masks"] if not batched \
         else ["images", "outputs"]
-    # 工业优化 DCN 无 ONNX 算子：导出期间切换为等价的 GridSample 实现
-    from .models.modules import DCNv2, set_dcn_export_mode
+    from .models.modules import set_dcn_export_mode
 
-    _safe_progress(progress, 0.18, "导出 ONNX…")
     set_dcn_export_mode(True)
     buf = io.BytesIO()
     try:
@@ -381,9 +587,7 @@ def _torch_to_engine(net: torch.nn.Module, input_shape: tuple, dst: Path,
     finally:
         set_dcn_export_mode(False)
     log.info("ONNX 序列化完成（内存）: %.1f MB", buf.getbuffer().nbytes / 1e6)
-    _safe_progress(progress, 0.25, "开始构建 TensorRT 引擎…")
-    _build_engine_from_onnx(buf.getvalue(), dst, meta=meta, extra=extra, half=half,
-                            progress=progress)
+    return buf.getvalue()
 
 
 def _build_engine_from_onnx(onnx_bytes: bytes, dst: Path, meta: dict | None = None,
