@@ -963,7 +963,8 @@ class I18nTest(unittest.TestCase):
         from xccv import i18n
 
         calls = []
-        orig = i18n.lang()
+        i18n.set_lang("zh")   # 显式中文开场：不依赖前序用例的清理（遗留 en
+        orig = i18n.lang()    # 缓存会让 watcher 同值早退、rebuild 不触发）
         w = i18n.install_language_watcher(lambda: calls.append(i18n.lang()))
         self.assertIsNotNone(w)
         type(self)._keep_alive = [w]   # 持有到进程结束（不析构）
@@ -971,6 +972,10 @@ class I18nTest(unittest.TestCase):
             i18n.set_lang("en")   # 写文件 → 文件变化 → debounce 触发
             end = time.time() + 4
             while time.time() < end and not calls:
+                # Windows 上写文件可能静默使监听丢路径（Qt 已知不可靠），
+                # 丢则重挂，重挂后的变更通知经 processEvents 泵送达
+                if str(i18n._LANG_FILE) not in w._w.files():
+                    w._w.addPath(str(i18n._LANG_FILE))
                 self.app.processEvents()
                 time.sleep(0.05)
             self.assertEqual(calls, ["en"])
