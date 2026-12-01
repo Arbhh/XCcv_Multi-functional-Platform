@@ -816,6 +816,8 @@ class VcRuntimeContractTest(unittest.TestCase):
             self.assertIsInstance(cand, str)
             self.assertIsInstance(actual, str)
 
+    @unittest.skipUnless(sys.platform == "win32",
+                         "DLL 文件版本比较为 Windows 行为（Linux 上归未知、按语义不动）")
     def test_neutralize_renames_only_stale_dlls(self):
         """安装侧停用：旧于系统的 wheel 运行库改名 .stale-<版本>，新版/未知不动。"""
         import os
@@ -869,6 +871,8 @@ class VcRuntimeContractTest(unittest.TestCase):
             self.assertTrue((qt5_bin / "vcruntime140.dll").is_file(),
                             "不旧于系统的版本必须保持原名")
 
+    @unittest.skipUnless(sys.platform == "win32",
+                         "DLL 文件版本比较为 Windows 行为（Linux 上归未知、按语义不动）")
     def test_neutralize_skips_when_system_dll_missing(self):
         """系统侧缺失（精简系统）：不处置——wheel 旧库仍是可用兜底。"""
         import os

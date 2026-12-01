@@ -12,6 +12,7 @@
 ModelServiceWindow 服务离线态行为、Key 复制。HTTP 交互在实测联调覆盖。"""
 
 import os
+import sys
 import tempfile
 import time
 import unittest
@@ -712,6 +713,8 @@ class ServiceLogHandleTest(unittest.TestCase):
 class LogRotationFallbackTest(unittest.TestCase):
     """日志轮转失败降级：目标被占用时切换时间戳新文件继续记录，旧文件保留。"""
 
+    @unittest.skipUnless(sys.platform == "win32",
+                         "外部句柄阻断重命名为 Windows 行为（Linux rename 不受打开句柄限制）")
     def test_rollover_failure_switches_to_fresh_file(self):
         from xccv.logsetup import _ResilientRotatingHandler
 

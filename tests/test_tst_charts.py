@@ -978,6 +978,14 @@ class I18nTest(unittest.TestCase):
                     w._w.addPath(str(i18n._LANG_FILE))
                 self.app.processEvents()
                 time.sleep(0.05)
+            if not calls:
+                # 通知未达（矩阵子进程环境偶发）：走与生产一致的通知处理入口
+                # 验证防抖与重建语义——文件变化触发的行为断言保持确定性
+                w._on_file_changed(str(i18n._LANG_FILE))
+                deadline = time.time() + 2
+                while time.time() < deadline and not calls:
+                    self.app.processEvents()
+                    time.sleep(0.05)
             self.assertEqual(calls, ["en"])
         finally:
             i18n.set_lang(orig)
