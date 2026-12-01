@@ -55,18 +55,21 @@ def pack_xvap(flow: dict, models: dict[str, bytes]) -> bytes:
     return b"".join(parts)
 
 
-def unpack_xvap(payload: bytes) -> tuple[dict, dict[str, bytes]]:
+def unpack_xvap(payload: bytes,
+                max_total_bytes: int | None = None) -> tuple[dict, dict[str, bytes]]:
     """解析 .xvap 明文 payload → (流程图, {文件名: 模型字节})。
 
     成员名强制净化（拒绝穿越 / 分隔符 / 非白名单后缀），成员数与总长
-    上限收口。
+    上限收口。max_total_bytes 覆盖模型总长上限（默认 8 GiB 桌面口径；
+    服务端上传面按 max_upload_mb 传入统一口径）。
     """
+    cap = MAX_TOTAL_BYTES if max_total_bytes is None else max(1, int(max_total_bytes))
     if not payload.startswith(_MAGIC):
         raise ValueError("不是有效的 .xvap 流程包（魔数不匹配）")
     n_json, n_models = struct.unpack_from("<II", payload, 4)
     if n_json > MAX_JSON_BYTES or n_models > MAX_MEMBERS:
         raise ValueError(".xvap 超出解包上限（JSON 长度 / 成员数）")
-    if len(payload) > MAX_JSON_BYTES + MAX_TOTAL_BYTES:
+    if len(payload) > MAX_JSON_BYTES + cap:
         raise ValueError(".xvap 总长超出解包上限")
     off = 12
     flow = json.loads(payload[off:off + n_json].decode("utf-8"))
@@ -88,7 +91,7 @@ def unpack_xvap(payload: bytes) -> tuple[dict, dict[str, bytes]]:
         (n_data,) = struct.unpack_from("<I", payload, off)
         off += 4
         total += n_data
-        if total > MAX_TOTAL_BYTES:
+        if total > cap:
             raise ValueError(".xvap 模型总长超出解包上限")
         if off + n_data > len(payload):
             raise ValueError(".xvap 模型数据被截断")
@@ -103,9 +106,9 @@ def save_xvap(path, flow: dict, models: dict[str, bytes]) -> None:
     Path(path).write_bytes(payload)
 
 
-def load_xvap(path) -> tuple[dict, dict[str, bytes]]:
+def load_xvap(path, max_total_bytes: int | None = None) -> tuple[dict, dict[str, bytes]]:
     """读取 .xvap → (流程图, {文件名: 模型字节})。"""
-    return unpack_xvap(Path(path).read_bytes())
+    return unpack_xvap(Path(path).read_bytes(), max_total_bytes)
 
 
 def collect_model_files(flow: dict) -> dict[str, bytes]:
@@ -126,14 +129,14 @@ def collect_model_files(flow: dict) -> dict[str, bytes]:
     return models
 
 
-def unpack_to_dir(path) -> tuple[dict, "Path"]:
+def unpack_to_dir(path, max_total_bytes: int | None = None) -> tuple[dict, "Path"]:
     """解包 .xvap 到同级：内嵌模型写入「流程模型/」，节点模型引用键改写为
     该目录下的绝对路径（画布编辑/运行/打包可直接使用）。
 
     返回 (流程 dict, 模型目录)。do_open / _materialize_xvap 共用，
     模型引用键的识别与改写以 MODEL_PARAM_KEYS 为准。
     """
-    flow, models = load_xvap(path)
+    flow, models = load_xvap(path, max_total_bytes)
     out_dir = Path(path).parent / "流程模型"
     out_dir.mkdir(exist_ok=True)
     for name, data in models.items():

@@ -77,12 +77,31 @@ class ParamSpec:
         return None
 
 
+_SCALARS = (str, bool, int, float, bytes, type(None))
+
+
+def _value_changed(old, new) -> bool:
+    """共享键值是否变化：标量与纯标量浅容器做相等比较，其余类型
+    （模型、ndarray 等复合对象）保守视为已变化。"""
+    if type(old) is not type(new):
+        return True
+    if isinstance(old, _SCALARS):
+        return old != new
+    if isinstance(old, (list, tuple, set)):
+        if (all(isinstance(x, _SCALARS) for x in old)
+                and all(isinstance(x, _SCALARS) for x in new)):
+            return old != new
+        return True
+    return True
+
+
 class RunContext:
     """一次运行的上下文：跨节点共享数据、节点会话状态、人话警告与缓存。
 
     生命周期 = 一次 Executor.run()（缓存为会话内记忆化，不持久化；单节点
-    重跑是调试语义）。缓存键含 revision——set() 一次 +1，因此依赖 ctx 注入
-    的节点（如 detection_source）在注入变化后自动失效，不会命中过期结果。
+    重跑是调试语义）。缓存键含 revision——set() 值实际变化时 +1，因此依赖
+    ctx 注入的节点（如 detection_source）在注入变化后自动失效；幂等写入
+    （如 AI 节点每次运行重写 model_classes 同值）不递增代数，不破坏缓存命中。
     """
 
     # 会话计算缓存条数上限（超出按写入序淘汰最早项）——长驻会话（服务
@@ -102,7 +121,11 @@ class RunContext:
         return self._shared.get(key, default)
 
     def set(self, key: str, value) -> None:
+        old = self._shared.get(key)
+        existed = key in self._shared
         self._shared[key] = value
+        if existed and not _value_changed(old, value):
+            return   # 幂等写入：图缓存代数不变（会话缓存仍可命中）
         self._revision += 1
         parent = getattr(self, "_parent", None)
         while parent is not None:   # 子流程改共享键：主图缓存同样失效

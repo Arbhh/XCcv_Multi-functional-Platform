@@ -3,7 +3,9 @@
 - 输入图 JSON 与画布 serialize 同源（LiteGraph 兼容 nodes/links；
 链接兼容 5 元与 6 元格式）；
 - 端口按槽序对齐注册类的 INPUTS/OUTPUTS；一个输入端口只允许一条入线；
-- 缓存 = 会话内记忆化：键 (node_id, params_hash, 各输入对象 id)，
+- 缓存 = 会话内记忆化：键 (node_id, params_hash, revision, 输入内容签名)；
+  源节点（无输入连线）按路径参数的文件 mtime_ns+size 纳键，ImageData 等
+  输入按内容摘要纳键——同源数据命中，源文件覆写/目录新增必然重算；
   生命周期与 RunContext 相同——"单节点重跑"是调试语义，不做跨运行缓存；
 - 错误隔离：单节点异常记入 NodeResult，其下游标记 skipped，独立分支继续；
 - **并行输入**：
@@ -18,6 +20,7 @@ log = logging.getLogger(__name__)
 import time
 import traceback
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from .ir import (PORT_TYPES, Geometry, ImageData, ImageList, ResultItem,
                  ResultList, result_kind)
@@ -25,6 +28,61 @@ from .node_base import RunContext
 from .registry import get_node_class
 
 _LOG = logging.getLogger("xccv.engine.flow")   # 平台日志系统统一捕获
+
+# 输入值内容签名的缓存属性名（同对象跨运行复用摘要，大图不重复计算）
+_SIG_ATTR = "_flow_key_sig"
+
+
+def _mat_digest(mat) -> str:
+    return hashlib.sha1(mat.tobytes()).hexdigest()[:16]
+
+
+def _value_sig(v):
+    """输入值内容签名（缓存键成分）：同内容同签名——杜绝对象 id 复用/回收
+    导致的误命中，源数据变化必然换键重算。签名在对象上记忆化。"""
+    sig = getattr(v, _SIG_ATTR, None)
+    if sig is not None:
+        return sig
+    if isinstance(v, ImageData):
+        m = v.mat
+        digest = _mat_digest(m) if m is not None and m.size else "empty"
+        meta = repr(sorted((str(k), repr(val)[:64])
+                           for k, val in (v.meta or {}).items()))
+        sig = ("img", digest, meta)
+    elif isinstance(v, ImageList):
+        sig = ("imgs", tuple(_value_sig(it) for it in v.items))
+    elif isinstance(v, ResultList):
+        sig = ("rls", tuple(_value_sig(it) for it in v.items),
+               repr(v.meta or {}))
+    elif isinstance(v, ResultItem):
+        sig = ("ri", str(v.kind), _value_sig(v.value), repr(v.roi_rect))
+    else:
+        try:
+            sig = ("obj", hashlib.sha1(
+                repr(v).encode("utf-8", "surrogateescape")).hexdigest()[:16])
+        except (TypeError, ValueError, RecursionError):
+            sig = ("obj", type(v).__name__)
+    try:
+        setattr(v, _SIG_ATTR, sig)   # dataclass 实例可挂属性；冻结/槽类跳过
+    except (AttributeError, TypeError) as exc:
+        log.debug("签名记忆化跳过（不可变实例）: %s: %s", type(v).__name__, exc)
+    return sig
+
+
+def _source_sig(params: dict) -> tuple:
+    """源节点（无输入连线）签名：路径类参数按文件/目录 mtime_ns+size 纳键——
+    同路径源文件被覆写或目录新增成员后必然换键重算，不再命中过期结果。"""
+    parts = []
+    for k, val in sorted(params.items()):
+        if isinstance(val, str) and 0 < len(val) <= 1024:
+            try:
+                st = Path(val).stat()
+                parts.append((k, st.st_mtime_ns, st.st_size))
+                continue
+            except OSError:
+                pass
+        parts.append((k, val))
+    return tuple(parts)
 
 
 class FlowError(Exception):
@@ -342,16 +400,27 @@ class Executor:
             self.ctx.node_log(node_id, t, f"跳过：{e}", level="WARN")
             _LOG.warning("节点 %s(#%s) 跳过：%s", t, node_id, e)
             return res
-        key = (node_id, _params_hash(params), self.ctx.revision,
-               tuple(sorted((k, id(v)) for k, v in inputs.items())))
+        if inputs:
+            input_sig = tuple(sorted((k, _value_sig(v))
+                                     for k, v in inputs.items()))
+        else:
+            input_sig = _source_sig(params)   # 源节点：路径参数按文件状态纳键
+        key = (node_id, _params_hash(params), self.ctx.revision, input_sig)
         if use_cache:
             cached = self.ctx.cache_get(key)
             if cached is not None:
+                key_digest = hashlib.sha1(
+                    repr(key).encode("utf-8", "surrogateescape")).hexdigest()[:8]
                 res = NodeResult(node_id, t, ok=True, outputs=cached, cached=True)
                 self._outputs[node_id] = cached
                 self._results[node_id] = res
                 self._params[node_id] = params
-                self.ctx.node_log(node_id, t, "命中会话缓存（未重新计算）")
+                if self.ctx.snapshot_store is not None:
+                    # 会话缓存命中仍补快照：全图运行会先清快照库，同源重跑
+                    # 不落快照会让 UI 快照面板整批丢失（与重新执行同观感）
+                    self._save_snapshot(node_id, inputs, cached)
+                self.ctx.node_log(node_id, t,
+                                  f"命中会话缓存（键 {key_digest}，未重新计算）")
                 _LOG.debug("节点 %s(#%s) 命中缓存", t, node_id)
                 return res
         try:
