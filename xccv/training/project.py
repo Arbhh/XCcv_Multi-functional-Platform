@@ -158,14 +158,80 @@ def create_project(name: str, dataset_dir: str, model_dir: str, task: str) -> Pr
 
 
 def save_project(project: Project, old_name: str | None = None) -> None:
-    """保存项目修改；old_name 与当前名不同时视为重命名（迁移目录）。"""
+    """保存项目修改；old_name 与当前名不同时视为重命名（迁移目录）。
+
+    目标目录不存在时整体 rename；已存在（同名旧目录/残缺目录）时逐子项
+    迁移合并（同名冲突保留目标侧），绝不嵌套出 <新>/<旧> 目录。迁移后
+    project.json 内指向旧目录的 model_dir/dataset_dir 同步改写到新目录。
+    """
     name = validate_name(project.name)
     old_dir = PROJECTS_DIR / old_name if old_name and old_name != name else None
     if old_dir is None and name not in list_projects() and old_name is None:
         raise ValueError(f"项目「{name}」不存在")
-    project.save()
+    new_dir = project.project_dir
+    moved = False
     if old_dir is not None and old_dir.is_dir():
-        shutil.move(str(old_dir), str(project.project_dir))
+        if new_dir.exists():
+            _merge_dir(old_dir, new_dir)
+            # 合并到已有目录时旧 project.json 已由新位置接管；清除旧描述符与
+            # 空目录，防止旧项目名作为僵尸条目残留在 list_projects() 中
+            stale_meta = old_dir / "project.json"
+            if stale_meta.is_file():
+                try:
+                    stale_meta.unlink()
+                except OSError:
+                    pass
+            _prune_empty_dirs(old_dir)
+        else:
+            shutil.move(str(old_dir), str(new_dir))
+        moved = True
+    if moved:
+        _rewrite_project_paths(project, old_dir, new_dir)
+    project.save()
+
+
+def _prune_empty_dirs(root: Path) -> None:
+    """自底向上清理空目录（保留任何仍有冲突文件的子目录，不删用户数据）。"""
+    try:
+        for child in list(root.iterdir()):
+            if child.is_dir():
+                _prune_empty_dirs(child)
+        root.rmdir()
+    except OSError:
+        pass
+
+
+def _merge_dir(src: Path, dst: Path) -> None:
+    """目录合并迁移：目标不存在的子项移入；同名子目录递归合并；同名文件
+    保留目标侧；移动中途失败保留旧目录现场（重命名可重试不丢数据）。"""
+    for child in src.iterdir():
+        target = dst / child.name
+        if child.is_dir():
+            if target.is_dir():
+                _merge_dir(child, target)
+            elif not target.exists():
+                shutil.move(str(child), str(target))
+        elif not target.exists():
+            try:
+                shutil.move(str(child), str(target))
+            except shutil.Error:
+                pass   # 同名同名（目标侧刚生成）：保留目标侧
+
+
+def _rewrite_project_paths(project: Project, old_dir: Path, new_dir: Path) -> None:
+    """重命名迁移后：路径字段中指向旧项目目录的前缀改写到新目录。"""
+    old_prefix = str(old_dir)
+    new_prefix = str(new_dir)
+
+    def _fix(v: str) -> str:
+        if v and (v == old_prefix or v.startswith(old_prefix + "\\")
+                  or v.startswith(old_prefix + "/")):
+            return new_prefix + v[len(old_prefix):]
+        return v
+
+    project.model_dir = _fix(project.model_dir)
+    project.dataset_dir = _fix(project.dataset_dir)
+    project.transfer_file = _fix(project.transfer_file)
 
 
 def delete_project(name: str) -> None:
