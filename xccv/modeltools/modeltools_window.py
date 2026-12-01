@@ -4,7 +4,7 @@
 （与训练平台"每个项目一个窗口"同模式，支持多开；重复打开同一工具只激活已有窗口）：
 - 模型剪枝：训练前剪枝（按项目数据集生成剪枝模型供训练平台迁移学习）与
   训练后剪枝（处理某次训练记录的权重，输出 best_pruned.pt）；
-- 模型加速（TensorRT）：把权重导出为 TensorRT 引擎（需 GPU + TensorRT 环境）。
+- 模型加速（TensorRT / OpenVINO）：导出 .engine（需 GPU）或 .ovir（CPU 可用）加速模型。
 运行：python -m xccv.modeltools.modeltools_window
 """
 
@@ -66,6 +66,13 @@ def _export_engine(src, dst, imgsz=None, half=True, progress=None):
     from ..engine.model_export import export_engine
 
     return export_engine(src, dst, imgsz=imgsz, half=half, progress=progress)
+
+
+def _export_ov(src, dst, imgsz=None, progress=None):
+    """OpenVINO 导出（CPU 可用）：torch/openvino 延迟导入同上。"""
+    from ..engine.model_export import export_ov_model
+
+    return export_ov_model(src, dst, imgsz=imgsz, progress=progress)
 
 # 训练记录里的权重文件（平台产物为明文 best.pt）
 _ORIGINAL_WEIGHTS = ("best.pt",)
@@ -900,16 +907,17 @@ def _imgsz_text(v) -> str:
 
 class AccelerateToolWindow(_ToolWindow):
     tool_icon = "accelerate.png"
-    """模型加速窗口：把训练 / 剪枝产物导出为 TensorRT 引擎（.engine）。
+    """模型加速窗口：把训练 / 剪枝产物导出为 TensorRT 引擎（.engine）或
+    OpenVINO IR（.ovir）。
 
-    构建需要 NVIDIA GPU + TensorRT 运行库；缺失时给出明确指引。
-    引擎是绑定 GPU 与 TensorRT 版本的编译产物（明文 .engine）。
+    TensorRT 构建需要 NVIDIA GPU + TensorRT 运行库；OpenVINO 导出 CPU 即可
+    （目标机加载需 openvino 运行库）。产物为单文件自包含容器（明文）。
     """
 
     tool_key = "accel"
     @property
     def tool_title(self):
-        return tr('模型加速（TensorRT）')
+        return tr('模型加速（TensorRT / OpenVINO）')
     file_mode = True  # 不依赖训练平台项目：文件管理器直接选择权重
 
     def _build_settings(self, lay: QVBoxLayout):
@@ -920,8 +928,13 @@ class AccelerateToolWindow(_ToolWindow):
         inner.setContentsMargins(0, 4, 0, 0)
         inner.setSpacing(12)
 
-        g2 = QGroupBox(tr("TensorRT 引擎导出"))
+        g2 = QGroupBox(tr("加速导出（TensorRT / OpenVINO）"))
         f2 = QFormLayout(g2)
+        self.target_combo = QComboBox()
+        self.target_combo.addItem(tr("TensorRT 引擎（.engine，需 NVIDIA GPU）"),
+                                  "engine")
+        self.target_combo.addItem(tr("OpenVINO 模型（.ovir，CPU 可用）"), "ovir")
+        self.target_combo.currentIndexChanged.connect(self._on_target_changed)
         self.source_edit = QLineEdit()
         self.source_edit.setPlaceholderText(tr("选择要加速的权重文件（.pt）"))
         btn_pick = QPushButton(tr("浏览…"))
@@ -943,6 +956,7 @@ class AccelerateToolWindow(_ToolWindow):
         self.btn_export = QPushButton(tr("▶ 导出 TensorRT 引擎"))
         self.btn_export.setObjectName("accent")
         self.btn_export.clicked.connect(self._run_export)
+        f2.addRow(tr('导出目标'), self.target_combo)
         f2.addRow(tr('源权重'), accel_src_row)
         f2.addRow(tr('输入尺寸'), self.imgsz_edit)
         f2.addRow(tr('精度'), self.precision_combo)
@@ -960,10 +974,10 @@ class AccelerateToolWindow(_ToolWindow):
         inner.addWidget(self.accel_bar)
 
         accel_hint = QLabel(
-            tr("引擎输出为源权重同目录的同名 .engine 文件；\n"
-            "构建需要 NVIDIA GPU 与 TensorRT 运行库（建议在目标部署机执行）；\n"
-            "引擎与构建时的 GPU 型号、TensorRT 版本绑定，只能在该环境加载；\n"
-            "测试平台可直接加载 .engine 进行预测（需同款 GPU + TensorRT 环境）。"))
+            tr("加速模型输出为源权重同目录的同名 .engine / .ovir 文件；\n"
+            "TensorRT 构建需要 NVIDIA GPU 与 TensorRT 运行库（建议在目标部署机执行）；\n"
+            "OpenVINO 导出 CPU 即可，目标机加载需安装 openvino 运行库；\n"
+            "测试平台可直接加载 .engine / .ovir 进行预测（需对应运行环境）。"))
         accel_hint.setObjectName("hint")
         accel_hint.setWordWrap(True)
         inner.addWidget(accel_hint)
@@ -971,6 +985,12 @@ class AccelerateToolWindow(_ToolWindow):
         inner.addStretch(1)
         scroll.setWidget(body)
         lay.addWidget(scroll, stretch=1)
+
+    def _on_target_changed(self, *_):
+        ov = self.target_combo.currentData() == "ovir"
+        self.precision_combo.setEnabled(not ov)   # OpenVINO 固定 FP32 导出
+        self.btn_export.setText(tr("▶ 导出 OpenVINO 模型") if ov
+                                else tr("▶ 导出 TensorRT 引擎"))
 
     def _pick_accel_source(self):
         path, _ = QFileDialog.getOpenFileName(
@@ -1020,7 +1040,8 @@ class AccelerateToolWindow(_ToolWindow):
         if src is None or not src.is_file():
             QMessageBox.warning(self, tr("无法执行"), tr("请先通过「浏览…」选择权重文件"))
             return
-        dst = src.with_suffix(".engine")
+        target = self.target_combo.currentData() or "engine"
+        dst = src.with_suffix(".ovir" if target == "ovir" else ".engine")
         if dst.exists() and QMessageBox.question(
                 self, tr("覆盖确认"),
                 f"{dst.name} {tr('已存在，重新导出将覆盖它。继续吗？')}") != QMessageBox.Yes:
@@ -1031,10 +1052,20 @@ class AccelerateToolWindow(_ToolWindow):
                 self, tr("无法执行"),
                 tr("输入尺寸格式：640 或 高x宽（如 586x1920），范围 32~2048"))
             return
-        half = self.precision_combo.currentData()
         self._set_running(True)
         self.accel_bar.setRange(0, 100)
         self.accel_bar.setValue(2)
+        if target == "ovir":
+            self.accel_result.setText(
+                tr("导出中…（OpenVINO 导出约需 1~5 分钟，取决于模型规模）"))
+            log.info("OpenVINO 导出任务: src=%s dst=%s imgsz=%s", src, dst, imgsz)
+            self._start_worker(
+                lambda: _export_ov(
+                    src, dst, imgsz=imgsz,
+                    progress=lambda f, t: self._worker.progress.emit(f, t)),
+                self._on_export_done, on_progress=self._on_export_progress)
+            return
+        half = self.precision_combo.currentData()
         self.accel_result.setText(tr("导出中…（构建引擎约需 1~10 分钟，取决于模型规模）"))
         log.info("TensorRT 导出任务: src=%s dst=%s imgsz=%s half=%s",
                  src, dst, imgsz, half)
@@ -1050,10 +1081,11 @@ class AccelerateToolWindow(_ToolWindow):
         self.accel_bar.setRange(0, 100)
         self.accel_bar.setValue(100)
         self.accel_result.setText(
-            f"✅ {tr('引擎导出完成')}：{Path(result.get('dst', '')).name}"
+            f"✅ {tr('加速模型导出完成')}：{Path(result.get('dst', '')).name}"
             f"（{tr('耗时')} {result.get('seconds', 0)}s）\n"
-            + tr("引擎与构建环境（GPU/TensorRT 版本）绑定，请在同款部署环境使用；")
-            + tr("测试平台可直接加载 .engine 预测。"))
+            + tr("TensorRT 引擎与构建环境（GPU/TensorRT 版本）绑定，请在同款部署"
+                 "环境使用；OpenVINO 模型需目标机装有 openvino 运行库；")
+            + tr("测试平台可直接加载加速模型预测。"))
 
     def _on_task_failed(self, message: str):
         super()._on_task_failed(message)
@@ -1116,7 +1148,7 @@ class ModelToolsWindow(QMainWindow):
         tools = [
             ("prune", tr('模型剪枝'), tr('结构化通道剪枝：压缩参数量、提升推理速度；剪后副本可在测试平台与原模型直接对比'), "#8b5cf6", True,
              "prune.png"),
-            ("accel", tr('模型加速（TensorRT）'), tr('导出 TensorRT 引擎，产线推理提速数倍；支持分类 / YOLO / Mask R-CNN（特征段加速），单文件 .engine'),
+            ("accel", tr('模型加速（TensorRT / OpenVINO）'), tr('导出 TensorRT / OpenVINO 加速模型，产线推理提速；支持分类 / YOLO / Mask R-CNN，单文件 .engine / .ovir'),
              "#8b5cf6", True, "accelerate.png"),
             ("defectgen", tr('缺陷生成'), tr('DefectAugmentStudio：在背景板上合成缺陷样本（抠图/融合/批量），扩充训练集'), "#0f9488", True,
              "defectgen.png"),
