@@ -7,7 +7,7 @@
 XCcv is a fully open-source, **offline desktop** multi-functional deep learning vision
 platform for industrial vision scenarios. It covers the complete pipeline of
 **data annotation → model training → testing & evaluation → deployment inference service**,
-plus **model tools** (structured pruning / TensorRT acceleration), a **flowchart
+plus **model tools** (structured pruning / TensorRT / OpenVINO acceleration), a **flowchart
 orchestrator** (57 built-in operators) and a **defect sample synthesis** tool.
 A first-time user can take a vision model from raw data to trained weights — and to a
 production inference service — entirely through the desktop UI, running fully offline so
@@ -29,7 +29,7 @@ whole platform.
 | Training | Project-based management; **5 task types, 14 built-in models** (classification / detection / segmentation / unsupervised and few-shot anomaly detection PatchCore, CIF, SubspaceAD / OCR CRNN, incl. ResNet / MobileNetV3 / YOLO11 / Faster R-CNN / Mask R-CNN); quick-config and expert-mode dual-track parameters; industrial optimizations (CBAM/ECA, DCNv2, Focal-family losses); training accelerations (frozen backbone, AMP, TF32, early stop, grayscale, deterministic runs); P2 small-object head, negative-sample training, tiled training; per-class metrics table, data grid, split donut chart redrawn live with parameters, real-time preview of all augmentation operators, loss diagnosis, run manifest, data health check, multi-run comparison |
 | Testing | Single-image / batch inference; live confidence and IOU threshold tuning; class filtering; 4K tiled inference; unified JSON / labelme / COCO export; **Standard / Project Review dual pages** (evaluated images group into Correct / Missed / Over-kill, unevaluated production images group into OK / NG; dimension-threshold dragging with sweep curves in the same semantics); review reflow; model A/B comparison (cached results + overall verdict bar); latency / VRAM statistics; score semantics follow the model declaration (confidence / probability / image score z) |
 | Deployment | **HTTP inference service** (FastAPI): load models/flows as resident APIs, single-frame & batch inference, overlay rendering, WebSocket binary-frame streaming, per-stage timing (`X-XCcv-Timing` header); API-key auth, concurrency gating, model path whitelist, self-hosted offline Swagger docs; a **Model Loading** window and a **C# Test** demo (`service/csharp` single-file SDK + WinForms demo, compiled with the system csc); one-click consistency check (local inference vs service inference, box-by-box) |
-| Model Tools | **Structured channel pruning** (Torch-Pruning DepGraph; pre-training pruning for transfer learning / post-training pruning, isolated subprocess with RAM watchdog and emergency stop); **TensorRT engine export** (YOLO via the native ultralytics path; classification via in-memory ONNX→TRT; Mask R-CNN feature-segment acceleration with cross-GPU compute-capability precheck and friendly fallback) |
+| Model Tools | **Structured channel pruning** (Torch-Pruning DepGraph; pre-training pruning for transfer learning / post-training pruning, isolated subprocess with RAM watchdog and emergency stop); **TensorRT engine export** (YOLO via the native ultralytics path; classification via in-memory ONNX→TRT; Mask R-CNN feature-segment acceleration with cross-GPU compute-capability precheck and friendly fallback); **OpenVINO model export** (`.ovir`, export & inference on CPU alone; same tiers as the TensorRT track: classification / YOLO / Mask R-CNN feature-segment acceleration) |
 | Flowchart | A standalone module at the same level as the AI platform: **57 built-in AI & common operators** (model inference / classic vision operators: blob analysis, template matching, find line/circle, measurement / detection filtering / crop & merge / logic verdict / external-operator plugin backend / output); drag-and-drop web canvas, node library split into "AI operators / Classic operators"; run preview, save JSON, pack / unpack `.xvap`, batch runs; 9 templates (AI filter, cascade crop-merge, detection→segmentation cascade, template-match prefilter, etc.) |
 | Defect Sample Synthesis | Blends defect patches onto good-part images with Poisson fusion to expand scarce defect samples (separate process with an embedded web UI) |
 | UI Language | **One-click Chinese / English switching**: choose in the workbench "Settings" dialog; the whole platform switches automatically; resident UI texts and frequent messages are translated |
@@ -47,6 +47,8 @@ whole platform.
 - Disk: dependencies (PyTorch etc.) need about 6–8 GB
 - Optional: TensorRT runtime (needed for model acceleration / `.engine` inference;
   `pip install tensorrt`, or set `TENSORRT_DIR` to a folder containing `nvinfer_10.dll`)
+- Optional: OpenVINO runtime (`.ovir` accelerated models, export & inference on CPU alone;
+  `pip install openvino==2026.4.1`)
 
 ## Installation
 
@@ -65,18 +67,20 @@ venv\Scripts\activate
 :: 2) Install PyTorch (version matrix: torch==2.9.1 + torchvision==0.24.1, same as CI;
 ::    pick the index by GPU, CUDA 12.8 shown; ultralytics 8.4.7 requires torch<2.10 —
 ::    do not install torch 2.10 or newer)
-pip install torch==2.9.1 torchvision==0.24.1 --index-url https://download.pytorch.org/whl/cu128
+pip install torch==2.9.1 torchvision==0.24.1 -c constraints.txt --index-url https://download.pytorch.org/whl/cu128
 
-:: 3) Install the remaining dependencies
-pip install -r requirements.txt
+:: 3) Install the remaining dependencies (-c pins transitive deps to the tested combo)
+pip install -r requirements.txt -c constraints.txt
 ```
 
 > **Torch index and version matrix**: versions are pinned to torch==2.9.1 +
-> torchvision==0.24.1. Pick the index by hardware — recent NVIDIA drivers / RTX 50
-> series use `cu128`, older drivers may use `cu126`; **CI uses the CPU index**
+> torchvision==0.24.1; the single source of truth is `tools/versions.json`.
+> Pick the index by hardware — recent NVIDIA drivers / RTX 50 series use `cu128`,
+> older drivers may use `cu126`; **CI uses the CPU index**
 > (`--index-url https://download.pytorch.org/whl/cpu`), and machines without an NVIDIA
-> GPU use the CPU index too. The three sources (README / requirements.txt comment /
-> ci.yml) are kept consistent by the dependency check in `tools/doc_reconcile.py`.
+> GPU use the CPU index too. All five places (versions.json / requirements.txt
+> comment / constraints.txt / ci.yml / README in both languages) are kept
+> consistent by the dependency check in `tools/doc_reconcile.py`.
 
 ## Quick Start
 
@@ -115,7 +119,7 @@ workbench, then enter each platform from its card:
    single-image results, or "Edit Flow" to orchestrate AI / classic operators on the canvas,
    pack as `.xvap` and run batches;
 6. **Model Tools**: pre/post-training pruning for lightweight models; export best.pt to a
-   TensorRT engine (.engine) for faster production inference;
+   TensorRT engine (.engine) or an OpenVINO model (.ovir) for faster production inference;
 7. **Defect Sample Synthesis** (optional): enter from the workbench card to expand the
    training set;
 8. **UI Language**: workbench "Settings" → "Language" → English; all platform windows switch
@@ -128,7 +132,7 @@ scripts\run_annotation.bat   :: Annotation platform
 scripts\run_training.bat     :: Training platform
 scripts\run_testing.bat      :: Testing platform
 scripts\run_flow.bat         :: Flowchart (standalone window; also in the left navigation)
-scripts\run_modeltools.bat   :: Model tools (pruning / TensorRT acceleration)
+scripts\run_modeltools.bat   :: Model tools (pruning / TensorRT / OpenVINO acceleration)
 scripts\run_deploy.bat       :: Deployment platform (inference service / model loading / C# test)
 scripts\run_service.bat      :: Inference service (headless service process)
 scripts\run_defectgen.bat    :: Defect sample synthesis
@@ -172,7 +176,7 @@ When a resource is missing, the affected features show clear guidance and everyt
 keeps working. All model weights live in the engine weights folder
 `xccv/engine/weights/` (installed state: `<install root>/weights/`);
 `.gitignore` excludes its runtime artifacts, `xccv/defectgen/testdata/` and
-`*.pt / *.pth / *.onnx / *.engine / *.xva / *.xcs`.
+`*.pt / *.pth / *.onnx / *.engine / *.ovir / *.xva / *.xcs`.
 
 ## Repository Layout
 
@@ -184,7 +188,7 @@ XCcv-Multi-functional-Platform/
 │   ├── testing/           #   Testing platform (Standard + Project Review pages)
 │   ├── deploy_platform.py #   Deployment platform (service window / model loading / C# test)
 │   ├── service/           #   HTTP inference service (FastAPI + C# SDK and demo)
-│   ├── modeltools/        #   Model-tools window (pruning / TensorRT / Toolbox) + flow canvas host
+│   ├── modeltools/        #   Model-tools window (pruning / TensorRT / OpenVINO / Toolbox) + flow canvas host
 │   ├── defectgen/         #   Defect sample synthesis (FastAPI + embedded web)
 │   ├── flow_platform.py   #   Flowchart page (same level as the AI platform)
 │   ├── workbench.py       #   Classic-operator workbench
