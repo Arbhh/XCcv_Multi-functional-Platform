@@ -70,14 +70,29 @@ def _value_sig(v):
 
 
 def _source_sig(params: dict) -> tuple:
-    """源节点（无输入连线）签名：路径类参数按文件/目录 mtime_ns+size 纳键——
-    同路径源文件被覆写或目录新增成员后必然换键重算，不再命中过期结果。"""
+    """源节点（无输入连线）签名：路径类参数按文件 mtime_ns+size 纳键；目录源
+    按一层成员（名称+mtime_ns+size）摘要纳键——Windows 目录时间戳惰性更新，
+    仅取目录自身 mtime 不能感知进程内新增成员，必须枚举成员才保证覆写或
+    新增后必然换键重算。"""
     parts = []
     for k, val in sorted(params.items()):
         if isinstance(val, str) and 0 < len(val) <= 1024:
             try:
-                st = Path(val).stat()
-                parts.append((k, st.st_mtime_ns, st.st_size))
+                p = Path(val)
+                st = p.stat()
+                if p.is_dir():
+                    members = []
+                    for m in sorted(p.iterdir()):
+                        try:
+                            mst = m.stat()
+                            members.append((m.name, mst.st_mtime_ns, mst.st_size))
+                        except OSError:
+                            members.append((m.name, None, None))
+                    digest = hashlib.sha1(
+                        repr(members).encode("utf-8", "surrogateescape")).hexdigest()[:16]
+                    parts.append((k, "dir", digest))
+                else:
+                    parts.append((k, st.st_mtime_ns, st.st_size))
                 continue
             except OSError:
                 pass
