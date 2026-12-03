@@ -20,6 +20,7 @@ from __future__ import annotations
 import logging
 log = logging.getLogger(__name__)
 
+import hashlib
 import json
 import os
 import subprocess
@@ -177,9 +178,15 @@ def restart_current_platform(delay_s: float = 1.6) -> bool:
 class _LangWatcher:
     """语言偏好监听器：偏好文件变化 → 400ms 防抖 → 调 rebuild 重建界面。
 
-    QFileSystemWatcher/QTimer 全部挂自身且**应用退出前不析构**——刚处理完
-    文件变化就被销毁会撞 Win32 监视线程的销毁竞态（0xC0000005 实测）；
-    宿主窗口重建时经 set_rebuild 转移回调、把引用挂到新窗。"""
+    双通道检测：QFileSystemWatcher 文件通知为主（即时生效），1.5s 轮询
+    stat 兜底——Qt 在 Windows 上文件监听已知不可靠（静默丢路径、偶发丢
+    通知），单通道会把语言切换拖成"重启才生效"；两路汇入同一防抖，触发
+    语义与单一来源一致。QFileSystemWatcher/QTimer 全部挂自身且**应用
+    退出前不析构**——刚处理完文件变化就被销毁会撞 Win32 监视线程的销毁
+    竞态（0xC0000005 实测）；宿主窗口重建时经 set_rebuild 转移回调、把
+    引用挂到新窗。"""
+
+    _POLL_MS = 1500
 
     def __init__(self, rebuild=None, parent=None):
         from PyQt5.QtCore import QFileSystemWatcher, QTimer
@@ -196,21 +203,49 @@ class _LangWatcher:
         self._w = QFileSystemWatcher(parent)
         if _LANG_FILE.exists():
             self._w.addPath(str(_LANG_FILE))
+        self._sig = self._file_sig()
         self._debounce = QTimer(self._w)
         self._debounce.setSingleShot(True)
         self._debounce.setInterval(400)
+        self._poll = QTimer(self._w)
+        self._poll.setInterval(self._POLL_MS)
         self._w.fileChanged.connect(self._on_file_changed)
         self._debounce.timeout.connect(self._fire)
+        self._poll.timeout.connect(self._poll_tick)
+        self._poll.start()
 
     def set_rebuild(self, rebuild):
         """宿主窗口重建后转移回调与引用（watcher 自身永不析构）。"""
         self._rebuild = rebuild
 
-    def _on_file_changed(self, path):
-        # write_text 替换文件会让 watcher 丢路径——重新挂上
+    @staticmethod
+    def _file_sig():
+        """偏好文件签名（内容 SHA-1）；不可读返回 None。
+
+        以内容而非 (mtime_ns, size) 为签名：偏好文件是等长 JSON（zh/en 同为
+        14 字节），连续改写可能落在 Windows 时间戳同一刻度内——仅靠元数据
+        会把轮询兜底漏成「切换不生效」。文件很小，1.5s 读一次可忽略。"""
+        try:
+            return hashlib.sha1(_LANG_FILE.read_bytes()).hexdigest()
+        except OSError:
+            return None
+
+    def _mark_changed(self):
+        """变化汇入点：刷新签名、自愈重挂丢失的监听路径、启动防抖。"""
+        self._sig = self._file_sig()
         if str(_LANG_FILE) not in self._w.files():
             self._w.addPath(str(_LANG_FILE))
         self._debounce.start()
+
+    def _on_file_changed(self, path):
+        self._mark_changed()
+
+    def _poll_tick(self):
+        """轮询兜底：通知丢失或监听被静默丢弃时仍能感知偏好变化。"""
+        if _LANG_FILE.exists() and str(_LANG_FILE) not in self._w.files():
+            self._w.addPath(str(_LANG_FILE))
+        if self._file_sig() != self._sig:
+            self._mark_changed()
 
     def _fire(self):
         # 偏好文件是跨进程共享状态，lang() 走
@@ -237,7 +272,8 @@ def install_language_watcher(rebuild, parent=None):
 
     rebuild：无参回调——销毁旧窗口并按当前语言重建（由宿主提供：先建新窗
     再关旧窗，避免 quitOnLastWindowClosed 误退）。本进程保存偏好后同样
-    经此回调生效（与主题切换的文件监听同款体验）。
+    经此回调生效（与主题切换的文件监听同款体验）。监听为双通道（文件
+    通知为主 + 轮询兜底）：Windows 上通知偶发丢失时切换最迟约 2 秒生效。
     返回监听器（宿主窗口重建时经 set_rebuild 转移回调并保留引用；
     返回 None=文件不可监听，重开生效）。"""
     try:

@@ -69,7 +69,7 @@ _CREATE_NO_WINDOW = 0x08000000  # Windows CREATE_NO_WINDOW
 
 
 class _HttpMixin:
-    """QNetworkAccessManager 回调的安全封装（A8 闪退根治）。
+    """QNetworkAccessManager 回调的安全封装（闪退根治）。
 
     禁止 `reply.finished.connect(lambda: cb(reply))` 这类持引用写法——
     连接失败/超时时 C++ 侧会立即回收 reply，lambda 访问悬空包装即
@@ -466,7 +466,7 @@ class ModelServiceWindow(ChromeMainWindow, _HttpMixin):
 
     def _refresh_models(self):
         running, _info = self.service_state()
-        self.btn_load.setEnabled(running)   # 未运行禁用加载（A8 防御）
+        self.btn_load.setEnabled(running)   # 未运行禁用加载（防御）
         if running:
             self.status_label.setText(
                 f"{tr('● 推理服务运行中：')}{self.base_url()}"
@@ -528,6 +528,7 @@ class ServicePanel(QWidget, _HttpMixin):
     DeployPage，v0.5.4 部署页改卡片化后本类专职服务控制）。"""
 
     _WATCHDOG_TICKS = 20     # 启动看门狗：1s×20，超时仍不健康按失败提示
+    _RUNTIME_RESTART_LIMIT = 3   # 运行期崩溃自动重启上限（连发防循环）
     open_deploy_requested = pyqtSignal()   # 灵动岛「打开部署平台」转发给主界面
 
     def __init__(self, poller=None):
@@ -543,6 +544,8 @@ class ServicePanel(QWidget, _HttpMixin):
         self._cfg, self._cfg_error = _load_service_cfg_safe()
         self._nam = QNetworkAccessManager(self)
         self._watchdog_left = 0
+        self._crash_count = 0   # 运行期崩溃计数（连发自愈，稳定清零）
+        self._crash_note = None   # 崩溃告警暂存（重启"启动中"文案不覆盖告警）
         self._wait_restarts = 0
         self._poller = poller
         self._build_ui()
@@ -560,7 +563,7 @@ class ServicePanel(QWidget, _HttpMixin):
             self._health_timer.start()
             self._poll_health()
         if self._poller is not None:
-            # 灵动岛（D3 首选形态：独立桌面悬浮窗）；开关状态取 ui_prefs
+            # 灵动岛（独立桌面悬浮窗）；开关状态取 ui_prefs
             from .ui_widgets import load_prefs
 
             self.island_check.setChecked(
@@ -834,7 +837,7 @@ class ServicePanel(QWidget, _HttpMixin):
         self._track(reply, self._on_health)
 
     def _on_health(self, status, body):
-        # 无条件刷新（A7：此前只在状态翻转时刷新，失败→失败会永久停在
+        # 无条件刷新（此前只在状态翻转时刷新，失败→失败会永久停在
         # 「检测中」）；status 为 None = 连接失败
         self._apply_poll(status == 200, status is None)
 
@@ -851,7 +854,11 @@ class ServicePanel(QWidget, _HttpMixin):
         if running and self._watchdog_left:
             self._watchdog_left = 0
         if running:
+            self._crash_note = None   # 稳定清零时同步清掉待追加告警
+            self._crash_count = 0   # 运行稳定即清零（计数只针对连发崩溃）
             self._update_gpu(info)
+        else:
+            self._watchdog_runtime()   # 运行期崩溃自愈（计数+自动重启）
         if self._service_stopping:
             if running:
                 # shutdown 后服务优雅退出需要时间（uvicorn 收尾在途请求，
@@ -883,6 +890,35 @@ class ServicePanel(QWidget, _HttpMixin):
             self.gpu_text.setText("—")
             self.api_list.clear()
         self._refresh_status()
+
+    def _watchdog_runtime(self):
+        """运行期崩溃自愈：进程意外退出（非主动停止/启动期）→ 计数告警，
+        连续 ≤3 次自动重启，超出停止自愈改为人工指引。"""
+        if self._service_stopping or self._watchdog_left:
+            return   # 主动停止 / 启动看门狗期不算运行期崩溃
+        proc = self._proc
+        if proc is None or proc.poll() is None:
+            return   # 进程健在（健康检查抖动）或非本页拉起
+        self._crash_count += 1
+        self._proc = None
+        from .i18n import tr
+
+        self.tip_label.setStyleSheet(
+            f"color:{_tok('danger_deep')}; font-size:13px; border:none;")
+        if self._crash_count <= self._RUNTIME_RESTART_LIMIT:
+            tail = _service_log_tail()
+            note = (f"{tr('⚠ 服务进程运行期异常退出（第')} {self._crash_count} "
+                    f"{tr('次），已自动重启。原因（service.log 尾部）：')}\n" + tail)
+            self.tip_label.setText(note)
+            # 把崩溃告警暂存为待追加提示——_start_service 的"启动中"
+            # 文案会覆盖 tip_label，不加暂存则用户永远看不到计数告警
+            self._crash_note = note
+            self._start_service()
+        else:
+            self.tip_label.setText(
+                f"{tr('✘ 服务进程连续崩溃')} {self._crash_count} "
+                f"{tr('次，已停止自动重启。原因（service.log 尾部）：')}\n"
+                + _service_log_tail())
 
     def _refresh_status(self):
         from .i18n import tr
@@ -983,7 +1019,7 @@ class ServicePanel(QWidget, _HttpMixin):
         try:
             flags = _CREATE_NO_WINDOW if os.name == "nt" else 0
             # 显式重定向 stdio 到 service.log：主界面是 GUI 进程（无控制台），
-            # 子进程继承到的 stdio 句柄无效，写即异常退出（A2 根因）——
+            # 子进程继承到的 stdio 句柄无效，写即异常退出（根因）——
             # 文件句柄同样解决，且启动早期（导入期）崩溃也一定留痕
             #（此前 DEVNULL 吞掉全部输出，服务秒死无任何日志）
             log_dir = app_root() / "platform_data" / "logs"
@@ -1005,14 +1041,22 @@ class ServicePanel(QWidget, _HttpMixin):
 
             QMessageBox.critical(self, tr("启动服务失败"),
                                  f"{type(e).__name__}: {e}")
-            return
-        self.tip_label.setText(tr("服务进程已启动，正在加载深度学习组件…"))
+            self._crash_note = None   # CR#3：启动失败即丢弃待追加告警，
+            return                    # 防止下次手动启动时追加陈旧崩溃文案
+        tip = tr("服务进程已启动，正在加载深度学习组件…")
+        # 崩溃自愈重启时保留计数告警（追加而非覆盖）
+        note = getattr(self, "_crash_note", None)
+        if note:
+            self.tip_label.setText(f"{note}\n{tip}")
+            self._crash_note = None   # 只随本次启动追加一次
+        else:
+            self.tip_label.setText(tip)
         if self._poller is not None:
             self._poller.note_starting()   # 共享轮询立即切「启动中」态
         # GPU 状态条随服务运行启动（10s 低频轮询）
         self._refresh_gpu_line()
         self._gpu_timer.start()
-        # 启动看门狗（A2：进程退出/端口占用时给出可见失败原因，不再"无反应"）
+        # 启动看门狗（进程退出/端口占用时给出可见失败原因，不再"无反应"）
         self._watchdog_left = self._WATCHDOG_TICKS
         self._watchdog()
 
