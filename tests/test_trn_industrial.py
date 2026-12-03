@@ -53,6 +53,33 @@ class ModulesTest(unittest.TestCase):
         self.assertGreaterEqual(float(loss), 0.0)
         self.assertFalse(torch.isnan(loss))
 
+    def test_focal_loss_class_weights_apply_after_modulation(self):
+        """缺陷回归（2026-12-02）：类权重必须后乘调制因子——p_t 与权重无关。
+
+        旧实现权重进 nll_loss → p_t = p^w、调制因子 (1-p^w)^γ：高权重类
+        高置信样本几乎不降权，focal 退化为加权 CE。
+        """
+        logits = torch.tensor([[3.0, 0.0], [0.0, 3.0], [0.5, 0.5]])
+        targets = torch.tensor([0, 1, 0])
+        w = torch.tensor([4.0, 1.0])   # 类 0 高权重
+        loss = FocalLoss(gamma=2.0, class_weights=w)(logits, targets)
+
+        # 正确口径手工展开：无权 CE → p_t → (1-p_t)^γ·CE → 外乘类权重
+        logp = torch.log_softmax(logits, dim=1)
+        ce = -logp.gather(1, targets[:, None]).squeeze(1)
+        p_t = torch.exp(-ce)
+        expect = (((1 - p_t) ** 2 * ce) * w[targets]).mean()
+        self.assertTrue(torch.allclose(loss, expect, atol=1e-6),
+                        "带权 focal 应= 调制因子(无权)×类权重后乘")
+
+        # 关键性质：p_t 与权重无关（权重只改变最终缩放）
+        no_w = FocalLoss(gamma=0.0)(logits, targets)          # γ=0 → 纯无权 CE
+        self.assertTrue(torch.allclose(no_w, ce.mean(), atol=1e-6))
+        # 高置信样本（p≈0.95）在带权类上的调制因子仍≈(1-p)^γ≈0.0025（被降权），
+        # 旧退化口径下调制因子 = (1-p^4)^2 ≈ 0.19（几乎不降权）
+        p_high = torch.exp(-ce[0])
+        self.assertLess(float((1 - p_high) ** 2), 0.01)
+
 
 class DeepestStagesTest(unittest.TestCase):
     """CBAM/DCN 插入的 stage 通道按骨干实测（回归：硬编码 R50 通道表）。

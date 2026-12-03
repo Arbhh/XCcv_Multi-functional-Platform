@@ -25,7 +25,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from xccv.engine.dataset.base import TaskType  # noqa: E402
+from xccv.engine.dataset.base import TaskType
 
 
 class LaunchersContractTest(unittest.TestCase):
@@ -186,8 +186,6 @@ class ApplyEngineMetaTest(unittest.TestCase):
         self.assertEqual(m.model.overrides["imgsz"], [608, 1952])
 
     def test_predict_passes_engine_imgsz(self):
-        from xccv.engine.dataset.base import TaskType
-        from xccv.engine.models.yolo import YoloModel
 
         m = self._make_model()
         calls = {}
@@ -321,12 +319,11 @@ TrtUnavailableError 中文指引（测试平台对话框/日志 INFO，不裸堆
 """
 
 import os
-import tempfile
 import unittest
-
-from xccv.engine.trt_runtime import local_compute_capability
 from pathlib import Path
 from unittest import mock
+
+from xccv.engine.trt_runtime import local_compute_capability
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -500,7 +497,8 @@ class ComputeMismatchTest(unittest.TestCase):
 
     def test_mismatch_message_contains_both_cc_and_hint(self):
         from xccv.engine.trt_runtime import (
-            _parse_compute_mismatch, compute_mismatch_from_text,
+            _parse_compute_mismatch,
+            compute_mismatch_from_text,
         )
 
         expect, built = _parse_compute_mismatch([_TRT_COMPUTE_LOG])
@@ -513,7 +511,6 @@ class ComputeMismatchTest(unittest.TestCase):
 
     def test_meta_precheck_detects_cross_gpu(self):
         """引擎元数据记录的算力与本机不同 → 加载前即拦（不必反序列化）。"""
-        import torch
 
         from xccv.engine.trt_runtime import engine_compute_mismatch
 
@@ -616,7 +613,6 @@ import io
 import os
 import subprocess as _subprocess
 import tempfile as _tempfile
-from unittest import mock
 
 _TOOLS_DIR = Path(__file__).resolve().parents[1] / "tools"
 if str(_TOOLS_DIR) not in sys.path:
@@ -775,6 +771,7 @@ class DownloadWeightsContractTest(unittest.TestCase):
         立即失败——被调用即说明误触网络），返回就绪数等于清单数。
         """
         import download_weights
+
         from xccv.engine.weights import ensure_weight
 
         with _tempfile.TemporaryDirectory() as td:
@@ -1017,6 +1014,14 @@ class EnsureFamilyWeightsTest(unittest.TestCase):
         efw.SAM_PT_MIN = efw.SAM_ONNX_MIN = 1000
         efw.DINO_PTH_MIN = efw.TV_PTH_MIN = efw.HF_WEIGHT_MIN = 1000
         self._calls: list = []
+        # 强校验以"官方指纹"为前提——本套件用假 fetcher 写非官方字节，
+        # 与指纹必然不符：这里置换为 no-op，指纹契约由 WeightHashGuardTest
+        # （test_svc_service）专项覆盖
+        from unittest import mock as _mock
+
+        p = _mock.patch.object(efw, "verify_entry_hash", lambda *a, **k: None)
+        p.start()
+        self.addCleanup(p.stop)
 
     def _ok_fetcher(self, url, dst, progress=None):
         self._calls.append(url)
@@ -1522,8 +1527,8 @@ class OvExportContractTest(unittest.TestCase):
     def test_ov_unavailable_message(self):
         """未装 openvino 时给出中文指引（预期情况，纯文案不弹堆栈）。"""
         from xccv.engine.ov_runtime import (
-            _OvFeatureEngine,
             OvUnavailableError,
+            _OvFeatureEngine,
             openvino_available,
         )
 
@@ -1532,6 +1537,60 @@ class OvExportContractTest(unittest.TestCase):
         with self.assertRaises(OvUnavailableError) as ctx:
             _OvFeatureEngine(b"<xml/>", b"BIN")
         self.assertIn("openvino", str(ctx.exception))
+
+    def test_ov_dynamic_batch_ir_loads_and_space_dim_rejected(self):
+        """回归：真实动态 IR 的分级口径（openvino 在位才跑）。
+
+        OpenVINO 档以 dynamic_batch=True 导出——IR 首维为动态（-1）。
+        曾因先 int(动态维) 抛 "to_shape was called on a dynamic shape"
+        裸 RuntimeError（V0.8.6 实测）：本例以真实 torch→ONNX→IR
+        链路冒烟 ①动态 batch IR 正常加载且按 1 记录；②动态空间维 IR
+        走中文分级拒绝（不再裸抛）。"""
+        import tempfile
+        from pathlib import Path
+
+        try:
+            import openvino as ov
+            import torch
+        except ImportError:
+            self.skipTest("未安装 openvino/torch：动态 IR 冒烟不可用")
+
+        from xccv.engine.ov_runtime import OvUnavailableError, _OvFeatureEngine
+
+        def _load(xml: bytes, bin_: bytes):
+            return _OvFeatureEngine(xml, bin_, device="CPU")
+
+        class _Tiny(torch.nn.Module):
+            def forward(self, x):
+                return x * 2.0
+
+        def _serialize(dynamic_axes):
+            with tempfile.TemporaryDirectory() as td:
+                onnx_path = Path(td) / "m.onnx"
+                torch.onnx.export(
+                    _Tiny().eval(),
+                    torch.randn(1, 3, 32, 32),
+                    str(onnx_path),
+                    input_names=["input"], output_names=["out"],
+                    dynamic_axes={"input": dynamic_axes,
+                                  "out": {k: v for k, v in dynamic_axes.items()}},
+                    opset_version=15)
+                m = ov.convert_model(str(onnx_path))
+                xml = Path(td) / "m.xml"
+                ov.serialize(m, str(xml), str(xml.with_suffix(".bin")))
+                return (xml.read_bytes(), xml.with_suffix(".bin").read_bytes())
+
+        # ① 动态 batch（导出口径）：加载成功，batch 维按 1 记录
+        xml, bin_ = _serialize({0: "batch"})
+        eng = _load(xml, bin_)
+        self.assertEqual(eng.input_shape[0], 1)
+        self.assertTrue(all(d > 0 for d in eng.input_shape[1:]))
+
+        # ② 动态空间维：走中文分级拒绝（而非裸 RuntimeError）
+        xml2, bin2 = _serialize({2: "h", 3: "w"})
+        with self.assertRaises(OvUnavailableError) as ctx:
+            _load(xml2, bin2)
+        self.assertIn("动态输入尺寸", str(ctx.exception))
 
     def test_ov_feature_engine_real_infer_smoke(self):
         """真实 openvino 推理冒烟（装了 openvino 才跑）：最小 IR 经
@@ -1603,6 +1662,168 @@ class OvExportContractTest(unittest.TestCase):
                 self.assertFalse((Path(td) / "best_openvino_model").exists())
             finally:
                 os.chdir(cwd)
+
+# == 安全 ckpt 加载入口（weights_only + numpy 白名单 + 拒绝指引） ==
+import numpy as np
+
+
+class CkptSafeContractTest(unittest.TestCase):
+    """xccv-* 自有格式统一走 ckpt_safe.load_ckpt（weights_only=True）。
+
+    契约：纯张量+标量容器直收；内嵌整网对象（旧剪枝产物）拒绝并给中文
+    指引；numpy 数组/标量经白名单放行（保险性注册）。
+    """
+
+    def test_pure_container_passes(self):
+        from xccv.engine.ckpt_safe import load_ckpt
+
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "a.pt"
+            torch.save({"format": "xccv-classifier", "classes": ["a"],
+                        "image_size": (64, 64),
+                        "state_dict": {"w": torch.zeros(2, 2)},
+                        "industrial_opt": False}, p)
+            ckpt = load_ckpt(p)
+            self.assertEqual(ckpt["format"], "xccv-classifier")
+
+    def test_numpy_values_pass_with_whitelist(self):
+        from xccv.engine.ckpt_safe import load_ckpt
+
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "n.pt"
+            torch.save({"mu": np.float64(0.5), "arr": np.zeros((2, 2), np.float32),
+                        "hist": [np.float64(0.1)]}, p)
+            ckpt = load_ckpt(p)
+            self.assertEqual(float(ckpt["mu"]), 0.5)
+
+    def test_module_embedding_rejected_with_guidance(self):
+        """旧剪枝产物形态（内嵌 nn.Module）拒绝且报错含中文指引。"""
+        from xccv.engine.ckpt_safe import load_ckpt
+
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "pruned.pt"
+            torch.save({"format": "xccv-classifier",
+                        "net_module": torch.nn.Linear(2, 2)}, p)
+            with self.assertRaises(ValueError) as cm:
+                load_ckpt(p)
+            msg = str(cm.exception)
+            self.assertIn("重新剪枝", msg)
+            self.assertIn("来源", msg)
+
+    def test_registry_fallback_yolo_failure_combines_guidance(self):
+        """非自有格式且 YOLO 也加载失败：合并错误含安全指引。"""
+        from unittest.mock import patch
+
+        from xccv.engine.models import registry
+
+        with tempfile.TemporaryDirectory() as td, \
+                patch("xccv.engine.models.yolo.YOLO",
+                      side_effect=RuntimeError("上游加载失败")):
+            p = Path(td) / "m.pt"
+            torch.save({"net_module": torch.nn.Linear(2, 2)}, p)
+            with self.assertRaises(ValueError) as cm:
+                registry.load_model(p, device="cpu")
+            msg = str(cm.exception)
+            self.assertIn("安全加载与 YOLO 加载均失败", msg)
+            self.assertIn("重新剪枝", msg)
+
+
+class PrunedRebuildContractTest(unittest.TestCase):
+    """剪枝产物 v2（结构描述+state_dict）：落盘→加载重建→预测与原剪后网络一致。"""
+
+    def test_prune_save_load_roundtrip_prediction_identical(self):
+        import tempfile
+
+        from xccv.engine.models.classifier import ClassifierModel
+        from xccv.engine.models.pruning import classifier_ignored_layers, prune_model
+
+        def make():
+            return ClassifierModel("resnet18", 3, device="cpu", use_pretrained=False,
+                                   industrial=False)
+
+        net = make().net
+        ex = torch.randn(1, 3, 64, 64)
+        info = prune_model(net, ex, 0.2, classifier_ignored_layers(net))
+        self.assertTrue(info.startswith("applied"), info)
+        state_dict = {k: v.detach().cpu().clone()
+                      for k, v in net.state_dict().items()}
+        ckpt = {"format": "xccv-classifier", "arch": "resnet18",
+                "classes": ["a", "b", "c"], "image_size": (64, 64),
+                "state_dict": state_dict, "industrial_opt": False,
+                "pruned_v2": {"scheme": "shape-transplant"}}
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "pruned.pt"
+            torch.save(ckpt, p)
+            m = ClassifierModel("resnet18", 3, device="cpu", use_pretrained=False)
+            m.load_weights(p)   # v2 文件路径：ckpt_safe + 形状移植重建
+        rebuilt = m.net
+        self.assertEqual(rebuilt.state_dict().keys(), net.state_dict().keys())
+        for k, v in net.state_dict().items():
+            self.assertTrue(torch.equal(rebuilt.state_dict()[k], v),
+                            f"权重未按形状移植还原: {k}")
+        net.eval()
+        rebuilt.eval()
+        with torch.no_grad():
+            out_a = net(ex)
+            out_b = rebuilt(ex)
+        self.assertTrue(torch.allclose(out_a, out_b, atol=1e-6),
+                        "重建网络前向输出与原剪后网络不一致")
+
+
+# == V0.8.6：TRT 链路口径统一 ==
+import inspect
+
+
+class TrtContractTest(unittest.TestCase):
+    """TRT 链路口径契约（无 GPU/TensorRT 环境下可验证的静态面）。"""
+
+    def test_classifier_score_semantics_matches_source(self):
+        """TrtClassifierModel 分数语义与 ClassifierModel 同口径（softmax 概率）。"""
+        from xccv.engine.models.classifier import ClassifierModel
+        from xccv.engine.trt_runtime import TrtClassifierModel
+
+        m = TrtClassifierModel(["a", "b"], 64, device="cpu")
+        self.assertEqual(m.score_semantics.keys(),
+                         ClassifierModel("resnet18", 2, device="cpu",
+                                         use_pretrained=False)
+                         .score_semantics.keys())
+
+    def test_paste_frame_masks_scale_mapping(self):
+        """letterbox 口径：frame→orig 按 /scale 映射（右下 pad 无偏移）。"""
+        from xccv.engine.trt_runtime import paste_frame_masks
+
+        prob = np.full((4, 4), 0.9, np.float32)      # 28x28 的缩样
+        out = paste_frame_masks([prob],
+                                [(2.0, 2.0, 10.0, 10.0)],   # frame 坐标
+                                (12, 12),                   # frame (H,W)
+                                (24, 24),                   # orig (h0,w0)
+                                scale=0.5)                  # frame=orig*0.5
+        m = out[0]
+        self.assertEqual(m.shape, (24, 24))
+        # frame (2,2)-(10,10) → orig (4,4)-(20,20)
+        self.assertTrue(m[5, 5])
+        self.assertFalse(m[2, 2])
+        self.assertFalse(m[22, 22], "pad 区必须为背景")
+
+    def test_onnx_export_supports_dynamic_batch_flag(self):
+        """OpenVINO 档 dynamic_batch=True 导出（TRT 档保持静态）。"""
+        import inspect
+
+        from xccv.engine.model_export import _torch_to_onnx_bytes
+
+        sig = inspect.signature(_torch_to_onnx_bytes)
+        self.assertIn("dynamic_batch", sig.parameters)
+        self.assertIs(sig.parameters["dynamic_batch"].default, False)
+
+    def test_engine_meta_carries_color_mode(self):
+        """引擎元数据 color_mode 契约：TRT 两条导出 meta 均声明 rgb。"""
+        from xccv.engine import model_export
+
+        # 元数据由导出函数构造——构造点契约用源码断言（TRT 环境不可建）
+        src = inspect.getsource(model_export)
+        self.assertEqual(src.count('"color_mode": "rgb"'), 2,
+                         "classifier 与 rcnn 两条 meta 都要声明 color_mode")
+
 
 if __name__ == '__main__':
     unittest.main()
