@@ -11,6 +11,14 @@ rem   2) run this file as administrator, then: sc query XCcvInferenceService
 rem
 rem Defaults: run the service with this machine's python and this repo folder.
 rem If you ship a packaged launcher, set SVC_EXE to that exe instead.
+rem
+rem Least-privilege (optional but recommended): by default NSSM registers the
+rem service under LocalSystem, which needs no password but grants far more
+rem rights than the service requires. To run it under a dedicated account:
+rem   set SVC_ACCOUNT=DOMAIN\svc_xccv
+rem   set SVC_PASSWORD=********
+rem before running this file. The account only needs read access to weights,
+rem read/write access to platform_data, and loopback socket rights — nothing else.
 
 setlocal EnableExtensions
 set "ROOT=%~dp0..\.."
@@ -37,6 +45,14 @@ if not exist "%APPDIR%\xccv\service\main.py" (
 "%NSSM%" set XCcvInferenceService AppRotateOnline 1
 "%NSSM%" set XCcvInferenceService AppRotateBytes 10485760
 "%NSSM%" set XCcvInferenceService Start SERVICE_AUTO_START
-"%NSSM%" start XCcvInferenceService
-echo Registered and started: XCcvInferenceService
+rem Runtime watchdog: restart the process whenever it exits unexpectedly
+"%NSSM%" set XCcvInferenceService AppExit Default Restart
+"%NSSM%" set XCcvInferenceService AppRestartDelay 5000
+rem Least privilege: dedicated account when provided, LocalSystem otherwise
+if defined SVC_ACCOUNT (
+  "%NSSM%" set XCcvInferenceService ObjectName "%SVC_ACCOUNT%" "%SVC_PASSWORD%"
+  echo Registered (account %SVC_ACCOUNT%) and started: XCcvInferenceService
+) else (
+  echo Registered (LocalSystem - consider SVC_ACCOUNT for least privilege) and started: XCcvInferenceService
+)
 endlocal

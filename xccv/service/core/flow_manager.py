@@ -12,7 +12,7 @@ import shutil
 import threading
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 log = logging.getLogger(__name__)
 
@@ -55,7 +55,9 @@ class FlowManager:
     def list(self) -> list[dict]:
         with self._lock:
             items = sorted(self._entries.values(), key=lambda e: e.last_used)
-            return [{"flow_id": e.flow_id, "alias": e.alias, "path": e.path,
+            # 路径脱敏：对外只回文件名（服务端目录结构不出网；Windows 风格反斜杠路径在 Linux 上同样取 basename）
+            return [{"flow_id": e.flow_id, "alias": e.alias,
+                     "path": PureWindowsPath(e.path).name,
                      "loaded_at": e.loaded_at, "last_used": e.last_used}
                     for e in items]
 
@@ -105,48 +107,57 @@ class FlowManager:
             else:
                 raise ValueError("流程文件仅支持 .json / .xvap")
             with self._lock:
+                # LRU：超上限先摘最久未用的注册（锁内只摘表）——
+                # rmtree 重 IO 清理移到锁外
+                evicted = []
                 while len(self._entries) >= self._max:
                     oldest = min(self._entries.values(), key=lambda e: e.last_used)
                     log.info("LRU 卸载流程 %s：超过驻留上限 %d",
                              oldest.flow_id, self._max)
-                    self._drop(oldest.flow_id)
+                    evicted.append(self._entries.pop(oldest.flow_id, None))
                 entry = FlowEntry(flow_id=flow_id, alias=alias or path.stem,
                                   path=key, flow=flow,
                                   session=FlowSession(), loaded_at=time.time())
                 self._entries[flow_id] = entry
+            for old in evicted:
+                self._release_entry(old)
             log.info("流程已加载: %s（%s，%d 节点）", flow_id, path.name,
                      len(flow.get("nodes") or []))
             return entry
 
     def run(self, flow_id: str, image_path: Path, source_name: str,
-            flow_name: str = ""):
-        """运行已加载流程（逐流程串行；返回 (payload, session, base_image)）。"""
+            flow_name: str = "", show_paths: bool = False):
+        """运行已加载流程（逐流程串行；返回 (payload, session, base_image)）。
+
+        show_paths 透传 run_flow_payload（路径脱敏开关）。
+        """
         from ..api.routes_flow import run_flow_payload
 
         entry = self.get(flow_id)
         with entry.lock:
             payload, session, base = run_flow_payload(
                 entry.flow, flow_name or entry.alias, image_path, source_name,
-                session=entry.session)
+                session=entry.session, show_paths=show_paths)
             entry.last_used = time.time()   # 锁内更新（与 LRU 淘汰互斥）
         return payload, session, base
 
     def unload(self, flow_id: str) -> bool:
         with self._lock:
-            if flow_id not in self._entries:
-                return False
-            self._drop(flow_id)
+            entry = self._entries.pop(flow_id, None)   # 锁内只摘表
+        if entry is None:
+            return False
+        self._release_entry(entry)                     # IO 清理移到锁外
         return True
 
-    def _drop(self, flow_id: str) -> None:
-        entry = self._entries.pop(flow_id, None)
+    def _release_entry(self, entry) -> None:
+        """锁外：与运行互斥的重清理（entry.lock 被 in-flight 运行持有时
+        延迟到其结束——rmtree 秒级 IO 不再阻塞并发的 /v1/flows/*）。"""
         if entry is None:
             return
-        # 与运行互斥：entry.lock 被 in-flight 运行持有时延迟到其结束再清理
         with entry.lock:
-            pkg_dir = _data_dir() / flow_id
+            pkg_dir = _data_dir() / entry.flow_id
             shutil.rmtree(pkg_dir, ignore_errors=True)
-        log.info("流程已卸载: %s", flow_id)
+        log.info("流程已卸载: %s", entry.flow_id)
 
 
 def _check_flow_model_paths(flow: dict, cfg) -> None:

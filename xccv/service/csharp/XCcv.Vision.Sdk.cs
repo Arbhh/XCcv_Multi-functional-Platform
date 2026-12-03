@@ -17,6 +17,7 @@
 // 需引用程序集：System、System.Core、System.Net.Http、System.Web.Extensions。
 
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -61,8 +62,19 @@ namespace XCcv.Vision
         // 覆盖或重复添加），Dispose 还会连坐所有客户端。长驻进程复用同一个
         // XccvClient 即可避免 socket 翻倍（TIME_WAIT）。
         private readonly HttpClient _http;
-        private readonly JavaScriptSerializer _json = new JavaScriptSerializer();
         private bool _disposed;
+
+        /// <summary>每调用新建序列化器：JavaScriptSerializer 非线程安全（并发
+        /// 复用同一实例有竞态），且默认 MaxJsonLength=2MB 会让批量推理的
+        /// 大响应反序列化直接抛错——显式放开到 int.MaxValue。</summary>
+        private static JavaScriptSerializer NewSerializer()
+        {
+            return new JavaScriptSerializer
+            {
+                MaxJsonLength = int.MaxValue,
+                RecursionLimit = 128
+            };
+        }
 
         public string BaseUrl { get; private set; }
 
@@ -106,7 +118,7 @@ namespace XCcv.Vision
             string device = "auto", string alias = "", bool warmup = false)
         {
             // /v1/models/load 为 JSON 体（请求 schema 见 docs/result_schema.md）
-            var payload = _json.Serialize(new Dictionary<string, object>
+            var payload = NewSerializer().Serialize(new Dictionary<string, object>
             {
                 { "path", modelPath },
                 { "device", device ?? "auto" },
@@ -132,7 +144,7 @@ namespace XCcv.Vision
 
         public async Task<bool> UnloadModelAsync(string modelId)
         {
-            var payload = _json.Serialize(new Dictionary<string, object>
+            var payload = NewSerializer().Serialize(new Dictionary<string, object>
             {
                 { "model_id", modelId }
             });
@@ -151,7 +163,7 @@ namespace XCcv.Vision
         /// <summary>加载流程包（.xvap/.json）为常驻流程 API。</summary>
         public async Task<ModelHandle> LoadFlowAsync(string flowPath, string alias = "")
         {
-            var payload = _json.Serialize(new Dictionary<string, object>
+            var payload = NewSerializer().Serialize(new Dictionary<string, object>
             {
                 { "path", flowPath },
                 { "alias", alias ?? "" }
@@ -212,7 +224,7 @@ namespace XCcv.Vision
         /// <summary>卸载已加载流程。</summary>
         public async Task<bool> UnloadFlowAsync(string flowId)
         {
-            var payload = _json.Serialize(new Dictionary<string, object>
+            var payload = NewSerializer().Serialize(new Dictionary<string, object>
             {
                 { "model_id", flowId }
             });
@@ -307,6 +319,19 @@ namespace XCcv.Vision
             return ParseDict(json);
         }
 
+        /// <summary>批量推理响应 → 逐张结果字典列表（results 数组顺序与上传一致）。</summary>
+        public List<Dictionary<string, object>> ParseBatch(string json)
+        {
+            var d = ParseDict(json);
+            object results;
+            if (!d.TryGetValue("results", out results) || results == null)
+                throw new XccvException(0, "error_parse",
+                    "批量响应缺少 results 数组", "");
+            return results as List<Dictionary<string, object>>
+                ?? (results as IEnumerable).Cast<Dictionary<string, object>>()
+                   .ToList();
+        }
+
         // ---- 内部 ----
 
         private async Task<HttpResponseMessage> PostMultipartAsync(string path,
@@ -327,32 +352,34 @@ namespace XCcv.Vision
             IList<KeyValuePair<string, string>> extraText,
             IList<KeyValuePair<string, string>> extraFlags)
         {
-            var form = new MultipartFormDataContent();
-            if (modelId != null)
-                form.Add(new StringContent(modelId), idFieldName);
-            if (conf.HasValue)
-                form.Add(new StringContent(conf.Value.ToString(
-                    System.Globalization.CultureInfo.InvariantCulture)), "conf");
-            if (iou.HasValue)
-                form.Add(new StringContent(iou.Value.ToString(
-                    System.Globalization.CultureInfo.InvariantCulture)), "iou");
-            if (extraText != null)
-                foreach (var kv in extraText)
-                    form.Add(new StringContent(kv.Value), kv.Key);
-            if (extraFlags != null)
-                foreach (var kv in extraFlags)
-                    form.Add(new StringContent(kv.Value), kv.Key);
-            for (int i = 0; i < files.Count; i++)
+            using (var form = new MultipartFormDataContent())
             {
-                var bytesContent = new ByteArrayContent(files[i].Value);
-                bytesContent.Headers.ContentType =
-                    new MediaTypeHeaderValue("application/octet-stream");
-                string name = files[i].Key;
-                string file = (fileNames != null && i < fileNames.Count)
-                    ? fileNames[i].Value : "upload.bin";
-                form.Add(bytesContent, name, file);
+                if (modelId != null)
+                    form.Add(new StringContent(modelId), idFieldName);
+                if (conf.HasValue)
+                    form.Add(new StringContent(conf.Value.ToString(
+                        System.Globalization.CultureInfo.InvariantCulture)), "conf");
+                if (iou.HasValue)
+                    form.Add(new StringContent(iou.Value.ToString(
+                        System.Globalization.CultureInfo.InvariantCulture)), "iou");
+                if (extraText != null)
+                    foreach (var kv in extraText)
+                        form.Add(new StringContent(kv.Value), kv.Key);
+                if (extraFlags != null)
+                    foreach (var kv in extraFlags)
+                        form.Add(new StringContent(kv.Value), kv.Key);
+                for (int i = 0; i < files.Count; i++)
+                {
+                    var bytesContent = new ByteArrayContent(files[i].Value);
+                    bytesContent.Headers.ContentType =
+                        new MediaTypeHeaderValue("application/octet-stream");
+                    string name = files[i].Key;
+                    string file = (fileNames != null && i < fileNames.Count)
+                        ? fileNames[i].Value : "upload.bin";
+                    form.Add(bytesContent, name, file);
+                }
+                return await _http.PostAsync(BaseUrl + path, form);
             }
-            return await _http.PostAsync(BaseUrl + path, form);
         }
 
         private async Task<string> GetStringAsync(string path)
@@ -388,7 +415,7 @@ namespace XCcv.Vision
 
         private Dictionary<string, object> ParseDict(string json)
         {
-            return _json.Deserialize<Dictionary<string, object>>(json);
+            return NewSerializer().Deserialize<Dictionary<string, object>>(json);
         }
 
         private static string Str(Dictionary<string, object> d, string key)
