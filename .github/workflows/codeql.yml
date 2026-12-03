@@ -1,0 +1,33 @@
+# CodeQL 静态安全分析（供应链纵深）：python 代码库，push/PR 周期扫描。
+# 报告制起点：结果进 GitHub Security tab，按高危项逐版处置。
+name: CodeQL
+
+on:
+  push:
+    branches: [master]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+  schedule:
+    - cron: '17 3 * * 1'   # 每周一 UTC 03:17（错峰官方推荐位）
+  workflow_dispatch:
+
+jobs:
+  analyze:
+    name: Analyze (python)
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b  # v5.3.0
+        with:
+          python-version: '3.11'
+      - uses: github/codeql-action/init@662472033e021d55d94146f66f6058822b0b39fd  # v3.27.0
+        with:
+          languages: python
+          build-mode: none
+      - uses: github/codeql-action/analyze@662472033e021d55d94146f66f6058822b0b39fd  # v3.27.0
+        with:
+          category: "/language:python"

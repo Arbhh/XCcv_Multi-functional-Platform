@@ -1,0 +1,17 @@
+# 依赖与工作流自动更新（供应链纵深）：
+# - pip：requirements.txt 直接依赖，周更，上限逐版（PR 报告制评审后合入）；
+# - github-actions：工作流动作周更（actions/checkout 等随 CI SHA 钉版一起升）。
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    labels: ["dependencies"]
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    labels: ["dependencies"]
