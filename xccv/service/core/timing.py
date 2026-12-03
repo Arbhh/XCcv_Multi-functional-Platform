@@ -44,3 +44,19 @@ class StageTimer:
         return ",".join(parts)
 
 
+# ---- 端点接线辅助（原 routes_infer/routes_flow 各一份，下沉公共） ----
+
+def attach_timing(resp, timer: "StageTimer | None", request) -> None:
+    """响应挂 X-XCcv-Timing 头（cfg.timing_enabled 才挂）。"""
+    cfg = request.app.state.config
+    if cfg.timing_enabled and timer is not None:
+        resp.headers["X-XCcv-Timing"] = timer.header()
+
+
+def stage(timer: "StageTimer | None", name: str):
+    """分段作用域；timer=None（计时关闭）退化为空上下文。"""
+    import contextlib
+
+    return timer.stage(name) if timer is not None else contextlib.nullcontext()
+
+

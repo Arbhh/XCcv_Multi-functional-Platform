@@ -4,7 +4,6 @@
 响应体 = result_json 统一 JSON（schema_version=1）。
 """
 
-import contextlib
 import logging
 import time
 from pathlib import Path
@@ -16,7 +15,7 @@ from fastapi.responses import JSONResponse
 
 from ...engine.result_json import build_result_json
 from ..core.model_manager import ModelNotFound
-from ..core.timing import StageTimer
+from ..core.timing import StageTimer, attach_timing, stage
 from .deps import (acquire_gate, get_config, get_manager, release_gate,
                    require_key)
 
@@ -88,14 +87,10 @@ def _source_of(filename: str, img: np.ndarray) -> dict:
             "width": int(img.shape[1]), "height": int(img.shape[0])}
 
 
-def _attach_timing(resp, timer: StageTimer | None, request: Request) -> None:
-    cfg = request.app.state.config
-    if cfg.timing_enabled and timer is not None:
-        resp.headers["X-XCcv-Timing"] = timer.header()
-
-
-def _stage(timer, name):
-    return timer.stage(name) if timer is not None else contextlib.nullcontext()
+# _attach_timing/_stage 下沉 core.timing（公开名 attach_timing/stage），
+# 保留模块内旧名别名以最小化引用点改动
+_attach_timing = attach_timing
+_stage = stage
 
 
 def _observe_infer(request: Request, endpoint: str, t0: float) -> None:

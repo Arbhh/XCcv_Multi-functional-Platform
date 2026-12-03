@@ -125,7 +125,9 @@ class ModelManager:
             items = sorted(self._entries.values(), key=lambda e: e.loaded_at)
             return [{
                 "model_id": e.model_id, "alias": e.alias, "task": e.task,
-                "device": e.device, "path": e.path, "params_mb": e.params_mb,
+                "device": e.device,
+                # 路径脱敏：对外只回文件名（服务端目录结构不出网）
+                "path": Path(e.path).name, "params_mb": e.params_mb,
                 "loaded_at": e.loaded_at, "last_used": e.last_used,
                 # 对外分数语义随模型状态透出（追加契约键）
                 "score_semantics": dict(getattr(e.model, "score_semantics",
@@ -188,13 +190,17 @@ class ModelManager:
                     loaded_at=time.time(),
                     params_mb=_estimate_params_mb(model),
                     train_input=train_input)
-                # LRU：超上限先卸最久未用（淘汰留痕）
+                # LRU：超上限先摘最久未用的注册（锁内只摘表）——重清理
+                # 移到锁外，秒级 gc/CUDA 清理不再阻塞并发的 /v1/models/*
+                evicted = []
                 while len(self._entries) >= self._max:
                     oldest = min(self._entries.values(), key=lambda e: e.last_used)
                     log.info("LRU 卸载模型 %s（%s）：超过驻留上限 %d",
                              oldest.model_id, oldest.alias, self._max)
-                    self._drop(oldest.model_id)
+                    evicted.append(self._pop(oldest.model_id))
                 self._entries[entry.model_id] = entry
+            for old in evicted:
+                self._release_entry(old)
             log.info("模型已加载: %s（%s，task=%s，%.1fs，约 %.1f MB 参数）%s",
                      entry.model_id, path.name, task, time.perf_counter() - t0,
                      entry.params_mb, _vram_line())
@@ -247,9 +253,10 @@ class ModelManager:
 
     def unload(self, model_id: str) -> bool:
         with self._lock:
-            if model_id not in self._entries:
-                return False
-            self._drop(model_id)
+            entry = self._pop(model_id)   # 锁内只摘表
+        if entry is None:
+            return False
+        self._release_entry(entry)        # 重清理锁外
         return True
 
     def preload(self, paths, device: str = "auto", warmup: bool = False) -> None:
@@ -260,12 +267,16 @@ class ModelManager:
             except Exception:
                 log.warning("预载模型失败（跳过）: %s", p, exc_info=True)
 
-    def _drop(self, model_id: str) -> None:
-        entry = self._entries.pop(model_id, None)
+    def _pop(self, model_id: str):
+        """锁内：只摘注册表——重清理一律锁外，池锁不再被 gc/CUDA
+        清理阻塞（长推理不持池锁，但秒级 gc 会拖住并发的 /v1/models/*）。"""
+        return self._entries.pop(model_id, None)
+
+    def _release_entry(self, entry) -> None:
+        """锁外：与推理互斥的重清理（entry.lock 被 in-flight 推理持有时
+        延迟到其结束再释放——卸载/LRU 淘汰不再能删掉"推理中"的模型）。"""
         if entry is None:
             return
-        # 与推理互斥：entry.lock 被 in-flight 推理持有时延迟到其结束再释放，
-        # 卸载/LRU 淘汰不再能删掉"推理中"的模型
         with entry.lock:
             try:
                 del entry.model
@@ -279,5 +290,9 @@ class ModelManager:
                     torch.cuda.empty_cache()
             except Exception:
                 log.warning("CUDA 缓存清理失败", exc_info=True)
-        log.info("模型已卸载: %s %s", model_id, _vram_line())
+        log.info("模型已卸载: %s %s", entry.model_id, _vram_line())
+
+    def _drop(self, model_id: str) -> None:
+        """兼容入口：摘注册 + 锁外清理（调用方已不持池锁时与分段等价）。"""
+        self._release_entry(self._pop(model_id))
 

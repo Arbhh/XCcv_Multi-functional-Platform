@@ -9,7 +9,6 @@
 正常加载——客户端全程接触不到权重文件。
 """
 
-import contextlib
 import json
 import logging
 import shutil
@@ -22,28 +21,24 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.responses import JSONResponse, Response
 
 from ...engine import flow_package as fp
-from ..core.timing import StageTimer
+from ..core.timing import StageTimer, attach_timing, stage
 from ...engine.flow.snapshot import overlay_result
 from ...engine.io_utils import imread_unicode
 from ...engine.result_json import (build_flow_result_json,
                                    classification_topk, detection_rows,
                                    verdict_from_node_results)
 from ..security import PathNotAllowed, ensure_path_allowed
-from .deps import acquire_gate, get_config, release_gate, require_key
+from .deps import (acquire_gate, get_config, is_loopback_client, release_gate,
+                   require_key)
 from .routes_infer import (_observe_infer, decode_image, read_upload_limited)
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1/flow", tags=["flow"],
                    dependencies=[Depends(require_key)])
 
-
-def _stage(timer, name):
-    return timer.stage(name) if timer is not None else contextlib.nullcontext()
-
-
-def _attach_timing(resp, timer, request: Request) -> None:
-    if get_config(request).timing_enabled and timer is not None:
-        resp.headers["X-XCcv-Timing"] = timer.header()
+# 计时辅助下沉 core.timing（公开名 stage/attach_timing），保留旧名别名
+_stage = stage
+_attach_timing = attach_timing
 
 
 def _unpack_xvap_bytes(data: bytes, model_dir: Path,
@@ -59,7 +54,7 @@ def _unpack_xvap_bytes(data: bytes, model_dir: Path,
         (model_dir / Path(name).name).write_bytes(blob)
     for n in flow.get("nodes", []):
         props = n.setdefault("properties", {})
-        for key, name in fp._model_refs(n):
+        for key, name in fp.model_refs(n):
             props[key] = str(model_dir / Path(name).name)
     return flow
 
@@ -67,7 +62,7 @@ def _unpack_xvap_bytes(data: bytes, model_dir: Path,
 def _check_flow_model_paths(flow: dict, _allowed) -> None:
     """流程 JSON 中的节点模型引用路径过白名单（.xvap 在解包层已净化重写）。"""
     for n in flow.get("nodes", []):
-        for _key, name in fp._model_refs(n):
+        for _key, name in fp.model_refs(n):
             _allowed(name)
 
 
@@ -99,10 +94,12 @@ def _collect_outputs(ex_results) -> tuple[object | None, object | None, list, li
 
 
 def run_flow_payload(flow: dict, flow_name: str, image_path: Path,
-                     source_name: str, session=None):
+                     source_name: str, session=None, show_paths: bool = False):
     """在流程副本上跑单图 → (payload, session, base_image)。
 
     session 传入常驻会话时模型随会话复用（流程池，仅首次加载）；None 新建。
+    show_paths：路径脱敏开关——仅调试配置（debug_paths）或实际客户端回环
+    时为 True，结果 source.path 才回真实路径，否则置空（服务端目录结构不出网）。
     """
     from ...modeltools.flow_session import FlowSession
 
@@ -132,7 +129,8 @@ def run_flow_payload(flow: dict, flow_name: str, image_path: Path,
     cls_list = classification_topk(cls_src, classes) if cls_src is not None else []
     img = imread_unicode(str(image_path))
     payload = build_flow_result_json(
-        source={"file": source_name, "path": str(image_path),
+        source={"file": source_name,
+                "path": str(image_path) if show_paths else "",
                 "width": img.shape[1] if img is not None else None,
                 "height": img.shape[0] if img is not None else None},
         detections=det_list, classifications=cls_list,
@@ -229,9 +227,11 @@ def _flow_response(request: Request, flow_bytes: bytes, flow_name: str,
                                     detail="缺少图片：请上传 image 或给 image_path")
 
         t0 = time.perf_counter()
+        cfg_ = get_config(request)
         with _stage(timer, "infer"):
             payload, _session, base = run_flow_payload(
-                flow, flow_name, src_img, src_img.name)
+                flow, flow_name, src_img, src_img.name,
+                show_paths=cfg_.debug_paths or is_loopback_client(request))
         _observe_infer(request, "flow", t0)
         if render:
             with _stage(timer, "render"):

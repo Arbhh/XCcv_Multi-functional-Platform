@@ -20,7 +20,8 @@ from pydantic import BaseModel, Field
 
 from ...engine.flow.snapshot import overlay_result
 from ..core.flow_manager import FlowNotFound
-from .deps import acquire_gate, get_config, release_gate, require_key
+from .deps import (acquire_gate, get_config, is_loopback_client, release_gate,
+                   require_key)
 from .routes_flow import run_flow_payload
 from .routes_infer import _observe_infer, decode_image, read_upload_limited
 
@@ -101,8 +102,10 @@ def run_loaded_flow(request: Request, flow_id: str = Form(...),
                                 detail="缺少图片：请上传 image 或给 image_path")
         try:
             t0 = time.perf_counter()
+            cfg_ = get_config(request)
             payload, session, base = get_flow_manager(request).run(
-                flow_id, src_img, src_img.name)
+                flow_id, src_img, src_img.name,
+                show_paths=cfg_.debug_paths or is_loopback_client(request))
             _observe_infer(request, "flows", t0)
         except FlowNotFound as e:
             raise HTTPException(status_code=404, detail=str(e)) from e
