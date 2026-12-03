@@ -203,7 +203,7 @@ class InfoPageMixin:
         grid.addWidget(pv_box, len(AUGMENT_ROWS) + 1, 0, 1, 12)  # 跨全部列
         lay.addWidget(g3)
 
-        # 训练参数（Quick/专家双轨，D4：默认快速档 6 核心参数；「专家模式」
+        # 训练参数（Quick/专家双轨，默认快速档 6 核心参数；「专家模式」
         # 展开现有完整折叠表单；顶部三张预设卡一键套用并联动智能推荐；
         # 预算实时摘要明确暂缓）
         g4 = QGroupBox("训练参数")
@@ -260,6 +260,9 @@ class InfoPageMixin:
         # 训练/验证划分环状图实时贴合这两个参数（改值即重绘）
         self.par_train_ratio.valueChanged.connect(self._refresh_split_canvas)
         self.par_val_ratio.valueChanged.connect(self._refresh_split_canvas)
+        # 自评估口径标红：重叠划分 / 无独立验证集时显式提示
+        self.par_train_ratio.valueChanged.connect(self._update_split_warn)
+        self.par_val_ratio.valueChanged.connect(self._update_split_warn)
         self.par_multiply = _Spin()
         self.par_multiply.setRange(1, 50)
         self.par_multiply.setToolTip(
@@ -399,6 +402,13 @@ class InfoPageMixin:
             "背景 tile 按 15% 保留、10% 原图整图混入、验证集始终整图评估；\n"
             "**推理必须配合分块**：测试平台「4K 大图分块推理」或服务 tiled=true\n"
             "（与两段式缩放互斥使用更清晰：切图训练时不建议再设网络输入尺寸）")
+        self.par_group_split = QCheckBox("按原图分组划分（防切图数据集同图泄漏）")
+        self.par_group_split.setToolTip(
+            "数据集由「数据工具 → 裁图导出」等物理切图而来时（tile 名含\n"
+            "__full / __x.._y.. 后缀），同一原图的多个切片可能同时落进训练与\n"
+            "验证集——同图泄漏会让指标虚高（模型「见过」验证图的原身）。\n"
+            "开启后先按原图分组再做划分，同组 tile 整组落边；\n"
+            "平台内部切图训练（切图训练开关）本就按原图划分，无需开启")
         self.par_neg = QCheckBox("负样本训练（OK 图降误检，检测/分割）")
         self.par_neg.setChecked(True)
         self.par_neg.setToolTip(
@@ -502,6 +512,12 @@ class InfoPageMixin:
         fd.addRow(self.par_neg)
         fd.addRow("训练集比例", self.par_train_ratio)
         fd.addRow("验证集比例", self.par_val_ratio)
+        self.lbl_split_warn = QLabel("")
+        self.lbl_split_warn.setWordWrap(True)
+        self.lbl_split_warn.setStyleSheet("color: #e05252;")
+        self.lbl_split_warn.hide()
+        fd.addRow(self.lbl_split_warn)
+        fd.addRow(self.par_group_split)
         fd.addRow("数据倍增倍数", self.par_multiply)
         fd.addRow("早停耐心（轮）", self.par_patience)
         fd.addRow("评估间隔（轮）", self.par_eval_interval)
@@ -675,6 +691,8 @@ class InfoPageMixin:
         self._refresh_input_size_hint()
         self.par_train_ratio.setValue(getattr(p, "train_ratio", 0.8) or 0.8)
         self.par_val_ratio.setValue(p.val_ratio)
+        self.par_group_split.setChecked(getattr(p, "group_split", False))
+        self._update_split_warn()
         self.par_multiply.setValue(p.multiply_factor)
         self.par_batch.setValue(p.batch_size)
         self.par_epochs.setValue(p.epochs)
@@ -761,6 +779,7 @@ class InfoPageMixin:
                            if self.par_transfer.isChecked() else "")
         p.val_ratio = self.par_val_ratio.value()
         p.train_ratio = self.par_train_ratio.value()
+        p.group_split = self.par_group_split.isChecked()
         p.multiply_factor = self.par_multiply.value()
         p.batch_size = self.par_batch.value()
         p.epochs = self.par_epochs.value()
@@ -1032,6 +1051,27 @@ class InfoPageMixin:
             counts[0], counts[1],
             float(self.par_train_ratio.value()),
             float(self.par_val_ratio.value()))
+    def _update_split_warn(self, *_):
+        """划分口径自评估标红：训练/验证重叠（和 >100%）或无独立验证集
+        （验证比例 0，验证集复用训练集）时，指标只反映记忆不反映泛化。"""
+        label = getattr(self, "lbl_split_warn", None)
+        if label is None:
+            return
+        tr_ratio = float(self.par_train_ratio.value())
+        val_ratio = float(self.par_val_ratio.value())
+        if tr_ratio + val_ratio > 1.0 + 1e-9:
+            label.setText(tr(
+                "⚠ 自评估口径：训练/验证划分重叠（验证集为训练集子集），"
+                "指标只反映记忆、不反映泛化能力"))
+            label.show()
+        elif val_ratio <= 0.0:
+            label.setText(tr(
+                "⚠ 自评估口径：未设独立验证集（验证集复用训练集），"
+                "指标只反映记忆、不反映泛化能力"))
+            label.show()
+        else:
+            label.hide()
+            label.setText("")
     def _on_stats_failed(self, msg):
         from ...i18n import tr
 
