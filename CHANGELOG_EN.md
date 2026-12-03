@@ -6,6 +6,115 @@ Notable changes to the XCcv Multi-functional Platform. The format follows
 
 Chinese changelog: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.8.6] - 2026-12-03
+
+> Theme: security-hardening release. Full de-pickling of weight loading,
+> subprocess-based training with a mutex gate, inference-service security
+> hardening (proxy trust chain / path redaction / download hashes / supply
+> chain CI), YOLO pruning re-evaluation with hard evidence, and a
+> loss-function defect fix that affects class-imbalance training.
+
+### Fixed
+
+- **FocalLoss class-weight ordering defect**: class weights were
+  previously applied inside `nll_loss`, polluting the true probability
+  (p_t = p^w) and degrading the modulating factor to (1-p^w)^gamma — with
+  class weights enabled, high-confidence samples of heavily-weighted
+  classes were barely down-weighted and Focal degenerated into weighted
+  CE. Now: the modulating factor is computed from unweighted CE first;
+  class weights are applied only as a final outer multiplication. Locked
+  by regression tests (hand-expanded reference + down-weight numeric
+  check on confident samples).
+- **Language-switch watcher fallback**: the language-preference watcher is now
+  dual-channel — QFileSystemWatcher notifications stay the fast path, backed
+  by a 1.5 s content-digest polling timer; both feed the same debounce entry.
+  When Windows file notifications are lost or watch paths are silently
+  dropped, a language switch takes effect within about 2 seconds (the lost
+  path is re-attached automatically), so "change the language, restart to
+  apply" no longer occurs; behavioral locks cover the polling entry and the
+  real timer chain.
+
+### Security
+
+- **De-pickled weight loading**: new `engine/ckpt_safe.py`
+  (`weights_only=True` + numpy 2.x allowlist + Chinese migration hints);
+  all 11 native-format (xccv-*) load sites migrated; legacy pruned
+  artifacts (embedded whole-network objects) are rejected with re-prune
+  guidance;
+- **Pruned artifacts v2**: pruned outputs no longer embed whole pickled
+  networks — new `pruned_v2` format (structure descriptor + state_dict),
+  reloaded via shape-transplant rebuild (topology preserved, weights
+  restored key-by-key, forward identical to the original pruned net);
+- **Inference service**: new `trusted_proxies` proxy trust chain (only
+  trusted proxies' X-Forwarded-For is honored; spoofing has no effect);
+  `/v1/models/status` and flow status return file names only; flow result
+  `source.path` redacted unless `debug_paths` or actual loopback client;
+  error responses strip internal paths for non-loopback clients;
+- **Weight download hashes**: all 13 url entries carry official SHA-256
+  fingerprints, verified after download (mismatch deletes and re-downloads);
+  fingerprint-less entries are restricted to official domains; new CI gate
+  `tools/check_weight_hashes.py`;
+- **Defect-synthesis directory registration**: `/api/allow_dir` now
+  requires explicit confirmation (`confirm=true`, produced by the UI
+  dialog) — a leaked token no longer grants arbitrary directory
+  registration.
+
+### Training
+
+- **Training mutex gate**: process-level "one training at a time" (lock
+  file + stale-pid recovery); a second training shows a dialog to wait or
+  stop first;
+- **Subprocess training**: training runs in an isolated process (JSON-line
+  protocol for progress, QProcess managed) — crashes no longer take down
+  the UI; failure reasons still surface; the mutex releases on exit;
+- **YOLO stop button enabled**: graceful stop via ultralytics 8.4.7
+  (`trainer.stop`) — stop semantics now hold for all model families
+  (best weights saved before exit);
+- **Split semantics**: train/val overlap or reuse (self-evaluation) is
+  flagged in red on the training page; new "group by original image"
+  split (prevents tile leakage); result tables gain "evaluation scope"
+  and "split grouping" rows.
+
+### Service
+
+- Two-phase LRU eviction: registry pop under the pool lock, heavy cleanup
+  outside — long inferences no longer block concurrent model-management
+  requests with second-scale gc; flow session cache clears per revision
+  generation (long-lived sessions no longer grow linearly);
+- **Crash self-healing**: the deploy platform auto-restarts the service
+  process on unexpected exit (up to 3 consecutive), with counters and
+  alerts, then falls back to manual guidance; NSSM service form gets
+  OS-level restart too;
+- **OpenVINO loading robustness**: dynamic spatial dims are rejected at
+  load time (Chinese guidance to re-export); temp dirs are cleaned up
+  immediately on failed loads (long-lived services no longer accumulate);
+- TRT pipeline alignment: R-CNN preprocessing now letterboxes like the
+  source model (fixes score deviation); classifier engine gains
+  score_semantics; engine metadata carries color_mode; OpenVINO-tier ONNX
+  export supports dynamic batch.
+
+### Toolchain
+
+- mypy incremental baseline in-repo (`tools/mypy_baseline.json` + CI
+  report step, report-only);
+- pre-commit ruff switched to baseline-incremental semantics (staged
+  reconciliation) — files with legacy violations are no longer blocked
+  wholesale, removing the `--no-verify` escape hatch;
+- CI gains CodeQL (weekly python scan) + Dependabot (pip/actions weekly)
+  + pinned action SHAs;
+- icon generation scripts moved to `tools/icons/`; requirements.txt gains
+  a runtime-vs-dev dependency scope note.
+
+### YOLO pruning re-evaluation
+
+- Dedicated evidence: the torch-pruning DepGraph whole-graph route was
+  measured on a real machine at **over 30 GB of RSS** (combinatorial
+  group explosion, not just slowness) — the production gate stays
+  disabled; the manual BN channel-merge route is proven feasible in
+  mechanism (linear segment: 0s pruning / forward ok / ultralytics
+  export compatible); full-graph rollout needs a connection table and is
+  deferred to a later release.
+
 ## [0.8.5] - 2026-12-01
 
 > Theme: engineering-infrastructure batch. Three new gates (lint / typing /
