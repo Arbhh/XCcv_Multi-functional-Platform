@@ -277,7 +277,9 @@ import unittest
 from pathlib import Path
 
 from xccv.engine.dataset.base import Sample, Shape
-from xccv.engine.dataset.converters import _yolo_det_line, _yolo_seg_line, split_counts, split_samples
+from xccv.engine.dataset.converters import (_group_key, _yolo_det_line,
+                                            _yolo_seg_line, split_counts,
+                                            split_samples)
 from xccv.engine.dataset.reader import is_negative_dir_name, read_labelme_json
 
 
@@ -354,6 +356,51 @@ class SplitConsistencyContract(unittest.TestCase):
         ctr, cva = split_counts(30, 0.0, 1.0)
         self.assertEqual((len(tr), len(va)), (ctr, cva))
         self.assertEqual(len(tr), len(va))   # 验证集复用训练集
+
+    def test_group_split_same_original_never_crosses(self):
+        """分组划分（互斥口径）：同一原图的 tile（__full/__x.._y.. 后缀）
+        整组落边，绝不跨 train/val；分组随机划分下分层参数被忽略。"""
+        def _tile_samples():
+            out = []
+            for gi in range(10):
+                for k in range(3):   # 每原图 3 个 tile
+                    if k == 0:
+                        name = f"orig{gi}__full.png"
+                    else:
+                        name = f"orig{gi}__x{64 * k}_y0.png"
+                    out.append(Sample(image_path=Path(name), width=640,
+                                      height=640, label=f"c{gi % 2}"))
+            return out
+
+        samples = _tile_samples()
+        for seed in (1, 7, 42):
+            tr, va = split_samples(samples, 0.2, seed=seed, train_ratio=0.8,
+                                   group_split=True)   # 0.8+0.2=1.0 互斥
+            tr_bases = {_group_key(s) for s in tr}
+            va_bases = {_group_key(s) for s in va}
+            self.assertFalse(tr_bases & va_bases, f"seed={seed}: 同原图跨集合")
+            # 整组落边：每组的 3 个 tile 同时进同一侧
+            for base in tr_bases:
+                self.assertEqual(sum(1 for s in tr if _group_key(s) == base), 3)
+        # 无后缀普通图：每图自成一组（行为=随机划分）
+        tr, va = split_samples(self._samples(30), 0.2, seed=7, train_ratio=0.8,
+                               group_split=True)
+        self.assertEqual(len(set(_group_key(s) for s in tr)
+                             & set(_group_key(s) for s in va)), 0)
+
+    def test_group_split_overlap_val_subset_of_train(self):
+        """分组 + 重叠口径（训练 100% + 验证 30%，自评估）：验证组为训练组
+        子集——与样本级重叠语义一致，不做额外的分组拆散。"""
+        samples = [Sample(image_path=Path(f"orig{gi}__x{ti}_y0.png"),
+                          width=640, height=640, label=f"c{gi % 2}")
+                   for gi in range(10) for ti in range(2)]
+        tr, va = split_samples(samples, 0.3, seed=5, train_ratio=1.0,
+                               group_split=True)
+        tr_bases = {_group_key(s) for s in tr}
+        va_bases = {_group_key(s) for s in va}
+        self.assertTrue(va_bases and va_bases <= tr_bases,
+                        "重叠口径：验证组应为训练组子集")
+        self.assertEqual(len(va_bases), round(10 * 0.3))
 
 
 class LabelmeReaderContract(unittest.TestCase):
