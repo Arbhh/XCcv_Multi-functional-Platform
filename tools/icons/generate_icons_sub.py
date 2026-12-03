@@ -1,4 +1,4 @@
-"""生成 XCcv 子功能图标（v0.5.4 任务二，参考外部对话方案 +
+﻿"""生成 XCcv 子功能图标（v0.5.4 任务二，参考外部对话方案 +
 Lucide/Heroicons 线性风格，与主图标族同底座）。
 
 三模型（家族统一：同蓝底 + 单一暖橙焦点，焦点位置各不相同——
@@ -17,7 +17,7 @@ Lucide/Heroicons 线性风格，与主图标族同底座）。
 模型加载：
 - model_load   ：接口插头 + 「Load」字样
 
-运行：PYTHONPATH=仓库根 python xccv/assets/generate_icons_sub.py
+运行：PYTHONPATH=仓库根 python tools/icons/generate_icons_sub.py
 """
 
 from pathlib import Path
