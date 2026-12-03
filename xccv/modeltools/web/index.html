@@ -909,7 +909,7 @@ let descShownType = null;
 function titleOf(type){
   if(type.startsWith("xccv2/"))
     return (SCHEMA[type] && SCHEMA[type].title) || type.slice(6);
-  return DEFS[type].title;
+  return (DEFS[type] || {}).title || type;   // 兜底：未知类型不再抛 TypeError
 }
 function descOf(type){
   if(type.startsWith("xccv2/")){
