@@ -6,4 +6,4 @@ from .vc_runtime import preload as _vc_preload
 
 _vc_preload()
 
-__version__ = "0.8.5"
+__version__ = "0.8.6"

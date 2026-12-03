@@ -62,20 +62,23 @@ def _json_regions(shapes_raw) -> list:
     return out
 
 
-def read_gt_full(json_path: Path) -> tuple[list, list, list]:
-    """labelme json → (GT 框, GT 标签, `__ignore__` 区域外接框)。
+def read_gt_full(json_path: Path) -> tuple[list, list, list, int]:
+    """labelme json → (GT 框, GT 标签, `__ignore__` 区域外接框, 跳过形状数)。
 
     GT 已按 O8 近似语义过滤：ignore 标记不是 GT、与区域重叠率>50% 的 GT 剔除。
+    第 4 项 = 被跳过的不支持形状数（point/line/circle 等不参与框匹配，
+    UI 按此数提示"GT 实例未计入"，避免指标虚高无解释）。
     """
     try:
         data = json.loads(Path(json_path).read_text(encoding="utf-8"))
     except Exception:
         log.warning("GT 标注 JSON 读取失败（按空统计）", exc_info=True)
-        return [], [], []
+        return [], [], [], 0
     raw = data.get("shapes") or []
     regions = _json_regions(raw)
     boxes: list = []
     labels: list = []
+    skipped = 0
     for sh in raw:
         pts = sh.get("points") or []
         st = sh.get("shape_type", "polygon")
@@ -84,7 +87,8 @@ def read_gt_full(json_path: Path) -> tuple[list, list, list]:
         if str(sh.get("label", "")).strip() == "__ignore__":
             continue  # 忽略区域标记不是真值实例
         if st not in ("rectangle", "polygon"):
-            continue  # point/line/circle 等：本期不参与框匹配
+            skipped += 1   # point/line/circle 等：本期不参与框匹配（UI 提示口径）
+            continue
         bb = _pts_bbox(pts)
         x1, y1, x2, y2 = bb
         if x2 - x1 <= 0 or y2 - y1 <= 0:
@@ -97,12 +101,12 @@ def read_gt_full(json_path: Path) -> tuple[list, list, list]:
                            for r in regions)]
         boxes = [boxes[i] for i in keep]
         labels = [labels[i] for i in keep]
-    return boxes, labels, regions
+    return boxes, labels, regions, skipped
 
 
 def read_gt_shapes(json_path: Path) -> tuple[list, list]:
     """labelme json → ([xyxy 框], [标签])（read_gt_full 的 GT 部分）。"""
-    boxes, labels, _ = read_gt_full(json_path)
+    boxes, labels, _, _ = read_gt_full(json_path)
     return boxes, labels
 
 
@@ -345,7 +349,11 @@ def collect_match_stats(results: list, iou_thr: float = 0.5, task=None,
         path = Path(str(r.get("path") or r.get("file") or ""))
         dets = r.get("detections") or []
         json_path = path.with_suffix(".json")
-        gt_boxes, gt_labels, regions = read_gt_full(json_path)
+        gt_boxes, gt_labels, regions, skipped_shapes = read_gt_full(json_path)
+        if skipped_shapes:
+            # circle/line 等不支持形状不参与框匹配——聚合计数供 UI 提示
+            stats["gt_skipped_shapes"] = stats.get("gt_skipped_shapes", 0) \
+                + skipped_shapes
         det_boxes = [d.get("bbox") for d in dets]
         det_labels = [str(d.get("label", "")) for d in dets]
         det_scores = [float(d.get("score", 0.0)) for d in dets]

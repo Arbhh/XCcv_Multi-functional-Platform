@@ -106,6 +106,7 @@ def prepare(
     train_ratio: float | None = None,
     augment_probs: dict | None = None,
     use_negatives: bool = False,
+    group_split: bool = False,
 ) -> PreparedData:
     """从平台固定结构的数据集目录做内存数据准备（不写任何文件）。
 
@@ -129,7 +130,8 @@ def prepare(
     if family == "folder":  # 分类与无监督异常检测同族：按目录名扫描
         samples, classes = scan_classification_dataset(dataset_dir)
         train, val = split_samples(samples, val_ratio, seed, stratify=True,
-                                   train_ratio=train_ratio)
+                                   train_ratio=train_ratio,
+                                   group_split=group_split)
     else:
         samples, classes, _ = scan_labelme_dataset(dataset_dir)
         # `__ignore__` 忽略区域近似语义——单点过滤（YOLO/R-CNN/
@@ -145,7 +147,9 @@ def prepare(
                      "%d 个（近似语义：区域内背景负样本仍参与学习，见操作手册）",
                      n_regions, n_dropped)
         train, val = split_samples(samples, val_ratio, seed,
-                                   train_ratio=train_ratio, stratify_labels=True)
+                                   train_ratio=train_ratio,
+                                   stratify_labels=not group_split,
+                                   group_split=group_split)
         if use_negatives:
             neg_train, neg_val = _split_negatives(
                 dataset_dir, len(train), val_ratio, seed, train_ratio)

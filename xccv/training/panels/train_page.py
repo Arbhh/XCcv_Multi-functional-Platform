@@ -19,7 +19,8 @@ from ..data_health import LEVEL_WARN, run_health_check
 from ..dialogs import CollapsibleSection, DevOptionsDialog, HealthReportDialog, ReportRow
 from ..dev_options import load_options
 from ...ui_style import bind_style, icon_path, token
-from ..trainer_thread import TrainThread
+from ..train_proc import TrainProc
+from ..train_lock import acquire as acquire_train_lock
 from .common import (
     _safe_run_tag, _IntAxis, _PagePlot, _style_plot, _add_legend, _PlotHover, _PreflightWorker,
 )
@@ -301,12 +302,22 @@ class TrainPageMixin:
         else:
             self.statusBar().showMessage(tr("已取消训练"), 3000)
     def _begin_training(self):
-        """预检（或其跳过）之后真正启动训练线程。"""
+        """预检（或其跳过）之后真正启动训练子进程。"""
         from ...i18n import tr
 
         self._save_params()
         p = self.project
-        # 数据集校验移入训练线程（大集合扫描不阻塞界面，失败弹窗提示）
+        # 训练互斥硬闸：全局同时只允许一个训练；被占用则提示等待/取消
+        holder = acquire_train_lock(p.name)
+        if holder is not None:
+            QMessageBox.information(
+                self, tr("已有训练任务在运行"),
+                tr("项目「{name}」的训练正在进行（开始于 {started}）。\n"
+                   "请等待其完成，或先停止该训练，再开始新的训练。")
+                .format(name=holder.get("project", "?"),
+                        started=holder.get("started", "?")))
+            return
+        # 数据集校验移入训练子进程（大集合扫描不阻塞界面，失败弹窗提示）
         if p.model_dir:
             Path(p.model_dir).mkdir(parents=True, exist_ok=True)
         # 模型引用（pruned:/run: 前缀）含冒号等非法字符，目录名需安全化
@@ -328,15 +339,14 @@ class TrainPageMixin:
         self._clear_phase_status()
         self.train_status.setText(tr("训练中…"))
         self.btn_start.setEnabled(False)
-        # YOLO 训练由引擎控制，不支持中途停止；免训练范式无轮次概念
-        # （stop_requested 仅分类/R-CNN 检查），停止键置灰防误导
-        self.btn_stop.setEnabled(not p.model_name.startswith("yolo")
-                                 and getattr(self, "_train_mode", "epoch")
-                                 != "free")
+        # 停止键全程可用：轮次式家族=轮末保存退出；YOLO 经
+        # trainer.stop 优雅退出（最终验证/落盘照常）；免训练范式无轮次
+        # 概念仍置灰
+        self.btn_stop.setEnabled(getattr(self, "_train_mode", "epoch") != "free")
         self.btn_open_dir.setEnabled(True)
 
         self._run_dir = run_dir
-        self.thread = TrainThread(p, run_dir)
+        self.thread = TrainProc(p, run_dir)
         self.thread.epoch_changed.connect(self._on_epoch)
         self.thread.batch_progress.connect(self._on_batch_progress)
         self.thread.train_finished.connect(self._on_train_finished)
@@ -346,6 +356,16 @@ class TrainPageMixin:
         self._switch_detail(1)  # 跳转到训练可视化页（刷新历史列表并选中本次训练）
         self._live_timer.start()
         self.statusBar().showMessage(f"训练输出：{run_dir}")
+    def _eval_scope_text(self, train_ratio: float, val_ratio: float) -> str:
+        """评估口径文案：重叠划分 / 无独立验证集 → 自评估口径标明。"""
+        from ...i18n import tr
+
+        if train_ratio + val_ratio > 1.0 + 1e-9:
+            return tr("自评估（验证集为训练集子集，指标偏高）")
+        if val_ratio <= 0.0:
+            return tr("自评估（验证集复用训练集，指标偏高）")
+        return tr("独立验证集")
+
     def _build_echo_form(self, config: dict | None = None, run_dir=None):
         """把训练设置展示在训练可视化页底部；config 为历史记录里的参数快照。"""
         from ...i18n import tr
@@ -375,6 +395,12 @@ class TrainPageMixin:
                 (tr("模型储存路径"), p.model_dir), (tr("输出目录"), out_dir),
                 (tr("训练集比例"), f"{getattr(p, 'train_ratio', 0):.0%}"),
                 (tr("验证集比例"), f"{p.val_ratio:.0%}"),
+                (tr("评估口径"),
+                 self._eval_scope_text(getattr(p, "train_ratio", 0.0),
+                                       p.val_ratio)),
+                (tr("分组划分"),
+                 tr("按原图分组") if getattr(p, "group_split", False)
+                 else tr("随机划分")),
                 (tr("每轮重复学习"), f"{p.multiply_factor} {tr('遍')}"),
                 (tr("负样本训练"),
                  tr("启用") if getattr(p, "use_negatives", True) else tr("关闭")),
@@ -417,6 +443,13 @@ class TrainPageMixin:
                 (tr("训练集比例"),
                  f"{config.get('train_ratio', 0) or round(1 - config.get('val_ratio', 0.2), 2):.0%}"),
                 (tr("验证集比例"), f"{config.get('val_ratio', 0):.0%}"),
+                (tr("评估口径"),
+                 self._eval_scope_text(
+                     float(config.get("train_ratio", 0)
+                           or round(1 - config.get("val_ratio", 0.2), 2)),
+                     float(config.get("val_ratio", 0)))),
+                (tr("分组划分"),
+                 tr("按原图分组") if config.get("group_split") else tr("随机划分")),
                 (tr("每轮重复学习"), f"{config.get('multiply_factor', 1)} {tr('遍')}"),
                 (tr("负样本训练"),
                  tr("启用") if config.get("use_negatives", True) else tr("关闭")),

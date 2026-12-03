@@ -12,6 +12,7 @@
 """
 
 import logging
+
 log = logging.getLogger(__name__)
 import json
 
@@ -52,12 +53,39 @@ def already_running(key: str, payload: list | None = None) -> bool:
     return connected
 
 
+_SERVERS: dict = {}   # name -> QLocalServer（同平台重复 register 时关旧）
+
+
 def register(key: str, window) -> None:
-    """注册单实例服务：后续重复启动会激活 window（并可携带业务参数）。"""
+    """注册单实例服务：后续重复启动会激活 window（并可携带业务参数）。
+
+    语言热切换等场景会重建窗口并再次 register——旧 server 必须先
+    close 并从登记表摘除：旧 server 的激活闭包引用旧窗口（已
+    deleteLater），消息落到旧 server 会抛 "wrapped C/C++ object has
+    been deleted"（训练平台项目卡片唤起崩溃根因）。
+    """
     name = f"xccv-{key}"
+    old = _SERVERS.pop(name, None)
+    if old is not None:
+        try:
+            old.close()
+        except Exception:
+            log.warning("旧单实例 server 关闭失败", exc_info=True)
     QLocalServer.removeServer(name)  # 清理异常退出残留（Windows 上为无害空操作）
     server = QLocalServer()
     if not server.listen(name):
+        # CR#2：旧 server 已被本次关闭——listen 失败时尝试用旧实例恢复
+        # 监听（窗口引用仍是旧 window，但好过完全无单实例服务；全部失败
+        # 才静默放弃，与原口径一致）
+        if old is not None:
+            try:
+                if not old.isListening():
+                    QLocalServer.removeServer(name)
+                    if old.listen(name):
+                        _SERVERS[name] = old
+                        return
+            except Exception:
+                log.warning("旧单实例 server 恢复失败", exc_info=True)
         return  # 注册失败不阻断正常使用
 
     def _activate():
@@ -80,6 +108,16 @@ def register(key: str, window) -> None:
         except Exception:  # noqa: BLE001  旧协议/坏包：仅激活
             args = None
         conn.disconnectFromServer()
+        try:
+            from PyQt5.sip import isdeleted
+
+            if isdeleted(window):
+                # 防御：窗口已被 deleteLater（重建竞态下残留连接）——
+                # 不再操作已删对象，静默丢弃本次激活
+                log.debug("单实例激活目标窗口已销毁，丢弃激活消息")
+                return
+        except ImportError:
+            pass
         window.setWindowState((window.windowState() & ~Qt.WindowMinimized) | Qt.WindowActive)
         window.show()
         window.raise_()
@@ -89,14 +127,16 @@ def register(key: str, window) -> None:
             if hook is not None:
                 try:
                     hook(args)
-                except Exception:  # noqa: BLE001  业务侧失败不影响激活
+                except Exception:
                     log.warning("单实例激活回调失败", exc_info=True)
 
     server.newConnection.connect(_activate)
-    window._xccv_single_instance_server = server  # 保活
+    _SERVERS[name] = server                       # 登记当前 server（重复注册时关旧）
+    window._xccv_single_instance_server = server  # 保活（兼容既有引用）
 
 
 # ---- Cython 编译态槽包装（信号槽参数裁剪修复，见 xccv/qt_slots.py）----
-from xccv.qt_slots import apply_auto_slot_module  # noqa: E402
+from xccv.qt_slots import apply_auto_slot_module
+
 apply_auto_slot_module(globals())
 

@@ -168,6 +168,11 @@ class FindLine(VisionNode):
         x1, y1, x2, y2 = _parse_roi(params.get("roi"), w, h)
         n = max(4, int(params["num_calipers"]))
         vertical = params["scan"] == "vertical"
+        # 卡尺数按 ROI 沿扫描向长度钳制——小 ROI（如 8px 宽条带）配
+        # 32 条卡尺时 linspace 重叠去重后实际条数不足，且重复剖面浪费；
+        # 钳制后每条卡尺至少占 1 像素间距
+        roi_len = (x2 - x1) if vertical else (y2 - y1)
+        n = min(n, max(4, int(roi_len)))
         span = np.linspace(x1, x2 - 1, n).astype(int) if vertical else \
             np.linspace(y1, y2 - 1, n).astype(int)
         points = []

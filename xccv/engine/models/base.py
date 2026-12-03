@@ -72,6 +72,8 @@ class TrainConfig:
     bg_tile_keep: float = 0.15    # 无目标 tile 的保留率（负样本防刷屏）
     min_visibility: float = 0.3   # 裁剪后可见面积比低于此值的目标丢弃
     mix_full_view: float = 0.1    # 整图混入比例（防"只见局部"分布偏移）
+    # ---- 划分口径 ----
+    group_split: bool = False     # 按原图分组划分（外部切图数据集防同图泄漏）
     # ---- 负样本（检测/分割全家族）----
     use_negatives: bool = True    # 负样本文件夹（OK/良品/负样本/背景…）内未标注图作背景训练
     # ---- 范式自有参数（0.7.3 起）：免训练范式的支持集张数/增强样本数等 ----
@@ -112,7 +114,7 @@ class Prediction:
 
     分类任务填 labels/scores/probs；检测任务填 boxes/scores/labels；
     分割任务再填 masks（与 boxes 一一对应的布尔掩码）。
-    OCR 任务（A2，V0.7）填 boxes/scores + texts（与 boxes 一一对应的
+    OCR 任务（V0.7）填 boxes/scores + texts（与 boxes 一一对应的
     识别文本；additive 契约，统一 JSON detections 同名透出）。
     """
 
@@ -252,6 +254,7 @@ class BaseModel(ABC):
                 augment_ops=cfg.augment_ops,
                 augment_probs=cfg.augment_probs,
                 use_negatives=bool(getattr(cfg, "use_negatives", True)),
+                group_split=bool(getattr(cfg, "group_split", False)),
             )
             # 轮次权重存档：共用文件夹（output_dir 的上级 = 模型储存路径），
             # 数据准备成功后清空旧训练内容，本次训练逐轮覆盖写入

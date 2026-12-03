@@ -287,6 +287,8 @@
   "QLabel“验证集比例”",
   "_DoubleSpin",
   "QLineEdit[qt_spinbox_lineedit]",
+  "QLabel",
+  "QCheckBox“按原图分组划分（防切图数据集同图泄漏）”",
   "QLabel“数据倍增倍数”",
   "_Spin",
   "QLineEdit[qt_spinbox_lineedit]",

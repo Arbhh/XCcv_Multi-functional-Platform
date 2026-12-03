@@ -54,6 +54,10 @@ class ServiceConfig:
     health_require_key: bool = False        # True 时健康检查也需凭据（探活方须带 Key）
     ws_max_frame_mb: float = 64.0           # WS 单帧体积上限 MB（超出断连 1009；0=不限）
     ws_rate_limit: int = 60                 # WS 单连接每秒帧数上限（超出断连 1013；0=不限）
+    trusted_proxies: list[str] = field(default_factory=lambda: ["127.0.0.1/32", "::1/128"])
+    # 可信代理 CIDR：仅当 TCP 对端命中时才采信 X-Forwarded-For 判定实际客户端
+    # （脱敏/?api_key=/health 分级全按"实际客户端"口径；同机 nginx 反代默认覆盖）
+    debug_paths: bool = False               # True 时流程结果回真实 source.path（调试用）
 
     def __post_init__(self):
         # 非回环绑定强制收口：必须白名单 + 关闭任意路径放行（安全红线）
@@ -62,9 +66,9 @@ class ServiceConfig:
 
 
 _STR_FIELDS = ("host", "log_level", "api_key", "metrics_key")
-_STR_LIST_FIELDS = ("model_dirs", "min_loaded_models")
+_STR_LIST_FIELDS = ("model_dirs", "min_loaded_models", "trusted_proxies")
 _BOOL_FIELDS = ("allow_any_path", "timing_enabled", "access_log",
-                "health_require_key")
+                "health_require_key", "debug_paths")
 _HEALTH_DETAILS = ("auto", "full", "minimal")
 
 
@@ -115,7 +119,7 @@ _FIELDS = ("host", "port", "api_key", "model_dirs", "allow_any_path",
            "timing_enabled", "max_infer_side", "min_loaded_models",
            "access_log", "log_level", "max_batch", "max_upload_mb",
            "max_pixels", "metrics_key", "health_detail", "health_require_key",
-           "ws_max_frame_mb", "ws_rate_limit")
+           "ws_max_frame_mb", "ws_rate_limit", "trusted_proxies", "debug_paths")
 
 
 def load_config() -> ServiceConfig:

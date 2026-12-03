@@ -1,5 +1,7 @@
-"""路由依赖：Key 认证、配置/模型池注入、推理准入闸。"""
+"""路由依赖：Key 认证、配置/模型池注入、推理准入闸、实际客户端判定。"""
 
+import ipaddress
+import logging
 import threading
 
 from fastapi import Depends, Header, HTTPException, Query, Request
@@ -7,6 +9,8 @@ from fastapi.security import APIKeyHeader
 
 from ..config import _LOOPBACK_HOSTS
 from ..security import verify_key
+
+log = logging.getLogger(__name__)
 
 # APIKeyHeader：进入 OpenAPI schema → /docs 出现「Authorize」按钮，
 # 浏览器里即可带 Key 试调（此前 Key 只能靠手工构造请求头）
@@ -70,10 +74,51 @@ async def require_read_key(
                         detail="只读凭据无效或缺失（请求头 X-XCcv-Key）")
 
 
+def _ip_in_trusted(ip: str, cidrs: list[str]) -> bool:
+    """IP 是否命中可信代理 CIDR（非法条目跳过并记日志）。"""
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    for c in cidrs or []:
+        try:
+            if addr in ipaddress.ip_network(c, strict=False):
+                return True
+        except ValueError:
+            log.warning("trusted_proxies 含非法 CIDR 条目，已忽略: %r", c)
+    return False
+
+
+def actual_client_ip(request: Request) -> str:
+    """实际客户端 IP（反代信任链）。
+
+    仅当 TCP 对端命中 trusted_proxies 时才采信 X-Forwarded-For（从右往左
+    剥离可信代理，取首个不可信跳点）；否则对端即实际客户端——不可信来源
+    伪造的 XFF 不会改变判定。测试客户端（无真实对端）按非回环处理。
+    """
+    peer = request.client.host if request.client else ""
+    cfg = getattr(request.app.state, "config", None)
+    xff = request.headers.get("x-forwarded-for")
+    if not xff or cfg is None or not _ip_in_trusted(peer, cfg.trusted_proxies):
+        return peer
+    cur = peer
+    for hop in reversed([h.strip() for h in xff.split(",") if h.strip()]):
+        if _ip_in_trusted(cur, cfg.trusted_proxies):
+            cur = hop
+        else:
+            break
+    return cur
+
+
 def is_loopback_client(request: Request) -> bool:
-    """请求来源是否回环（分级响应/脱敏的判定口径；测试客户端按非回环处理）。"""
-    client = request.client
-    return bool(client) and client.host in _LOOPBACK_HOSTS
+    """实际客户端是否回环（分级响应/脱敏/?api_key= 的统一判定口径）。
+
+    反代信任链：nginx 同机反代下对端恒为 127.0.0.1——必须经 trusted_proxies
+    剥离 XFF 后按实际客户端判定，远端流量不再被误判为本机。
+    """
+    host = actual_client_ip(request)
+    return bool(host) and (host in _LOOPBACK_HOSTS
+                           or _ip_in_trusted(host, ["127.0.0.0/8", "::1/128"]))
 
 
 def acquire_gate(request: Request) -> None:

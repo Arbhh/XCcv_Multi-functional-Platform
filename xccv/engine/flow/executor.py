@@ -15,6 +15,7 @@
 """
 
 import hashlib
+import json
 import logging
 log = logging.getLogger(__name__)
 import time
@@ -118,7 +119,10 @@ class NodeResult:
 
 
 def _params_hash(params: dict) -> str:
-    text = repr(sorted(params.items(), key=lambda kv: kv[0]))
+    # repr(sort) → json.dumps(sort_keys)——repr 对嵌套 dict 不排序
+    #（{"a": {"x":1,"y":2}} 与 {"a": {"y":2,"x":1}} 生成不同哈希，画布
+    # 重排属性顺序就会击穿缓存），json 序列化全局键序稳定
+    text = json.dumps(params, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha1(text.encode("utf-8", "surrogateescape")).hexdigest()[:12]
 
 

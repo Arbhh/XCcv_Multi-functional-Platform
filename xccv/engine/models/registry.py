@@ -252,14 +252,19 @@ def load_model(weights_path: Path, device: str = "auto") -> BaseModel:
             # metadata.yaml 与 xml 同目录强依赖（batch/stride/names 必读，
             # 缺失抛 UnboundLocalError），容器未随包时按容器头合成
             tmpdir = tempfile.mkdtemp(suffix="_openvino_model")
-            (Path(tmpdir) / "model.xml").write_bytes(xml_bytes)
-            (Path(tmpdir) / "model.bin").write_bytes(bin_bytes)
-            (Path(tmpdir) / "metadata.yaml").write_bytes(
-                meta_yaml or yolo_ovir_metadata_fallback(meta))
-            model = YoloModel("yolo11n", TaskType.DETECTION, 1, device,
-                              use_pretrained=False)
-            model.load_weights(Path(tmpdir))
-            model.apply_engine_meta(meta)  # 容器头 task/classes/imgsz 回填
+            try:
+                (Path(tmpdir) / "model.xml").write_bytes(xml_bytes)
+                (Path(tmpdir) / "model.bin").write_bytes(bin_bytes)
+                (Path(tmpdir) / "metadata.yaml").write_bytes(
+                    meta_yaml or yolo_ovir_metadata_fallback(meta))
+                model = YoloModel("yolo11n", TaskType.DETECTION, 1, device,
+                                  use_pretrained=False)
+                model.load_weights(Path(tmpdir))
+                model.apply_engine_meta(meta)  # 容器头 task/classes/imgsz 回填
+            except Exception:
+                # 加载失败立即清理临时目录（长驻服务反复加载失败不再累积）
+                _rmtree_quiet(tmpdir)
+                raise
             atexit.register(lambda d=tmpdir: _rmtree_quiet(d))
             return model
         except ModuleNotFoundError as e:
@@ -268,10 +273,18 @@ def load_model(weights_path: Path, device: str = "auto") -> BaseModel:
             raise OvUnavailableError(_OV_UNAVAILABLE_MSG) from e
 
     try:
-        ckpt = torch.load(path, map_location="cpu", weights_only=False)
-    except Exception:
-        log.warning("权重文件 torch.load 失败，按 ultralytics YOLO 权重重试", exc_info=True)
+        from ..ckpt_safe import load_ckpt
+
+        ckpt = load_ckpt(path)
+    except Exception as e:
+        # 自有格式被拒（旧剪枝产物/来源不明）或非自有格式（ultralytics 上游
+        # ckpt 含整网对象）——统一转入 YOLO 重试；YOLO 也失败时合并给出
+        # 含安全指引的错误
+        log.warning("权重文件安全加载失败，按 ultralytics YOLO 权重重试", exc_info=True)
         ckpt = None
+        _safe_load_error = e
+    else:
+        _safe_load_error = None
     if isinstance(ckpt, dict) and ckpt.get("format") == "xccv-classifier":
         log.info("格式: xccv-classifier (arch=%s, %s 类, 加载耗时 %.1fs)",
                  ckpt.get("arch"), len(ckpt.get("classes") or []), time.perf_counter() - t0)
@@ -311,6 +324,15 @@ def load_model(weights_path: Path, device: str = "auto") -> BaseModel:
         return model
     log.info("格式: ultralytics YOLO (加载耗时 %.1fs)", time.perf_counter() - t0)
     model = YoloModel("yolo11n", TaskType.DETECTION, 1, device, use_pretrained=False)
-    model.load_weights(path)
+    try:
+        model.load_weights(path)
+    except Exception as yolo_err:
+        if _safe_load_error is not None:
+            raise ValueError(
+                f"权重文件无法加载（安全加载与 YOLO 加载均失败）：{path}\n"
+                f"YOLO 加载错误：{yolo_err}\n"
+                "若是旧格式剪枝产物（内含整网对象），请在模型工具中重新剪枝"
+                "生成新格式；若是外部来源权重，请核实来源可信。") from yolo_err
+        raise
     return model
 

@@ -9,7 +9,7 @@
   爆炸，默认快速失败并报原因；XCCV_YOLO_PRUNE=1 专家模式强制启用，配合
   prune_worker 进程隔离执行）；
 - 剪后的权重文件保持原格式（xccv-classifier / xccv-rcnn / ultralytics YOLO），
-  剪后网络以 net_module / ckpt.model 形式随文件保存；输出为明文 .pt，
+  剪后网络以 pruned_v2（结构描述+state_dict）/ ckpt.model 形式随文件保存；输出为明文 .pt，
   测试平台可直接加载推理；
 - 源文件为明文 .pt；
 - 剪枝失败（结构暂不支持、内存不足等）时返回原因，源文件不受影响。
@@ -205,6 +205,9 @@ def _load_ckpt(src: Path):
 
     返回 (ckpt, raw)：raw 恒为 None（保留占位，供 YOLO 等需要真实文件
     路径的加载方扩展）。
+    信任边界：剪枝输入=用户显式选择的本机权重，含旧格式剪枝产物
+    （内嵌整网对象，无法 weights_only）——本入口保持明文加载，改由
+    「结构描述+state_dict」剪枝产物 v2 逐步收口（SECURITY.md 口径）。
     """
     return torch.load(src, map_location="cpu", weights_only=False), None
 
@@ -274,11 +277,13 @@ def pretrain_prune(model_name: str, task, num_classes: int, ratio: float,
                            progress=progress)
         if not info.startswith("applied"):
             return {"status": info}
+        _pruned_net = model.net
         ckpt = {
             "format": "xccv-classifier", "arch": model_name, "classes": classes,
             "image_size": (h, w) if w and h else ClassifierModel.default_image_size,
             "state_dict": model.net.state_dict(), "industrial_opt": industrial,
-            "loss_type": "cross_entropy", "net_module": model.net,
+            "loss_type": "cross_entropy",
+            "pruned_v2": {"scheme": "shape-transplant"},
             "pruned_pretrain": {"ratio": ratio},
         }
     elif task in (TaskType.DETECTION, TaskType.SEGMENTATION) and model_name in ("fasterrcnn", "maskrcnn"):
@@ -298,11 +303,13 @@ def pretrain_prune(model_name: str, task, num_classes: int, ratio: float,
                            progress=progress)
         if not info.startswith("applied"):
             return {"status": info}
+        _pruned_net = model.net
         ckpt = {
             "format": "xccv-rcnn", "arch": model_name, "task": task.value,
             "classes": classes, "min_size": min_size,
             "state_dict": model.net.state_dict(), "industrial_opt": industrial,
-            "mask_head_light": False, "net_module": model.net,
+            "mask_head_light": False,
+            "pruned_v2": {"scheme": "shape-transplant"},
             "pruned_pretrain": {"ratio": ratio},
         }
     else:  # YOLO 家族
@@ -318,21 +325,17 @@ def pretrain_prune(model_name: str, task, num_classes: int, ratio: float,
                            yolo_ignored_layers(net), progress=progress)
         if not info.startswith("applied"):
             return {"status": info}
+        _pruned_net = net
         ckpt = {
             "model": net, "train_args": {"task": "segmentation" if task is TaskType.SEGMENTATION else "detect"},
             "xccv_classes": classes, "xccv_pruned_pretrain": {"ratio": ratio},
         }
 
-    before = sum(p.numel() for p in _net_of(ckpt).parameters())
+    before = sum(p.numel() for p in _pruned_net.parameters())
     log.info("训练前剪枝完成: %s", info)
     ckpt["pruned_pretrain"]["detail"] = info
     ckpt["pruned_pretrain"]["params"] = before
     return {"status": "applied", "ckpt": ckpt, "detail": info, "params": before}
-
-
-def _net_of(ckpt: dict) -> torch.nn.Module:
-    """取 ckpt 中的网络模块（classifier/rcnn 为 net_module，yolo 为 model）。"""
-    return ckpt["net_module"] if "net_module" in ckpt else ckpt["model"]
 
 
 def _build_yolo_net(base: str, num_classes: int, task,
@@ -373,7 +376,9 @@ def _finish(ckpt, dst: Path, net, info: str, before: int, after: int,
             progress("save", detail=str(dst.name))
         except Exception:  # noqa: BLE001
             pass
-    ckpt["net_module"] = net  # 剪后结构随文件保存，测试平台直接加载推理
+    # 剪枝产物 v2：结构描述（scheme=形状移植）+ state_dict——不再内嵌整网
+    # 对象（去 pickle），加载侧按 state_dict 形状重建剪后网络
+    ckpt["pruned_v2"] = {"scheme": "shape-transplant", "info": info}
     ckpt["pruned"] = {"info": info}
     # 瘦身：ultralytics 源 ckpt 携带的 optimizer 状态等训练期数据，对剪后推理无用
     for key in ("optimizer", "ema", "updates"):
@@ -408,10 +413,35 @@ def _prune_rcnn_ckpt(ckpt: dict, dst: Path, ratio: float,
                      progress=None) -> dict:
     from .rcnn import RCNNModel
 
+    # 第二层（2026-12-03 实证）：工业优化 R-CNN（DCN 可变形卷积
+    # + CBAM）剪枝 = DepGraph 组合爆炸——DCN 的 unwrapped 参数与 CBAM
+    # gate 使依赖分组递归失控，内存可达 45GB+（与 YOLO DepGraph 同源，
+    # torch-pruning 对 unwrapped/多分支结构不可用）。受控停用：默认快速
+    # 失败 + 中文指引；专家模式 XCCV_RCNN_PRUNE_INDUSTRIAL=1 强制启用
+    #（务必独立进程，父窗口水位看门狗兜底）。
+    if (ckpt.get("industrial_opt")
+            and os.environ.get("XCCV_RCNN_PRUNE_INDUSTRIAL") != "1"):
+        return {"status": "failed(rcnn-industrial-unsupported: 工业优化"
+                          "（DCN/CBAM）结构的剪枝会使依赖分组组合爆炸"
+                          "（实测内存 45GB+），已受控停用；可关闭工业优化"
+                          "重新训练后再剪枝，或等待专用剪枝路线。专家模式"
+                          "可设 XCCV_RCNN_PRUNE_INDUSTRIAL=1 强制启用"
+                          "（配合独立进程执行）)"}
     model = RCNNModel(ckpt["arch"], TaskType(ckpt["task"]), len(ckpt["classes"]),
                       device="cpu", use_pretrained=False,
                       industrial=ckpt.get("industrial_opt", False),
                       mask_head_light=ckpt.get("mask_head_light", False))
+    # 重建口径与加载侧（rcnn.py load_weights else 分支）对齐——ckpt
+    # 元数据必须全量回填：slim_head（FPN64 与默认 256 通道结构不同，漏传
+    # 则 state_dict size mismatch）、anchor_base（锚框金字塔底径）、
+    # min_size（入网短边）。默认构造建成的网络只匹配非 slim 标准产物。
+    model.net = model._build(
+        ckpt["arch"], len(ckpt["classes"]),
+        int(ckpt.get("min_size") or model._min_size or 800),
+        use_pretrained=False, industrial=ckpt.get("industrial_opt", False),
+        mask_head_light=ckpt.get("mask_head_light", False),
+        slim_head=ckpt.get("slim_head", False),
+        anchor_base=ckpt.get("anchor_base"))
     from .modules import load_state_dict_compat
 
     load_state_dict_compat(model.net, ckpt["state_dict"])

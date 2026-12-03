@@ -11,12 +11,15 @@ from pathlib import Path
 
 from ..engine.epoch_weights import EPOCH_DIR_NAME
 from ..engine.io_utils import read_json
+from .project import PRUNED_DIR_NAME
 
 # 模型储存目录下的保留子目录（有产出但不是训练记录，扫描时跳过）：
 # - epoch_weights：轮次权重共用文件夹（EPOCH_DIR_NAME）
 # - flow：流程图模板目录（阈值面板/复盘「生成流程图模板」落盘
 #   <模型存放文件夹>/flow/<时间>_<模型名>.json，见 threshold_flow）
-RESERVED_DIR_NAMES = frozenset({EPOCH_DIR_NAME, "flow"})
+# - pruned：训练前/后剪枝输出（PRUNED_DIR_NAME）——未列入保留名单时
+#   会被 scan_runs 判为 failed 训练记录混入训练列表
+RESERVED_DIR_NAMES = frozenset({EPOCH_DIR_NAME, "flow", PRUNED_DIR_NAME})
 
 STATUS_TEXT = {
     "completed": "已完成",

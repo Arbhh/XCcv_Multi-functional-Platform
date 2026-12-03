@@ -25,9 +25,12 @@ _PARAM_COLS = ("键", "标签", "类型", "默认值", "最小", "最大", "选�
 _HINTS = {
     "script": "脚本：定义 def run(inputs, params, ctx) 并返回 {输出端口名: 数据}。可直接使用 "
               "np / cv2 / math / ImageData / Geometry / MeasureResult / NumberVal；import 仅限 "
-              "numpy、cv2、math、statistics；禁用 eval/exec/open 等。",
+              "numpy、cv2、math、statistics；禁用 eval/exec/open 等。\n"
+              "⚠ 这是防误用的受控环境，不是安全沙箱：算子文件来自本机用户自己或其信任"
+              "的来源——请勿载入来源不明的 .xcvop / op.json（详见 SECURITY.md）。",
     "composite": "复合：填子流程 JSON——{\"graph\": 流程图, \"input_map\": {输入名: [[节点id, 输入槽]]}, "
-                 "\"output_map\": {输出名: [节点id, \"输出端口名\"]}}；节点属性里写 \"${参数键}\" 注入参数值。",
+                 "\"output_map\": {输出名: [节点id, \"输出端口名\"]}}；节点属性里写 \"${参数键}\" 注入参数值。\n"
+                 "⚠ 只加载本机创建或可信来源的算子定义（非安全沙箱，详见 SECURITY.md）。",
 }
 
 

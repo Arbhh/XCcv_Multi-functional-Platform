@@ -991,6 +991,59 @@ class I18nTest(unittest.TestCase):
             i18n.set_lang(orig)
             i18n.set_lang("zh")
 
+    def test_language_watcher_poll_fallback_detects_change(self):
+        """轮询兜底：通知通道被移除（模拟 Windows 静默丢监听）后，轮询
+        入口仍感知偏好变化并触发 rebuild；丢失的监听路径被自愈重挂。"""
+        import time
+
+        from xccv import i18n
+
+        calls = []
+        i18n.set_lang("zh")
+        orig = i18n.lang()
+        w = i18n.install_language_watcher(lambda: calls.append(i18n.lang()))
+        self.assertIsNotNone(w)
+        type(self)._keep_alive = [w]   # 持有到进程结束（不析构）
+        try:
+            w._w.removePath(str(i18n._LANG_FILE))  # 模拟监听被静默丢弃
+            self.assertNotIn(str(i18n._LANG_FILE), w._w.files())
+            i18n.set_lang("en")                    # 写偏好文件
+            w._poll_tick()                         # 直接驱动轮询兜底入口
+            self.assertIn(str(i18n._LANG_FILE), w._w.files())  # 自愈重挂
+            deadline = time.time() + 2
+            while time.time() < deadline and not calls:
+                self.app.processEvents()
+                time.sleep(0.05)
+            self.assertEqual(calls, ["en"])
+        finally:
+            i18n.set_lang(orig)
+            i18n.set_lang("zh")
+
+    def test_language_watcher_poll_timer_fires_without_notify(self):
+        """真实轮询定时器：通知通道断开（无任何文件通知）时，轮询+防抖
+        链路仍使语言切换免重启生效（生产兜底链路全接通）。"""
+        import time
+
+        from xccv import i18n
+
+        calls = []
+        i18n.set_lang("zh")
+        orig = i18n.lang()
+        w = i18n.install_language_watcher(lambda: calls.append(i18n.lang()))
+        self.assertIsNotNone(w)
+        type(self)._keep_alive = [w]   # 持有到进程结束（不析构）
+        try:
+            w._w.removePath(str(i18n._LANG_FILE))  # 通知通道断开
+            i18n.set_lang("en")
+            deadline = time.time() + 6             # 轮询 1.5s + 防抖 0.4s
+            while time.time() < deadline and not calls:
+                self.app.processEvents()
+                time.sleep(0.05)
+            self.assertEqual(calls, ["en"])
+        finally:
+            i18n.set_lang(orig)
+            i18n.set_lang("zh")
+
     def test_lang_switch_in_settings(self):
         """语言切换入口：设置对话框 apply_language_choice 真实写偏好文件。"""
         from xccv.app import HomeWindow

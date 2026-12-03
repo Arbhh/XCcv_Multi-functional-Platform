@@ -63,7 +63,7 @@ def compare_batch(results_a: list, predictions_b: dict, iou_thr: float = 0.5) ->
     for r in results_a:
         path = str(r.get("path") or r.get("file") or "")
         jp = Path(path).with_suffix(".json")
-        gt_boxes, gt_labels, _regions = read_gt_full(jp)
+        gt_boxes, gt_labels, _regions, _skipped = read_gt_full(jp)
         rec = compare_image(r.get("detections") or [],
                             predictions_b.get(path) or [],
                             gt_boxes, gt_labels, iou_thr,

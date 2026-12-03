@@ -1304,7 +1304,11 @@ class DefectgenWhitelistTest(unittest.TestCase):
     def test_allow_dir_then_start_ok(self):
         allowed = self.tmp / "work"
         allowed.mkdir()
-        r = self.client.post("/api/allow_dir", json={"dir": str(allowed)})
+        # 登记必须携带显式确认（无 confirm → 403）
+        r0 = self.client.post("/api/allow_dir", json={"dir": str(allowed)})
+        self.assertEqual(r0.status_code, 403)
+        r = self.client.post("/api/allow_dir",
+                             json={"dir": str(allowed), "confirm": True})
         self.assertEqual(r.status_code, 200)
         self.assertTrue(r.json()["ok"])
         r2 = self.client.post("/api/batch/start",
@@ -1313,8 +1317,13 @@ class DefectgenWhitelistTest(unittest.TestCase):
         self.assertIn("job_id", r2.json())
 
     def test_allow_nonexistent_dir_rejected(self):
+        # 先过 confirm 关（403），再验证不存在目录的 400
+        r0 = self.client.post("/api/allow_dir",
+                              json={"dir": str(self.tmp / "no_such_dir")})
+        self.assertEqual(r0.status_code, 403)
         r = self.client.post("/api/allow_dir",
-                             json={"dir": str(self.tmp / "no_such_dir")})
+                             json={"dir": str(self.tmp / "no_such_dir"),
+                                   "confirm": True})
         self.assertEqual(r.status_code, 400)
 
     def test_platform_data_default_allowed(self):
@@ -1347,6 +1356,359 @@ class DefectgenWhitelistTest(unittest.TestCase):
                                   "t0": time.time() - 3 * 3600}
             self.dg._purge_jobs_locked()
             self.assertNotIn(jid, self.dg._JOBS, "超 TTL 已完成作业应被清理")
+
+
+# == V0.8.6：反代信任链 / 路径脱敏 / 下载哈希 / 容器护栏 ==
+from unittest.mock import MagicMock   # noqa: E402
+
+
+def _fake_request(peer, xff, trusted, has_config=True):
+    """构造 deps.actual_client_ip 所需的最小 request 替身。"""
+    r = MagicMock()
+    r.client.host = peer
+    hdrs = {}
+    if xff is not None:
+        hdrs["x-forwarded-for"] = xff
+    r.headers.get = lambda k, d=None: hdrs.get(k, d)
+    if has_config:
+        cfg = MagicMock()
+        cfg.trusted_proxies = trusted
+        r.app.state.config = cfg
+    else:
+        r.app.state = MagicMock(spec=[])
+    return r
+
+
+class ProxyTrustChainTest(unittest.TestCase):
+    """仅可信代理才采信 X-Forwarded-For；判定按实际客户端。"""
+
+    def test_untrusted_peer_ignores_xff(self):
+        """对端不可信（远端直连）：伪造 XFF 声称回环不改变判定。"""
+        from xccv.service.api.deps import actual_client_ip
+
+        r = _fake_request("203.0.113.7", "127.0.0.1",
+                          ["127.0.0.1/32", "::1/128"])
+        self.assertEqual(actual_client_ip(r), "203.0.113.7")
+
+    def test_trusted_proxy_xff_peeled(self):
+        """同机 nginx（127.0.0.1）+ XFF=远端：实际客户端=远端。"""
+        from xccv.service.api.deps import actual_client_ip
+
+        r = _fake_request("127.0.0.1", "203.0.113.7",
+                          ["127.0.0.1/32", "::1/128"])
+        self.assertEqual(actual_client_ip(r), "203.0.113.7")
+
+    def test_trusted_proxy_no_xff_is_loopback(self):
+        """代理直访（无 XFF）：对端即实际客户端（本机排障口径保留）。"""
+        from xccv.service.api.deps import actual_client_ip
+
+        r = _fake_request("127.0.0.1", None, ["127.0.0.1/32", "::1/128"])
+        self.assertEqual(actual_client_ip(r), "127.0.0.1")
+
+    def test_chained_proxies_peel_right_to_left(self):
+        """多级可信代理链：从右往左剥离到首个不可信跳点。"""
+        from xccv.service.api.deps import actual_client_ip
+
+        r = _fake_request(
+            "10.0.0.2", "203.0.113.7, 10.0.0.1",
+            ["127.0.0.1/32", "::1/128", "10.0.0.0/24"])
+        self.assertEqual(actual_client_ip(r), "203.0.113.7")
+
+    def test_loopback_client_prefers_loopback_network(self):
+        from xccv.service.api.deps import is_loopback_client
+
+        r = _fake_request("127.0.0.1", None, ["127.0.0.1/32", "::1/128"])
+        self.assertTrue(is_loopback_client(r))
+        r2 = _fake_request("127.0.0.1", "127.0.0.2",
+                           ["127.0.0.1/32", "::1/128"])
+        self.assertTrue(is_loopback_client(r2))   # 实际客户端仍在回环网
+
+    def test_non_loopback_remote(self):
+        from xccv.service.api.deps import is_loopback_client
+
+        r = _fake_request("127.0.0.1", "203.0.113.7",
+                          ["127.0.0.1/32", "::1/128"])
+        self.assertFalse(is_loopback_client(r))
+
+
+class PathDesensitizeTest(unittest.TestCase):
+    """对外状态列表只回文件名；流程结果 source.path 远端置空。"""
+
+    def test_model_list_returns_filename_only(self):
+        from unittest.mock import patch
+
+        from xccv.service.core.model_manager import ModelManager
+
+        mm = ModelManager(max_loaded=2)
+        entry = MagicMock()
+        entry.model_id = "m1"
+        entry.alias = "a"
+        entry.task = "detection"
+        entry.device = "cpu"
+        entry.path = r"D:\weights\secret_dir\best.pt"
+        entry.params_mb = 1.0
+        entry.loaded_at = 1.0
+        entry.last_used = 1.0
+        entry.model.score_semantics = {}
+        with patch.object(mm, "_entries", {"m1": entry}):
+            item = mm.list()[0]
+        self.assertEqual(item["path"], "best.pt")
+        self.assertNotIn("secret_dir", str(item))
+
+    def test_flow_list_returns_filename_only(self):
+        from unittest.mock import patch
+
+        from xccv.service.core.flow_manager import FlowManager
+
+        fm = FlowManager()
+        entry = MagicMock()
+        entry.flow_id = "f1"
+        entry.alias = "a"
+        entry.path = r"E:\flows\internal\检测流程.json"
+        entry.loaded_at = 1.0
+        entry.last_used = 1.0
+        with patch.object(fm, "_entries", {"f1": entry}):
+            item = fm.list()[0]
+        self.assertEqual(item["path"], "检测流程.json")
+        self.assertNotIn("internal", str(item))
+
+
+class WeightHashGuardTest(unittest.TestCase):
+    """下载产物哈希强校验；无哈希条目只许官方域。"""
+
+    def _entry(self, sha256="", urls=("https://example.com/a.pt",)):
+        from xccv.engine.weights.ensure_family_weights import WeightEntry
+
+        return WeightEntry("sam", "a.pt", subpath="sam", urls=urls,
+                           sha256=sha256, min_bytes=1)
+
+    def test_sha_mismatch_deletes_and_raises(self):
+        from xccv.engine.weights import ensure_family_weights as efw
+
+        with tempfile.TemporaryDirectory() as td:
+            f = Path(td) / "a.pt"
+            f.write_bytes(b"tampered")
+            entry = self._entry(
+                sha256="3c1e81ca9b037dd39d70a014ddb9a813d6c4c4e"
+                       "12555420db7eaff31689bd4e3")
+            with self.assertRaises(RuntimeError) as cm:
+                efw.verify_entry_hash(entry, f)
+            self.assertIn("SHA-256 不匹配", str(cm.exception))
+            self.assertFalse(f.exists(), "校验失败产物应删除")
+
+    def test_sha_match_passes(self):
+        import hashlib
+
+        from xccv.engine.weights import ensure_family_weights as efw
+
+        with tempfile.TemporaryDirectory() as td:
+            f = Path(td) / "a.pt"
+            f.write_bytes(b"official-bytes")
+            digest = hashlib.sha256(b"official-bytes").hexdigest()
+            entry = self._entry(sha256=digest)
+            efw.verify_entry_hash(entry, f)   # 不抛即通过
+            self.assertTrue(f.exists())
+
+    def test_no_hash_entries_only_official_domains(self):
+        from xccv.engine.weights.ensure_family_weights import (
+            WeightEntry, _is_official_url)
+
+        e = WeightEntry("sam", "x.pt",
+                        urls=("https://ghfast.top/https://github.com/o/x.pt",
+                              "https://github.com/o/x.pt"),
+                        sha256="")   # 无指纹
+        self.assertEqual(e.effective_urls,
+                         ("https://github.com/o/x.pt",),
+                         "无哈希条目必须剔除加速镜像")
+        self.assertFalse(
+            _is_official_url("https://ghfast.top/https://github.com/o/x.pt"))
+        self.assertTrue(
+            _is_official_url("https://dl.fbaipublicfiles.com/dino/a.pth"))
+
+    def test_registry_all_url_entries_have_hash(self):
+        """注册表契约：url 条目全部带官方指纹（CI check_weight_hashes 同口径）。"""
+        from xccv.engine.weights.ensure_family_weights import entries_for
+
+        for family in ("sam", "dino", "rcnn"):
+            for e in entries_for(family):
+                if e.kind == "url":
+                    self.assertTrue(e.sha256,
+                                    f"{family}/{e.key or e.label} 缺 sha256")
+
+
+class BlobGuardTest(unittest.TestCase):
+    """引擎容器坏结构拒绝（中文指引）；混淆矩阵错位拒绝。"""
+
+    def test_short_blob_rejected(self):
+        from xccv.engine.model_export import unpack_engine_blob
+
+        with self.assertRaises(ValueError) as cm:
+            unpack_engine_blob(b"XCVE\x01\x02")
+        self.assertIn("重新导出", str(cm.exception))
+
+    def test_oversized_meta_rejected(self):
+        import struct as st
+
+        from xccv.engine.model_export import unpack_engine_blob
+
+        payload = b"XCVE" + st.pack("<II", 99 * 1024 * 1024, 0) + b"{}"
+        with self.assertRaises(ValueError) as cm:
+            unpack_engine_blob(payload)
+        self.assertIn("元数据长度异常", str(cm.exception))
+
+    def test_confusion_matrix_misaligned_rejected(self):
+        from xccv.engine.metrics.detection import detection_confusion_matrix
+
+        gt = [{"boxes": [[0, 0, 10, 10]], "labels": [0]}]
+        pred = [{"boxes": [[0, 0, 10, 10]], "labels": [0]},
+                {"boxes": [[1, 1, 9, 9]], "labels": [0]}]
+        with self.assertRaises(ValueError) as cm:
+            detection_confusion_matrix(gt, pred, 2)
+        self.assertIn("错位", str(cm.exception))
+
+    def test_model_refs_public_api(self):
+        from xccv.engine.flow_package import MODEL_PARAM_KEYS, model_refs
+
+        node = {"properties": {MODEL_PARAM_KEYS[0]: r"D:\a\b.pt"}}
+        self.assertEqual(model_refs(node), [(MODEL_PARAM_KEYS[0], r"D:\a\b.pt")])
+
+
+# == V0.8.6：并发治理 / 崩溃自愈 ==
+class LruOffLockTest(unittest.TestCase):
+    """LRU 淘汰 = 锁内摘表 + 锁外重清理（池锁不再被秒级 gc 阻塞）。"""
+
+    def test_unload_releases_outside_pool_lock(self):
+        from unittest.mock import patch
+
+        from xccv.service.core.model_manager import ModelManager
+
+        mm = ModelManager(max_loaded=4)
+        entry = MagicMock()   # dataclass 字段不在类 dir，不能用 spec
+        entry.model_id = "m1"
+        entry.model = object()
+        entry.lock = threading.Lock()
+        with patch.object(mm, "_entries", {"m1": entry}):
+            released = []
+            with patch.object(mm, "_release_entry",
+                              side_effect=lambda e: released.append(e.model_id)):
+                ok = mm.unload("m1")
+        self.assertTrue(ok)
+        self.assertEqual(released, ["m1"], "重清理应在锁外执行")
+        self.assertEqual(mm._entries, {})
+
+    def test_load_lru_eviction_two_phase(self):
+        """驻留满后 load：旧条目锁内摘表、锁外清理（两段式）。"""
+        from unittest.mock import MagicMock, patch
+
+        from xccv.service.core import model_manager as mm_mod
+        from xccv.service.core.model_manager import ModelManager
+
+        mm = ModelManager(max_loaded=1)
+        old = MagicMock()   # dataclass 字段不在类 dir，不能用 spec
+        old.model_id = "old"
+        old.path = str(Path("old.pt").resolve())
+        old.last_used = 1.0
+        old.lock = threading.Lock()
+        with patch.object(mm, "_entries", {"old": old}), \
+                patch("xccv.engine.models.registry.load_model") as reg:
+            reg.return_value = MagicMock(
+                task=MagicMock(value="detection"), classes=[], device="cpu",
+                meta={}, train_input=0)
+            calls_during_lock = []
+
+            def spy(e):
+                if mm._lock._is_owned():   # RLock：仅当前线程持有视为"锁内"
+                    calls_during_lock.append(e.model_id)
+
+            with patch.object(mm, "_release_entry", side_effect=spy), \
+                    patch.object(mm_mod, "_estimate_params_mb",
+                                 return_value=1.0), \
+                    patch.object(mm_mod, "_vram_line", return_value=""):
+                mm.load("x.pt", device="cpu")
+            self.assertEqual(calls_during_lock, [],
+                             "重清理不得发生在池锁内")
+            self.assertNotIn("old", mm._entries, "旧条目已摘表")
+
+
+class RunContextRevisionCacheTest(unittest.TestCase):
+    """revision 治理：共享键值变化 → 代数 +1 且缓存代清（杜绝死键滞留）。"""
+
+    def test_revision_bump_clears_stale_cache(self):
+        from xccv.engine.flow.node_base import RunContext
+
+        ctx = RunContext()
+        ctx.cache_set(("a", 0), {"x": 1})
+        self.assertIsNotNone(ctx.cache_get(("a", 0)))
+        ctx.set("k", "v1")                     # 新键：代 +1，缓存清
+        self.assertIsNone(ctx.cache_get(("a", 0)),
+                          "代更后旧代条目必须清空（不滞留死键）")
+        # 幂等写入：代不变、缓存保留
+        ctx.cache_set(("b", 0), {"y": 2})
+        ctx.set("k", "v1")
+        self.assertIsNotNone(ctx.cache_get(("b", 0)))
+
+
+class RuntimeCrashRecoveryTest(unittest.TestCase):
+    """运行期崩溃自愈——计数自动重启，超限停止并人工指引。"""
+
+    def _page(self):
+        from PyQt5.QtWidgets import QApplication
+
+        app = QApplication.instance() or QApplication([])
+        self.addCleanup(app.processEvents)
+        from xccv.deploy_platform import ServicePanel
+
+        page = ServicePanel()
+        self.addCleanup(page.deleteLater)
+        return page
+
+    def test_crash_counts_and_restarts_with_limit(self):
+        from unittest.mock import MagicMock, patch
+
+        page = self._page()
+        dead = MagicMock()
+        dead.poll.return_value = 1   # 进程已退出
+        with patch.object(page, "_start_service") as restart, \
+                patch("xccv.deploy_platform._service_log_tail",
+                      return_value="(log tail)"):
+            page._proc = dead
+            page._apply_poll(False, True)
+            self.assertEqual(page._crash_count, 1)
+            self.assertEqual(restart.call_count, 1, "第 1 次崩溃应自动重启")
+            self.assertIn("已自动重启", page.tip_label.text())
+            for _ in range(2):   # 第 2、3 次仍自愈
+                page._proc = dead
+                page._apply_poll(False, True)
+            self.assertEqual(restart.call_count, 3)
+            # 第 4 次：超限不再重启，转人工指引
+            page._proc = dead
+            page._apply_poll(False, True)
+            self.assertEqual(restart.call_count, 3)
+            self.assertIn("已停止自动重启", page.tip_label.text())
+        # 服务恢复运行 → 计数清零
+        page._crash_count = 2
+        page._proc = None
+        page._apply_poll(True, False)
+        self.assertEqual(page._crash_count, 0)
+
+    def test_stopping_or_starting_not_counted(self):
+        from unittest.mock import MagicMock, patch
+
+        page = self._page()
+        dead = MagicMock()
+        dead.poll.return_value = 1
+        with patch.object(page, "_start_service") as restart:
+            page._proc = dead
+            page._service_stopping = True
+            page._apply_poll(False, True)
+            self.assertEqual(page._crash_count, 0, "主动停止不算崩溃")
+            self.assertEqual(restart.call_count, 0)
+            page._service_stopping = False
+            page._watchdog_left = 5   # 启动看门狗期（首启未就绪）
+            page._apply_poll(False, True)
+            self.assertEqual(page._crash_count, 0, "启动期不算运行期崩溃")
+            self.assertEqual(restart.call_count, 0)
+
 
 if __name__ == '__main__':
     unittest.main()

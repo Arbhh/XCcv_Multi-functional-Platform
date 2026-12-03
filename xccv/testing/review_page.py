@@ -588,9 +588,15 @@ class ProjectReviewPage(QWidget):
             f"{tr('复盘完成')}：{len(results)} {tr('张图')}，"
             f"{tr('共检出')} {total_det} {tr('个目标')}；"
             f"{tr('调维度阈值不会重新推理')}")
-        self.lbl_hint.setText(
-            f"{tr('复盘完成')}：{len(results)} {tr('张图')}；"
-            f"{tr('调维度阈值不会重新推理')}。")
+        hint = (f"{tr('复盘完成')}：{len(results)} {tr('张图')}；"
+                f"{tr('调维度阈值不会重新推理')}。")
+        skipped = int(stats.get("gt_skipped_shapes") or 0)
+        if skipped:
+            # circle/line 等形状 GT 不参与框匹配——显式提示，防指标
+            # 虚高被误读为漏检偏少
+            hint += " " + tr("⚠ GT 中有 {n} 个不参与框匹配的形状（point/line/circle 等），已从统计中剔除").replace(
+                "{n}", str(skipped))
+        self.lbl_hint.setText(hint)
         # 维度面板注入（score 维初始=批量 conf）；面板会触发一次 thresholdsChanged
         self.threshold_panel.set_stats(stats, float(self.spin_conf.value()))
         self._regroup(self.threshold_panel.enabled_dims())

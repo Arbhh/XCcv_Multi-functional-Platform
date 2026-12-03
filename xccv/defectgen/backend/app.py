@@ -678,6 +678,7 @@ _REG_OVERRIDE: str | None = None   # 测试重定向注册表路径（生产恒�
 
 class AllowDirReq(BaseModel):
     dir: str
+    confirm: bool = False   # 显式二次确认（UI 确认弹窗产生）
 
 
 def _platform_data_dir() -> Path:
@@ -771,6 +772,14 @@ async def api_allowed_dirs():
 
 @app.post("/api/allow_dir")
 async def api_allow_dir(req: AllowDirReq):
+    # 目录登记必须携带显式确认（confirm=true，由界面确认弹窗
+    # 产生）——令牌泄露时调用方不再能直接把任意目录写进授权注册表
+    #（读接口与作业接口仍按注册表白名单校验，泄露面收敛为"只读"）。
+    if not req.confirm:
+        raise HTTPException(
+            403, "目录登记需要用户在界面上显式确认（confirm=true）。"
+                 "直接调用此接口无法登记授权目录——请通过缺陷合成页面的"
+                 "「登记授权目录」弹窗操作")
     rp = _resolve_user_dir(req.dir).resolve()
     if not rp.is_dir():
         raise HTTPException(400, "目录不存在: %s" % req.dir)

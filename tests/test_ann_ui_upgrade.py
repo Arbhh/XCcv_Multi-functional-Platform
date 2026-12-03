@@ -32,7 +32,7 @@ class ThemeTokenTest(unittest.TestCase):
         from xccv.ui_style import APP_QSS, build_qss
 
         self.assertEqual(APP_QSS, build_qss("light"))
-        self.assertIn("#5ec6dd", APP_QSS)          # 主色定稿 D2
+        self.assertIn("#5ec6dd", APP_QSS)          # 主色定稿
         self.assertNotIn("@", APP_QSS)             # 模板占位必须全部替换
 
     def test_font_floor_15px(self):
@@ -59,7 +59,7 @@ class ThemeTokenTest(unittest.TestCase):
     def test_version_bumped(self):
         import xccv
 
-        self.assertEqual(xccv.__version__, "0.8.5")
+        self.assertEqual(xccv.__version__, "0.8.6")
 
     def test_launcher_has_deploy_family(self):
         from xccv.launcher import PLATFORMS
@@ -498,7 +498,7 @@ class HomeWindowShellTest(unittest.TestCase):
         self.assertIn("斑点", island.models_label.text())
 
     def test_hover_expands_and_leave_collapses(self):
-        """验收 2-2 交互修正：悬停自动展开，移走自动收起。"""
+        """交互修正：悬停自动展开，移走自动收起。"""
         from PyQt5.QtCore import QEvent
 
         poller = self._poller()
@@ -512,7 +512,7 @@ class HomeWindowShellTest(unittest.TestCase):
         self.assertFalse(island.panel.isVisibleTo(island))
 
     def test_button_texts_shortened(self):
-        """验收 2-2：「打开部署平台」显示不全 → 缩短为「部署平台」。"""
+        """「打开部署平台」显示不全 → 缩短为「部署平台」。"""
         poller = self._poller()
         island = self._island(poller)
         self.assertEqual(island.btn_open.text(), "部署平台")
@@ -1250,7 +1250,7 @@ class AnchorSmallChainTest(unittest.TestCase):
                     anchor_small=True)
         th = TrainThread(p, Path(tmp.name) / "run")
         stats = DatasetStats(classes=["a"], n_images=1)
-        with mock.patch("xccv.training.trainer_thread.collect_stats",
+        with mock.patch("xccv.training.train_spec.collect_stats",
                         return_value=stats), \
                 mock.patch("xccv.engine.models.create_model",
                            return_value=_FakeModel()):
@@ -1782,7 +1782,8 @@ class P2HeadTest(unittest.TestCase):
                         task=task, model_name=name, p2_head=True)
             th = T.TrainThread(p, ROOT / "_tmp" / "p2_wiring")
             stats = type("S", (), {"n_images": 1, "classes": ["a"]})()
-            with mock.patch.object(T, "collect_stats", return_value=stats), \
+            with mock.patch("xccv.training.train_spec.collect_stats",
+                            return_value=stats), \
                     mock.patch("xccv.engine.models.base.BaseModel.train", fake_train):
                 th.run()
             self.assertEqual(captured["cfg"].p2_head, expect, name)

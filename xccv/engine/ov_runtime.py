@@ -81,8 +81,36 @@ class _OvFeatureEngine:
         self._compiled = core.compile_model(model, device)
         self.input_names = [t.any_name for t in model.inputs]
         self.output_names = [t.any_name for t in model.outputs]
-        shape = model.inputs[0].shape
-        self.input_shape = tuple(int(d) for d in shape)
+        # 动态维分级。注意 openvino 2026 对动态输入访问 `.shape`
+        # 属性即抛 "to_shape was called on a dynamic shape"（属性 getter
+        # 内部强制 to_shape）——必须走 `.partial_shape`（PartialShape 安
+        # 全视图），逐维按 Dimension.is_static 提取：动态维记 -1，静态维
+        # 才可 int()。空间维动态（-1）加载期拒绝——下游 infer 按固定帧
+        # 组装 feed，动态空间维必然失配；batch 维动态（OpenVINO 档
+        # dynamic_batch）合法，按 1 记录（推理 feed 恒为 batch=1，
+        # OpenVINO 自动适配）。
+        try:
+            ps = model.inputs[0].partial_shape
+        except AttributeError:
+            ps = None
+        if ps is not None:
+            # 2026 版 Dimension 不可 int() 直转——静态维取 get_length()
+            dims = [int(d.get_length()) if getattr(d, "is_static", True)
+                    else -1 for d in ps]
+        else:
+            # CR#7：仅限无 partial_shape 属性的旧版 openvino（其静态输入
+            # 场景）——旧版若遇动态输入仍会裸抛 to_shape（原症状）；
+            # 当前依赖 2026.4.1 恒走上方 partial_shape 分支
+            dims = [int(d) for d in model.inputs[0].shape]
+        for i, d in enumerate(dims[1:], start=1):
+            if d < 0:
+                raise OvUnavailableError(
+                    f"该 .ovir 模型使用动态输入尺寸（第 {i} 维 {d}），无法按"
+                    "固定帧推理——请在导出时固定输入尺寸后重新生成（模型工具"
+                    " → 模型加速）")
+        if dims and dims[0] < 0:
+            dims[0] = 1   # 动态 batch → 按 1 记录
+        self.input_shape = tuple(dims)
         log.info("OpenVINO 模型就绪: device=%s, 输入 %s, 输出 %s",
                  device, self.input_shape, self.output_names)
 

@@ -62,6 +62,7 @@ class Project:
     train_input: int = 0           # 两段式缩放（R-CNN 家族 opt-in，0=跟随画布）
     tiling: bool = False           # 切图训练（大图小目标；推理需配分块推理）
     tile_size: int = 640           # 切图训练 tile 边长
+    group_split: bool = False      # 按原图分组划分（外部切图数据集防同图泄漏）
     use_negatives: bool = True     # 负样本：OK/良品 等文件夹内未标注图作背景训练（压误检）
     p2_head: bool = False          # P2 小目标检测头（YOLO 家族，默认关；其他家族忽略）
     color_mode: str = "color"      # 训练颜色模式 color/gray（灰度防颜色干扰）
@@ -124,8 +125,11 @@ def list_projects() -> list[str]:
     return [d.name for d in dirs]
 
 
-def load_project(name: str) -> Project:
-    data = read_json(PROJECTS_DIR / name / "project.json")
+def load_project_file(path) -> Project:
+    """从任意 project.json 路径装载项目（含旧版字段迁移）——训练子进程
+    用它按父进程给定的确切路径装载（PROJECTS_DIR 可能被运行态重定向，
+    项目名解析会走错目录）。"""
+    data = read_json(Path(path))
     fields = Project.__dataclass_fields__
     if "image_size" in data:  # 旧版迁移：方形输入尺寸 → 增强策略 resize（宽高一致）
         old = data.pop("image_size") or 0
@@ -135,6 +139,10 @@ def load_project(name: str) -> Project:
         data["train_ratio"] = round(1.0 - float(data.get("val_ratio", 0.2)), 4)
     # 兼容旧版本项目文件：缺失的新字段走 dataclass 默认值
     return Project(**{k: v for k, v in data.items() if k in fields})
+
+
+def load_project(name: str) -> Project:
+    return load_project_file(PROJECTS_DIR / name / "project.json")
 
 
 def create_project(name: str, dataset_dir: str, model_dir: str, task: str) -> Project:

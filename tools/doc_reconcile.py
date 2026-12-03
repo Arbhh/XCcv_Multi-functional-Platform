@@ -163,6 +163,24 @@ def check_dependency_matrix(root: Path, problems: list) -> None:
                             f"torch=={torch_v}/torchvision=={tv_v}")
 
 
+def check_result_schema(root: Path, problems: list) -> None:
+    """result_schema.md 顶层字段表对账：代码事实键必须出现在文档。
+
+    对账对象 = 统一检出 JSON 的顶层契约键（result_json.py 单一实现）；
+    代码侧有、文档侧缺 → 文档漏字段（只增不改规则下的漂移）即报。
+    """
+    code = (root / "xccv" / "engine" / "result_json.py").read_text(encoding="utf-8")
+    doc = (root / "docs" / "result_schema.md").read_text(encoding="utf-8")
+    for key in ("schema_version", "task", "source", "model", "inference",
+                "detections", "classifications", "geometries", "measurements",
+                "verdict", "score_semantics"):
+        in_code = re.search(rf'"{key}":', code) is not None
+        in_doc = re.search(rf'"{key}"', doc) is not None
+        if in_code and not in_doc:
+            problems.append(f"docs/result_schema.md 缺顶层契约键 \"{key}\""
+                            "（result_json.py 已产出——只增不改规则要求文档同步）")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=str(Path(__file__).resolve().parent.parent))
@@ -203,6 +221,7 @@ def main() -> int:
         problems.append(f"SECURITY.md 缺当前支持线 {CURRENT_SUPPORT_LINE}")
 
     check_dependency_matrix(root, problems)
+    check_result_schema(root, problems)
 
     versions = load_versions(root)
     if not (root / "tools" / "versions.json").is_file():

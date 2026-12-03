@@ -204,7 +204,9 @@ def load_dino_vit(device: str = "cpu", depth: int = _DEPTH) -> tuple[nn.Module, 
         source = "timm"
     except ImportError:
         log.warning("timm 不可用，回退纯 torch ViT-B/8（特征与 timm 等价）")
-        state = torch.load(ckpt, map_location="cpu", weights_only=False)
+        from ..ckpt_safe import load_ckpt
+
+        state = load_ckpt(ckpt)
         if isinstance(state, dict) and "model" in state and isinstance(state["model"], dict):
             state = state["model"]
         hand = DinoViT(depth=depth)

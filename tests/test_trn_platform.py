@@ -993,5 +993,148 @@ class TrainingWaitDialogTest(unittest.TestCase):
             time.sleep(0.02)
         self.assertTrue(self._banner_gone(banner, host))  # 时长到后隐藏
 
+# == V0.8.6：训练互斥闸 / 训练子进程托管 / 协议与端到端 ==
+import json as _json
+import os as _os
+from unittest import mock as _mock
+
+from xccv.training.train_lock import _lock_path, acquire, release
+from xccv.training.train_proc import TrainProc
+
+
+class TrainLockTest(unittest.TestCase):
+    """训练互斥硬闸：O_EXCL 原子获取、持有信息、pid 失活残留自动回收。"""
+
+    def test_acquire_release_cycle(self):
+        self.assertIsNone(acquire("projA"))
+        try:
+            holder = acquire("projB")   # 已被本进程持有 → 拒绝并回持有者信息
+            self.assertIsNotNone(holder)
+            self.assertEqual(holder.get("project"), "projA")
+            self.assertEqual(holder.get("pid"), _os.getpid())
+        finally:
+            release()
+        self.assertFalse(_lock_path().exists())   # 本进程持有者释放即删除
+
+    def test_release_ignores_foreign_lock(self):
+        _lock_path().write_text(_json.dumps({"pid": 999999999,
+                                             "project": "other", "started": "t"}),
+                                encoding="utf-8")
+        try:
+            release()   # 持有者非本进程 → 不删除
+            self.assertTrue(_lock_path().exists())
+        finally:
+            _lock_path().unlink(missing_ok=True)
+
+    def test_stale_lock_reclaimed_when_pid_dead(self):
+        mod = __import__("xccv.training.train_lock", fromlist=["_pid_alive"])
+        _lock_path().write_text(_json.dumps({"pid": 123456789,
+                                             "project": "dead", "started": "t"}),
+                                encoding="utf-8")
+        try:
+            with _mock.patch.object(mod, "_pid_alive", return_value=False):
+                self.assertIsNone(acquire("fresh"))   # 残留锁自动回收
+            release()
+        finally:
+            _lock_path().unlink(missing_ok=True)
+
+
+class TrainProcProtocolTest(unittest.TestCase):
+    """训练子进程托管：JSON 行协议解析 → 与 TrainThread 同形信号。"""
+
+    def _make_proc(self):
+        p = TrainProc.__new__(TrainProc)
+        TrainProc.__init__(p, type("P", (), {"name": "t"})(), "unused")
+        return p
+
+    def test_dispatch_emits_thread_compatible_signals(self):
+        p = self._make_proc()
+        got = {"epoch": None, "batch": None, "status": None}
+        p.epoch_changed.connect(lambda e, logs: got.update(epoch=(e, logs)))
+        p.batch_progress.connect(lambda e, b, t: got.update(batch=(e, b, t)))
+        p.status_message.connect(lambda t, f: got.update(status=(t, f)))
+        p._dispatch({"event": "epoch", "epoch": 3, "logs": {"train_loss": 0.5}})
+        p._dispatch({"event": "batch", "epoch": 3, "batch": 7, "total": 10})
+        p._dispatch({"event": "status", "text": "装配数据", "frac": None})
+        self.assertEqual(got["epoch"], (3, {"train_loss": 0.5}))
+        self.assertEqual(got["batch"], (3, 7, 10))
+        self.assertEqual(got["status"], ("装配数据", -1.0))   # frac=None → 不确定
+
+    def test_drain_parses_buffered_done(self):
+        p = self._make_proc()
+        results = []
+        p.train_finished.connect(lambda ok, msg, m: results.append((ok, msg, m)))
+        line = _json.dumps({"event": "done", "ok": True, "message": "",
+                            "metrics": {"final_val_top1": 0.9}}) + "\n"
+        # 模拟 QProcess 缓冲（无真实子进程：预置 _buf 后排水收尾）
+        p._buf = "前导噪音行\n" + line
+        proc = _mock.MagicMock()
+        proc.readAllStandardOutput.return_value = b""
+        proc.exitCode.return_value = 0
+        p._proc = proc
+        with _mock.patch("xccv.training.train_proc.release_lock"):
+            p._on_finished(0, 0)
+        self.assertEqual(len(results), 1)
+        self.assertTrue(results[0][0])
+        self.assertEqual(results[0][2].get("final_val_top1"), 0.9)
+
+    def test_abnormal_exit_reports_error_and_releases_lock(self):
+        p = self._make_proc()
+        results = []
+        p.train_finished.connect(lambda ok, msg, m: results.append((ok, msg, m)))
+        proc = _mock.MagicMock()
+        proc.readAllStandardOutput.return_value = b""
+        proc.exitCode.return_value = 3
+        p._proc = proc
+        released = []
+        with _mock.patch("xccv.training.train_proc.release_lock",
+                         side_effect=lambda: released.append(True)):
+            p._on_finished(3, 0)
+        self.assertEqual(len(results), 1)
+        self.assertFalse(results[0][0])
+        self.assertIn("异常退出", results[0][1])
+        self.assertEqual(released, [True])   # 崩溃路径同样释放互斥闸
+
+
+class TrainProcEndToEndTest(unittest.TestCase):
+    """训练子进程端到端：真实训练 1 轮分类模型（与 TrainThreadTest 同夹具），
+    走 QProcess + JSON 行协议全链路；收尾自动释放互斥闸。"""
+
+    def test_classification_training_via_subprocess(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        cls_dir, _ = make_classification_dataset(Path(tmp.name) / "cls", per_class=4)
+
+        project_mod.PROJECTS_DIR = Path(tmp.name) / "projects"
+        project = create_project("t", str(cls_dir),
+                                 str(Path(tmp.name) / "models"), "classification")
+        project.model_name = "resnet18"
+        project.epochs = 1
+        project.batch_size = 2
+        project.augment_ops = {"resize": {"width": 32, "height": 32}}
+        project.workers = 0
+        project.use_pretrained = False
+        project.val_ratio = 0.25
+        save_project(project)   # 子进程按 project.json 装载（与真实 UI 同路径）
+
+        epochs = []
+        loop = QEventLoop()
+        result = {}
+
+        proc = TrainProc(project, Path(tmp.name) / "run1")
+        proc.epoch_changed.connect(lambda e, logs: epochs.append((e, logs)))
+        proc.train_finished.connect(
+            lambda ok, msg, metrics: (result.update(ok=ok, msg=msg, metrics=metrics),
+                                      loop.quit()))
+        proc.start()
+        loop.exec()
+        self.assertTrue(result["ok"], result.get("msg"))
+        self.assertGreaterEqual(len(epochs), 1)
+        self.assertIn("final_val_top1", result["metrics"])
+        self.assertTrue((Path(tmp.name) / "run1" / "best.pt").exists())
+        self.assertFalse(proc.isRunning())
+        self.assertFalse(_lock_path().exists())
+
+
 if __name__ == '__main__':
     unittest.main()

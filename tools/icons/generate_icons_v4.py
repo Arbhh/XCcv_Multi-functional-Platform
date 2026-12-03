@@ -1,4 +1,4 @@
-"""生成 XCcv 全套品牌图标（复合构成版）。
+﻿"""生成 XCcv 全套品牌图标（复合构成版）。
 
 设计语言（Mobbin / Godly 一类现代应用图标风格：多元素几何构图 + 层次
 + 负空间），每枚 = 对角渐变底座 + 主字形（FontAwesome）+ 手绘辅助元素：
@@ -12,7 +12,7 @@
 - deploy     ：云上传 + 底部服务器横线 ×3 + 信号点
 - csharp_demo：终端窗口框 + 三个窗口点 + 提示符线
 
-运行：PYTHONPATH=仓库根 python xccv/assets/generate_icons_v4.py
+运行：PYTHONPATH=仓库根 python tools/icons/generate_icons_v4.py
 """
 
 from pathlib import Path

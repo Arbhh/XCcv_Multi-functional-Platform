@@ -45,16 +45,41 @@ def pack_engine_blob(meta: dict, engine: bytes, extra: bytes = b"") -> bytes:
             + meta_b + extra + engine)
 
 
+# 容器尺寸护栏：魔数+长度头本身 12 字节；元数据/附加区各设合理上界
+# （元数据是 JSON 声明，几百字节量级；附加数据留 4 MiB 余量），
+# 超界视为坏容器而非"无头引擎"——防止长度字段被改写出天文数字切片
+_BLOB_MIN = len(b"XCVE") + 8 + 2      # 至少要装得下 {…} 一字节元数据
+_META_MAX = 1 * 1024 * 1024
+_EXTRA_MAX = 4 * 1024 * 1024
+
+
 def unpack_engine_blob(payload: bytes) -> tuple[dict | None, bytes, bytes]:
     """解析引擎 blob：返回 (元数据 or None, 引擎字节, 附加数据)。
 
-    旧版（无 XCVE 魔数）payload 视为纯引擎字节。
+    旧版（无 XCVE 魔数）payload 视为纯引擎字节；带魔数但结构不合法
+    （过短/长度字段越界）抛 ValueError 给中文指引。
     """
     meta = None
     if not payload.startswith(_META_MAGIC):
         return None, payload, b""
+    if len(payload) < _BLOB_MIN:
+        raise ValueError(
+            f"引擎容器过短（{len(payload)} 字节，不足 {_BLOB_MIN}）——文件"
+            "疑似损坏或不完整，请重新导出引擎")
     n_meta, n_extra = struct.unpack_from("<II", payload, len(_META_MAGIC))
+    if not (0 < n_meta <= _META_MAX):
+        raise ValueError(
+            f"引擎容器元数据长度异常（{n_meta} 字节，上界 {_META_MAX}）——"
+            "文件疑似损坏，请重新导出引擎")
+    if n_extra > _EXTRA_MAX:
+        raise ValueError(
+            f"引擎容器附加区长度异常（{n_extra} 字节，上界 {_EXTRA_MAX}）——"
+            "文件疑似损坏，请重新导出引擎")
     off = len(_META_MAGIC) + 8
+    if off + n_meta + n_extra > len(payload):
+        raise ValueError(
+            "引擎容器声明长度超出文件实际大小——文件疑似截断，"
+            "请重新导出引擎")
     try:
         meta = json.loads(payload[off:off + n_meta].decode("utf-8"))
     except Exception:
@@ -286,7 +311,8 @@ def _torch_to_ov(net: torch.nn.Module, input_shape: tuple, dst: Path,
 
     _safe_progress(progress, 0.18, "导出 ONNX…")
     onnx_bytes = _torch_to_onnx_bytes(net, input_shape, batched=batched,
-                                      output_names=output_names)
+                                      output_names=output_names,
+                                      dynamic_batch=True)   # IR 档支持变 batch
     _safe_progress(progress, 0.45, "OpenVINO 导入并转换 IR…")
     with tempfile.TemporaryDirectory() as td:
         onnx_path = Path(td) / "model.onnx"
@@ -343,7 +369,7 @@ def _rcnn_export_payload(model):
     meta = {"kind": "rcnn", "arch": model.arch,
             "task": model.task.value, "classes": model.classes,
             "min_size": min_size, "max_size": max_size,
-            "feat_keys": keys}
+            "feat_keys": keys, "color_mode": "rgb"}
     return (_FpnFeatures(net), (3, min_size, max_size),
             [f"feat_{k}" for k in keys], meta, heads_buf.getvalue())
 
@@ -394,7 +420,8 @@ def export_engine(src, dst, imgsz: int | tuple[int, int] | None = None,
                  w, h, model.arch, "FP16" if half else "FP32")
         _torch_to_engine(model.net.cpu().eval(), (1, 3, h, w), dst, half=half,
                          meta={"kind": "classifier", "arch": model.arch,
-                               "classes": model.classes, "image_size": size},
+                               "classes": model.classes, "image_size": size,
+                               "color_mode": "rgb"},
                          progress=progress)
     elif isinstance(model, RCNNModel):
         kind = "torch"
@@ -564,15 +591,24 @@ def _torch_to_engine(net: torch.nn.Module, input_shape: tuple, dst: Path,
 
 def _torch_to_onnx_bytes(net: torch.nn.Module, input_shape: tuple,
                          batched: bool = True,
-                         output_names: list[str] | None = None) -> bytes:
+                         output_names: list[str] | None = None,
+                         dynamic_batch: bool = False) -> bytes:
     """torch 模块 → 内存 ONNX 字节（TensorRT 与 OpenVINO 两档共用）。
 
     工业优化 DCN 无 ONNX 算子：导出期间切换为等价的 GridSample 实现。
+    dynamic_batch=True（OpenVINO 档）把 batch 维导出为动态——IR 可按请求
+    batch 直推；TRT 档保持静态（构建期按固定 shape 建 profile，与运行时
+    输入帧严格一致）。
     """
     dummy = torch.randn(*input_shape)
     args = (dummy,) if batched else ([dummy],)
     names = ["images", "boxes", "labels", "scores", "masks"] if not batched \
         else ["images", "outputs"]
+    dyn = None
+    if dynamic_batch and batched:
+        dyn = {names[0]: {0: "batch"}}
+        for out in (output_names or names[1:]):
+            dyn[out] = {0: "batch"}
     from .models.modules import set_dcn_export_mode
 
     set_dcn_export_mode(True)
@@ -582,11 +618,13 @@ def _torch_to_onnx_bytes(net: torch.nn.Module, input_shape: tuple,
             net, args, buf, opset_version=17,
             input_names=names[:1],
             output_names=output_names or names[1:],
+            dynamic_axes=dyn,
             do_constant_folding=True,
         )
     finally:
         set_dcn_export_mode(False)
-    log.info("ONNX 序列化完成（内存）: %.1f MB", buf.getbuffer().nbytes / 1e6)
+    log.info("ONNX 序列化完成（内存）: %.1f MB（dynamic_batch=%s）",
+             buf.getbuffer().nbytes / 1e6, dynamic_batch)
     return buf.getvalue()
 
 
