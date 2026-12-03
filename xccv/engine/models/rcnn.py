@@ -428,10 +428,9 @@ def _load_slim_pretrained(net, num_classes: int) -> bool:
         if not cand.is_file():
             continue
         try:
-            import torch
+            from ..ckpt_safe import load_ckpt
 
-            ckpt = torch.load(cand, map_location="cpu",
-                              weights_only=False)
+            ckpt = load_ckpt(cand)
             sd = ckpt.get("state_dict", ckpt) if isinstance(ckpt, dict) else ckpt
             model_sd = net.state_dict()
             strict, skipped = {}, []
@@ -1057,7 +1056,8 @@ class RCNNModel(BaseModel):
                 "color_mode": getattr(cfg, "color_mode", "color"),
             }
             if cfg.resume_from_pruned:
-                best_ckpt["net_module"] = self.net  # 剪后网络结构随文件保存
+                # 剪后结构描述随权重保存（v2：state_dict 形状即可重建，不内嵌对象）
+                best_ckpt["pruned_v2"] = {"scheme": "shape-transplant"}
             torch.save(best_ckpt, best_pt)
 
             final = self._eval_coco(vloader)
@@ -1233,7 +1233,9 @@ class RCNNModel(BaseModel):
         if isinstance(path, dict):
             ckpt = path
         else:
-            ckpt = torch.load(path, map_location="cpu", weights_only=False)
+            from ..ckpt_safe import load_ckpt
+
+            ckpt = load_ckpt(path)
         self.arch = ckpt["arch"]
         self.task = TaskType(ckpt["task"])
         self.with_masks = self.task is TaskType.SEGMENTATION
@@ -1243,8 +1245,23 @@ class RCNNModel(BaseModel):
         self.mask_head_light = ckpt.get("mask_head_light", False)  # 供引擎导出透传
         self.color_mode = ckpt.get("color_mode", "color")  # 推理侧同口径转灰
         self._min_size = ckpt.get("min_size", self.default_image_size)
-        if "net_module" in ckpt:  # 模型工具剪枝后的整网结构：直接取用
+        if "net_module" in ckpt:
+            # 内存直传（剪枝流程内部对象，不经文件 pickle 面）：直接取用
             self.net = ckpt["net_module"]
+        elif ckpt.get("pruned_v2"):
+            # 剪枝产物 v2：按 state_dict 形状重建剪后网络（去 pickle）
+            from .pruned_rebuild import rebuild_pruned_net
+
+            self.net = rebuild_pruned_net(
+                lambda: self._build(self.arch, self.num_classes, self._min_size,
+                                    use_pretrained=False, industrial=self.industrial,
+                                    mask_head_light=ckpt.get("mask_head_light", False),
+                                    slim_head=ckpt.get("slim_head", False),
+                                    anchor_base=ckpt.get("anchor_base")),
+                ckpt["state_dict"])
+            from .modules import load_state_dict_compat
+
+            load_state_dict_compat(self.net, ckpt["state_dict"])
         else:
             self.net = self._build(self.arch, self.num_classes, self._min_size,
                                    use_pretrained=False, industrial=self.industrial,

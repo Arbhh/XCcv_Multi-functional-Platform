@@ -22,6 +22,12 @@ def detection_confusion_matrix(per_image_gt: list, per_image_pred: list, n_class
     per_image_* 每个元素为 {"boxes": [K,4] xyxy, "labels": [K], "scores": [K]}。
     """
     m = np.zeros((n_classes + 1, n_classes + 1), dtype=np.int64)
+    if len(per_image_gt) != len(per_image_pred):
+        # GT/预测序列错位会让矩阵整体失真（评估口径事故）——直接拒绝
+        raise ValueError(
+            f"混淆矩阵输入错位：GT 图像 {len(per_image_gt)} 张 vs 预测 "
+            f"{len(per_image_pred)} 张——评估数据装配有误，请检查数据集"
+            "划分与预测序列的对应关系")
     for gt, pred in zip(per_image_gt, per_image_pred):
         gt_boxes = np.asarray(gt["boxes"], dtype=float).reshape(-1, 4)
         gt_labels = np.asarray(gt["labels"], dtype=int)

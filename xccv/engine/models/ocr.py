@@ -288,8 +288,12 @@ class OcrModel(BaseModel):
 
     # ---- 权重 ----
     def load_weights(self, source) -> None:
-        ckpt = source if isinstance(source, dict) else torch.load(
-            source, map_location="cpu", weights_only=False)
+        if isinstance(source, dict):
+            ckpt = source
+        else:
+            from ..ckpt_safe import load_ckpt
+
+            ckpt = load_ckpt(source)
         if ckpt.get("format") != "xccv-ocr":
             raise ValueError("不是 xccv-ocr 权重文件")
         self.charset = list(ckpt.get("charset") or [])

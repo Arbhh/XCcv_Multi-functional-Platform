@@ -127,9 +127,15 @@ class RunContext:
         if existed and not _value_changed(old, value):
             return   # 幂等写入：图缓存代数不变（会话缓存仍可命中）
         self._revision += 1
+        # 代更即清（revision 治理）：缓存键含 revision，代数 +1 后旧代
+        # 条目永不命中却滞留字典——长驻会话（服务流程池整日运行）会随每次
+        # 共享键变更线性膨胀。新代重建从零开始，语义与逐条淘汰一致（旧代
+        # 全部失效），只是不再保留死键。
+        self._cache.clear()
         parent = getattr(self, "_parent", None)
         while parent is not None:   # 子流程改共享键：主图缓存同样失效
             parent._revision += 1
+            parent._cache.clear()
             parent = getattr(parent, "_parent", None)
 
     def child(self) -> "RunContext":

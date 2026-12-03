@@ -7,13 +7,25 @@
 """
 
 import random
+import re
+from pathlib import Path
 
 from .base import Sample, Shape
+
+# 外部切图导出（dataops.tiling_export）产物命名：<原图名>__full / <原图名>__x{x}_y{y}
+_TILE_SUFFIX_RE = re.compile(r"__(?:full|x\d+_y\d+)$")
+
+
+def _group_key(sample: Sample) -> str:
+    """样本的原图分组键：剥离外部切图命名后缀，同原图的 tile 归为一组。"""
+    stem = getattr(sample, "image_path", None)
+    stem = Path(stem).stem if stem is not None else ""
+    return _TILE_SUFFIX_RE.sub("", stem)
 
 
 def split_samples(samples: list[Sample], val_ratio: float, seed: int = 42,
                   stratify: bool = False, train_ratio: float | None = None,
-                  stratify_labels: bool = False):
+                  stratify_labels: bool = False, group_split: bool = False):
     """随机划分训练/验证集。
 
     stratify=True 时按 sample.label 分层抽样，保证小数据集下每个类别都进验证集。
@@ -25,6 +37,10 @@ def split_samples(samples: list[Sample], val_ratio: float, seed: int = 42,
     与历史版本完全一致）。train_ratio + val_ratio > 1 时允许重叠——验证集
     先从全集抽出，训练集再从全集抽出，支持稀缺类别场景的
     "训练集 100% + 验证集 20%"（验证集为训练集子集）。
+    group_split=True（按原图分组划分）：先剥离外部切图命名后缀
+    （<原图名>__full / __x.._y..，dataops 裁图导出口径）得到原图分组，
+    再按组做纯随机划分——同一原图的 tile 不会同时落入训练与验证集
+    （防同图泄漏）；开启时忽略分层参数。
     """
     rng = random.Random(seed)
     if train_ratio is None:
@@ -34,7 +50,7 @@ def split_samples(samples: list[Sample], val_ratio: float, seed: int = 42,
     # 剩余内抽取比例按 val_ratio/(1-train_ratio) 折算，保证验证量仍是全集的 val_ratio）
     overlap = train_ratio + val_ratio > 1.0 + 1e-9
 
-    def _split_pool(items: list[Sample]) -> tuple[list[Sample], list[Sample]]:
+    def _split_pool(items: list) -> tuple[list, list]:
         tr, va = [], []
         if overlap:
             n_val = round(len(items) * val_ratio) if val_ratio > 0 else 0
@@ -49,6 +65,21 @@ def split_samples(samples: list[Sample], val_ratio: float, seed: int = 42,
             n_val = round(len(rest) * frac) if val_ratio > 0 else 0
             va = rest[:n_val]
         return tr, va
+
+    if group_split:
+        # 按原图分组：组间随机划分后整组落边——互斥口径下同图 tile 绝不跨
+        # train/val；重叠口径（自评估）下验证组为训练组子集（与样本级同语义）
+        groups: dict[str, list[Sample]] = {}
+        for s in samples:
+            groups.setdefault(_group_key(s), []).append(s)
+        keys = list(groups)
+        rng.shuffle(keys)
+        train_groups, val_groups = _split_pool(keys)
+        train = [s for k in train_groups for s in groups[k]]
+        val = [s for k in val_groups for s in groups[k]]
+        if not val and train:
+            val = list(train)
+        return train, val
 
     if stratify:
         groups: dict[str, list[Sample]] = {}
