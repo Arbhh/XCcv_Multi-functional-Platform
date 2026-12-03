@@ -62,3 +62,8 @@ diff -r labelme-5.8.1/labelme labelme/
 `icons/`、`translate/`（含 `zh_CN.ts` / `zh_CN.qm`）、`testing.py`、`cli/`、`_automation/`（含
 `bbox_from_text.py` 与 `polygon_from_mask.py`）、`utils/_io.py`、`utils/shape.py` 等其余文件与上游
 v5.8.1 完全一致；各文件中的上游版权声明（Copyright (c) Kentaro Wada）均已保留。
+
+> 说明（2026-12-02 核实）：`_automation/` 虽以开发工具命名，实为
+> **运行时依赖**——`widgets/canvas.py` 的掩码转多边形（AI 辅助标注、SAM
+> 掩码落盘等核心链路）直接 import `polygon_from_mask`，不可裁剪出树；
+> 升级上游时必须原样保留该目录。
