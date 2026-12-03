@@ -222,7 +222,13 @@ def load_state_dict_compat(net: nn.Module, state_dict: dict) -> list[str]:
 # 损失：分类（Focal / Varifocal）
 # ============================================================
 class FocalLoss(nn.Module):
-    """多分类 Focal Loss（γ=2；α 可为类别权重张量，应对类别不均衡）。"""
+    """多分类 Focal Loss（γ=2；α 可为类别权重张量，应对类别不均衡）。
+
+    计算顺序契约（2026-12-02 缺陷修复）：先按**无权** CE 求 p_t 与调制因子
+    (1-p_t)^γ，类权重只作最后的外乘——旧实现把权重塞进 nll_loss，使
+    p_t = p^(w_c)、调制因子退化为 (1-p^(w_c))^γ：高权重类的高置信像素几乎
+    不降权，focal 在启用类别权重时退化为加权 CE（难易样本边界被权重扭曲）。
+    """
 
     def __init__(self, gamma: float = 2.0, class_weights: torch.Tensor | None = None):
         super().__init__()
@@ -231,9 +237,12 @@ class FocalLoss(nn.Module):
 
     def forward(self, logits, targets):
         logp = F.log_softmax(logits, dim=1)
-        ce = F.nll_loss(logp, targets, weight=self.class_weights, reduction="none")
-        p_t = torch.exp(-ce)
-        return ((1 - p_t) ** self.gamma * ce).mean()
+        ce_plain = F.nll_loss(logp, targets, reduction="none")   # 无权 -log p_t
+        p_t = torch.exp(-ce_plain)                               # 真 p_t（与权重无关）
+        focal = (1 - p_t) ** self.gamma * ce_plain
+        if self.class_weights is not None:
+            focal = focal * self.class_weights[targets]          # 类权重后乘
+        return focal.mean()
 
 
 class VarifocalBCE(nn.Module):

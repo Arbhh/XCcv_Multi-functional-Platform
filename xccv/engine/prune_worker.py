@@ -27,6 +27,7 @@ import argparse
 import json
 import os
 import sys
+import threading
 import time
 
 os.environ["CUDA_VISIBLE_DEVICES"] = ""  # 必须先于任何 torch 导入
@@ -35,6 +36,8 @@ os.environ["CUDA_VISIBLE_DEVICES"] = ""  # 必须先于任何 torch 导入
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
+
+_EMIT_LOCK = threading.Lock()   # CR#4：看门狗线程与主线程共用 stdout——整行原子写出
 
 
 def _emit(**kw) -> None:
@@ -46,7 +49,8 @@ def _emit(**kw) -> None:
             {k: (v if k == "event" else str(v)) for k, v in kw.items()}
             | {"stripped": True},
             ensure_ascii=False)
-    print(line, flush=True)
+    with _EMIT_LOCK:
+        print(line, flush=True)
 
 
 def _progress_factory(sleep_map: dict):
@@ -59,6 +63,63 @@ def _progress_factory(sleep_map: dict):
             time.sleep(secs)
 
     return _progress
+
+
+def _install_memory_guard(limit_mb: int = 0) -> None:
+    """兜底：子进程内存自保线程——RSS 超限即主动退出（中文事件行）。
+
+    父窗口水位看门狗只在 UI 发起剪枝时存在；CLI/复现直跑本 worker 没有
+    父看门狗，DepGraph 组合爆炸（实测工业优化 R-CNN 45GB+、YOLO 30GB+）
+    会拖垮整机。看门狗线程为守护线程，正常完成路径不受影响。
+    limit_mb<=0 时取默认 8192，可用环境变量 XCCV_PRUNE_MEM_LIMIT_MB 覆盖
+    （低内存工控机下调低阈值）。
+    """
+    limit_mb = int(os.environ.get("XCCV_PRUNE_MEM_LIMIT_MB")
+                   or limit_mb or 8192)   # CR#5：阈值可配置
+    try:
+        import psutil
+    except ImportError:
+        # CR#5：兜底缺席必须留痕——静默跳过 = 兜底不存在
+        _emit(event="phase", name="watchdog",
+              detail="psutil 不可用：内存自保看门狗未启用")
+        return
+
+    proc = psutil.Process()
+
+    def _watch():
+        peak = 0
+        fails = 0
+        while True:
+            try:
+                rss = proc.memory_info().rss // (1024 * 1024)
+                fails = 0
+                peak = max(peak, rss)
+                if rss > limit_mb:
+                    _emit(event="error", message=(
+                        f"剪枝进程内存超限（{rss} MB > {limit_mb} MB，"
+                        f"峰值 {peak} MB）——依赖分组组合爆炸，已自动终止。"
+                        "该结构请改用受支持的剪枝路径或关闭相应结构后重试"))
+                    _flush_and_exit(3)
+            except Exception as e:  # noqa: BLE001
+                # CR#1：瞬时异常（如句柄竞态）容忍重试；连续失败才放弃
+                # 兜底，且放弃前必须留痕——静默失效 = 兜底不存在
+                fails += 1
+                if fails >= 5:
+                    _emit(event="error", message=(
+                        f"剪枝内存看门狗连续 {fails} 次采样失败，已停用"
+                        f"（最后一次：{type(e).__name__}）——内存失控时"
+                        "请依赖外部终止手段"))
+                    return
+            time.sleep(1.0)
+
+    threading.Thread(target=_watch, daemon=True).start()
+
+
+def _flush_and_exit(code: int) -> None:
+    try:
+        sys.stdout.flush()
+    finally:
+        os._exit(code)
 
 
 def main() -> int:
@@ -94,6 +155,7 @@ def main() -> int:
         return 2
 
     progress = _progress_factory(sleep_map)
+    _install_memory_guard()
     try:
         if args.mode == "post":
             from xccv.engine.models.pruning import prune_checkpoint

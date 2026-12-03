@@ -593,7 +593,9 @@ class SubspaceAdModel(BaseModel):
         if isinstance(source, dict):
             ckpt = source
         else:
-            ckpt = torch.load(source, map_location="cpu", weights_only=False)
+            from ..ckpt_safe import load_ckpt
+
+            ckpt = load_ckpt(source)
         if ckpt.get("format") != "xccv-subspacead":
             raise ValueError("不是 xccv-subspacead 权重文件")
         self.classes = list(ckpt.get("classes") or ["异常"])

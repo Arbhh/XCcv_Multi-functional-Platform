@@ -323,6 +323,9 @@ class YoloModel(BaseModel):
         # 瘦身落盘：ultralytics 原生 ckpt 携带 optimizer 状态等训练期数据
         # （体积接近网络本身），对推理无影响——只保留 model/train_args 等
         # 加载必需键，写明文 best.pt
+        # 信任边界：此处读取的是本机刚训练产出的 ultralytics 权重（上游格式
+        # 含整网对象，无法 weights_only）；外部权重不得冒充训练产物进入
+        # 本路径（SECURITY.md 权重信任边界口径）
         ckpt = torch.load(best, map_location="cpu", weights_only=False)
         best_pt = cfg.output_dir / "best.pt"
         torch.save(_lean_yolo_ckpt(ckpt, color_mode=getattr(cfg, "color_mode", "color")),
@@ -691,7 +694,9 @@ class YoloModel(BaseModel):
 
         if isinstance(self.model.model, _torch.nn.Module):
             self.model.model.to(self.device)
-        # 读回灰度训练标记（lean ckpt 顶层键，ultralytics 忽略）
+        # 读回灰度训练标记（lean ckpt 顶层键，ultralytics 忽略）。
+        # 信任边界：lean ckpt 为本机训练产物（上游格式含整网对象，无法
+        # weights_only）；外部权重经服务白名单/桌面显式选择进入（SECURITY.md）
         try:
             ck = _torch.load(path, map_location="cpu", weights_only=False) \
                 if not str(path).lower().endswith(".engine") else None

@@ -119,7 +119,11 @@ def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
     return __import__(name, globals, locals, fromlist, level)
 
 
-_SAFE_BUILTINS = {n: __builtins__[n] if isinstance(__builtins__, dict) else getattr(__builtins__, n)
+import builtins as _builtins_mod  # noqa: E402  R21：显式 import（__builtins__ 在
+
+# 不同执行上下文里可能是 dict 也可能是模块，行为不可靠）
+
+_SAFE_BUILTINS = {n: getattr(_builtins_mod, n)
                   for n in ("abs", "all", "any", "bool", "dict", "divmod", "enumerate", "filter",
                             "float", "int", "isinstance", "len", "list", "map", "max", "min",
                             "pow", "range", "reversed", "round", "set", "sorted", "str", "sum",

@@ -255,7 +255,7 @@ class TrtEngine:
 
 
 def paste_frame_masks(mask_probs, boxes_frame, frame_hw, orig_hw,
-                      thresh: float = 0.5) -> list:
+                      thresh: float = 0.5, scale: float | None = None) -> list:
     """把 RoI 头输出的低分辨率掩码概率图贴回原图尺寸。
 
     torchvision 完整前向里由 GeneralizedRCNNTransform.postprocess 调
@@ -267,6 +267,8 @@ def paste_frame_masks(mask_probs, boxes_frame, frame_hw, orig_hw,
     mask_probs: (N, h, w) 概率图（通常 28×28，sigmoid 后）；
     boxes_frame: (N, 4) 引擎帧坐标系 xyxy；
     frame_hw / orig_hw: (H, W) 引擎输入帧与原图尺寸。
+    scale：letterbox 口径下 predict 的实际缩放系数（frame=orig*scale，
+    右下 pad）——给定时 frame→orig 按 /scale 映射；None 保持旧拉伸口径。
     返回 N 张原图尺寸 bool 掩码（与 Prediction.masks 同构）。
     """
     import cv2
@@ -278,10 +280,14 @@ def paste_frame_masks(mask_probs, boxes_frame, frame_hw, orig_hw,
         canvas = np.zeros((h0, w0), dtype=bool)
         x1f, y1f, x2f, y2f = (float(v) for v in box)
         # 引擎帧坐标 → 原图坐标（predict 用同一组缩放系数）
-        x1 = int(round(x1f * w0 / fw))
-        y1 = int(round(y1f * h0 / fh))
-        x2 = int(round(x2f * w0 / fw))
-        y2 = int(round(y2f * h0 / fh))
+        if scale:
+            x1, y1 = round(x1f / scale), round(y1f / scale)
+            x2, y2 = round(x2f / scale), round(y2f / scale)
+        else:
+            x1 = round(x1f * w0 / fw)
+            y1 = round(y1f * h0 / fh)
+            x2 = round(x2f * w0 / fw)
+            y2 = round(y2f * h0 / fh)
         x1, y1 = max(0, min(x1, w0 - 1)), max(0, min(y1, h0 - 1))
         x2, y2 = max(x1 + 1, min(x2, w0)), max(y1 + 1, min(y2, h0))
         rw, rh = x2 - x1, y2 - y1
@@ -298,8 +304,9 @@ class TrtRcnnModel(BaseModel):
 
     引擎只承担 归一化 + Backbone + FPN（计算量占比最高、纯卷积、静态 shape，
     TRT 原生支持）；RPN/RoI 头含动态 NMS 与 RoiAlign（TRT 无原生层/插件），
-    留在 torch 侧直接消费引擎输出的显存特征（零拷贝）。predict 把整图拉伸
-    到引擎输入帧，推理后把检出缩放回原图坐标。
+    留在 torch 侧直接消费引擎输出的显存特征（零拷贝）。predict 按 torch 源
+    模型同口径做比例缩放 + 右下 pad（letterbox），推理后检出除以实际
+    缩放系数回原图坐标。
     """
 
     family = "trt-rcnn"
@@ -343,9 +350,10 @@ class TrtRcnnModel(BaseModel):
         """
         import io
 
+        from .ckpt_safe import load_ckpt
         from .models.rcnn import RCNNModel
 
-        ckpt = torch.load(io.BytesIO(heads_ckpt), map_location="cpu", weights_only=False)
+        ckpt = load_ckpt(io.BytesIO(heads_ckpt))
         m = RCNNModel(self.arch, self.task, self.num_classes, device="cpu",
                       use_pretrained=False, industrial=ckpt.get("industrial_opt", False),
                       mask_head_light=ckpt.get("mask_head_light", False))
@@ -384,10 +392,19 @@ class TrtRcnnModel(BaseModel):
             raise RuntimeError("引擎尚未加载")
         if self._heads is None:
             raise RuntimeError("检测头未加载（引擎容器缺少头权重）")
-        H, W = self._engine.input_shape[1:]
+        H, W = self._engine.input_shape[1:]   # 引擎帧 = (min_size, max_size)
         h0, w0 = image_bgr.shape[:2]
+        # T14 letterbox 对齐：与 torch 源模型 GeneralizedRCNNTransform 同口径
+        # ——比例缩放（短边→min_size，长边≤max_size）+ 右下 pad 到引擎帧。
+        # 旧实现整图拉伸到方帧，特征分布与源模型不一致（分数偏差根因）。
+        scale = self._min_size / min(h0, w0)
+        if max(h0, w0) * scale > self._max_size:
+            scale = self._max_size / max(h0, w0)
+        nh, nw = max(1, int(h0 * scale)), max(1, int(w0 * scale))
         rgb = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB)
-        im = cv2.resize(rgb, (W, H), interpolation=cv2.INTER_LINEAR)
+        resized = cv2.resize(rgb, (nw, nh), interpolation=cv2.INTER_LINEAR)
+        im = np.zeros((H, W, 3), dtype=np.uint8)
+        im[:nh, :nw] = resized
         x = torch.from_numpy(im).permute(2, 0, 1).float().div_(255.0)
 
         feats = self._engine.infer({self._engine.input_names[0]: x.numpy()}, gpu=True)
@@ -412,11 +429,11 @@ class TrtRcnnModel(BaseModel):
             # GeneralizedRCNNTransform.postprocess 的职责，头本身不做）：
             # 必须按框贴回，严禁整图拉伸
             mk = det["masks"][:, 0].cpu().numpy()[keep]
-            out_masks = paste_frame_masks(mk, boxes, (H, W), (h0, w0))
+            out_masks = paste_frame_masks(mk, boxes, (H, W), (h0, w0),
+                                          scale=scale)
         if len(boxes):
             boxes = boxes.copy()
-            boxes[:, [0, 2]] *= w0 / W
-            boxes[:, [1, 3]] *= h0 / H
+            boxes /= scale   # letterbox：帧坐标 = 原图*scale（右下 pad 无偏移）
         return Prediction(
             labels=(labels - 1).astype(int).tolist(), scores=scores.tolist(),
             boxes=boxes.tolist(), masks=out_masks)
@@ -438,6 +455,12 @@ class TrtClassifierModel(BaseModel):
         self._input_size = input_size
         self._engine: TrtEngine | None = None
         self.device = resolve_device(device)
+        # 口径统一：与 ClassifierModel 的分数语义一致（softmax 概率）——
+        # 测试平台结果表/服务契约按此展示，不再缺省
+        self.score_semantics = {
+            "key": "prob", "name": "置信度", "range": [0.0, 1.0],
+            "higher": "概率越高越可信",
+        }
 
     def load_engine(self, engine_path) -> None:
         # 支持明文引擎字节直传（registry 已剥离元数据头）或文件路径

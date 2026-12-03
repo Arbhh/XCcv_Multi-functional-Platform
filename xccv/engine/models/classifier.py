@@ -319,7 +319,8 @@ class ClassifierModel(BaseModel):
             "color_mode": getattr(cfg, "color_mode", "color"),
         }
         if cfg.resume_from_pruned:
-            best_ckpt["net_module"] = self.net  # 剪后网络结构随文件保存
+            # 剪后结构描述随权重保存（v2：state_dict 形状即可重建，不内嵌对象）
+            best_ckpt["pruned_v2"] = {"scheme": "shape-transplant"}
         torch.save(best_ckpt, best_pt)
 
         top1, top5, vloss, cm, n_eval = self._evaluate(vloader, loss_fn, with_cm=True)
@@ -384,7 +385,9 @@ class ClassifierModel(BaseModel):
         if isinstance(path, dict):
             ckpt = path
         else:
-            ckpt = torch.load(path, map_location="cpu", weights_only=False)
+            from ..ckpt_safe import load_ckpt
+
+            ckpt = load_ckpt(path)
         self.arch = ckpt["arch"]
         self.num_classes = len(ckpt["classes"])
         self.classes = ckpt["classes"]
@@ -394,8 +397,21 @@ class ClassifierModel(BaseModel):
         if isinstance(restored, (list, tuple)):  # 非方形输入 (高, 宽)
             restored = (int(restored[0]), int(restored[1]))
         self._input_size = restored
-        if "net_module" in ckpt:  # 模型工具剪枝后的整网结构：直接取用
+        if "net_module" in ckpt:
+            # 内存直传（剪枝流程内部对象，不经文件 pickle 面）：直接取用
             self.net = ckpt["net_module"]
+        elif ckpt.get("pruned_v2"):
+            # 剪枝产物 v2：按 state_dict 形状重建剪后网络（去 pickle）
+            from .pruned_rebuild import rebuild_pruned_net
+
+            self.net = rebuild_pruned_net(
+                lambda: self._build(self.arch, self.num_classes,
+                                    use_pretrained=False,
+                                    industrial=self.industrial),
+                ckpt["state_dict"])
+            from .modules import load_state_dict_compat
+
+            load_state_dict_compat(self.net, ckpt["state_dict"])
         else:
             self.net = self._build(self.arch, self.num_classes, use_pretrained=False,
                                    industrial=self.industrial)

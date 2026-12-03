@@ -30,6 +30,7 @@ dino_vit.find_dino_checkpoint（DINO ViT-B/8）、subspacead._find_backbone
 注册表做 --list 与按族下载。
 """
 
+import hashlib
 import importlib
 import logging
 import os
@@ -97,6 +98,72 @@ def hub_checkpoints_dir() -> Path:
     WEIGHTS_DIR/torch，torchvision 运行时解析与这里一致，预取文件直接命中。
     """
     return tv_hub_dir()
+
+
+# 官方下载域（无哈希条目只许这些域名；镜像/加速前缀一律剔除）
+_OFFICIAL_HOSTS = ("dl.fbaipublicfiles.com", "github.com", "objects.githubusercontent.com",
+                   "assets.ultralytics.com", "download.pytorch.org",
+                   "huggingface.co")
+
+
+def _is_official_url(url: str) -> bool:
+    from urllib.parse import urlparse
+
+    try:
+        host = urlparse(url).hostname or ""
+    except ValueError:
+        return False
+    return host == "huggingface.co" or host.endswith(_OFFICIAL_HOSTS) \
+        or host in _OFFICIAL_HOSTS
+
+
+def _sha256_of(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _onnx_ok(path: Path) -> bool:
+    """EfficientSAM onnx 校验：graph 可解析；onnx 库不可用回退魔数。"""
+    try:
+        with open(path, "rb") as fh:
+            if fh.read(1) != b"\x0a":   # protobuf field1=ir_version 魔数
+                return False
+    except OSError:
+        return False
+    try:
+        import onnx
+
+        m = onnx.load(str(path), load_external_data=False)
+        return bool(m.graph.input) or bool(m.graph.node)
+    except Exception as exc:  # noqa: BLE001  库缺失/解析失败都按不可用
+        log.debug("onnx graph 校验回退魔数口径: %s", exc)
+        return True   # 魔数已过：不因可选校验库缺失阻塞下载
+
+
+def verify_entry_hash(entry, path: Path) -> None:
+    """下载产物强校验：sha256 指纹 / onnx graph；不符删除并抛错重下。"""
+    if entry.sha256:
+        got = _sha256_of(path)
+        if got != entry.sha256:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+            raise RuntimeError(
+                f"权重校验失败（SHA-256 不匹配，疑似源被替换）：{path.name}\n"
+                f"期望 {entry.sha256[:16]}…，实际 {got[:16]}…——文件已删除，"
+                "请重试下载或手动放置官方产物")
+    if getattr(entry, "check_onnx", False) and not _onnx_ok(path):
+        try:
+            path.unlink()
+        except OSError:
+            pass
+        raise RuntimeError(
+            f"权重校验失败（onnx 模型不可解析）：{path.name}——文件已删除，"
+            "请重试下载或手动放置官方产物")
 
 
 def _head_ok(path: Path) -> bool:
@@ -172,7 +239,11 @@ def _hf_ready(d: Path) -> bool:
 
 @dataclass(frozen=True)
 class WeightEntry:
-    """单一权重条目：落点 + 下载源 + 校验口径（CLI 与运行时共享）。"""
+    """单一权重条目：落点 + 下载源 + 校验口径（CLI 与运行时共享）。
+
+    sha256：官方发布产物指纹——下载完成后强制比对，不符即删除
+    重下（防镜像/代理替换内容）；无哈希条目不得走加速镜像（只许官方域）。
+    """
 
     family: str
     key: str                     # 文件名（url_provider 条目可空，解析后推导）
@@ -184,6 +255,15 @@ class WeightEntry:
     check_head: bool = True
     kind: str = "url"            # url / hf
     license: str = ""
+    sha256: str = ""             # 官方产物 SHA-256（空=仅大小/容器头校验）
+    check_onnx: bool = False     # True 时下载后校验 onnx graph 可解析
+
+    @property
+    def effective_urls(self) -> tuple:
+        """实际可下载源：无 sha256 的条目禁走加速镜像——只保留官方域。"""
+        if self.sha256:
+            return self.resolved_urls
+        return tuple(u for u in self.resolved_urls if _is_official_url(u))
 
     @property
     def resolved_urls(self) -> tuple:
@@ -236,24 +316,41 @@ class WeightEntry:
 
 
 def sam_entries() -> list:
-    """SAM 族条目（AI 智能标注，落 WEIGHTS_DIR/sam/，与 ai_assist 对齐）。"""
-    pts = (("sam2.1_t.pt", "SAM2.1-T：均衡（默认档）"),
-           ("sam2.1_s.pt", "SAM2.1-S：精度更高"),
-           ("sam2.1_b.pt", "SAM2.1-B+：高精度（建议 GPU）"),
-           ("sam2.1_l.pt", "SAM2.1-L：最高精度（需大显存）"),
-           ("mobile_sam.pt", "MobileSAM：轻量快速"),
-           ("sam_b.pt", "SAM ViT-B：经典版"))
+    """SAM 族条目（AI 智能标注，落 WEIGHTS_DIR/sam/，与 ai_assist 对齐）。
+
+    sha256 为官方资产指纹（官方来源产物实测，torchvision 条目与
+    官方文件名前缀自洽互证）——下载完成后强校验防镜像替换。
+    """
+    pts = (("sam2.1_t.pt", "SAM2.1-T：均衡（默认档）",
+            "3c1e81ca9b037dd39d70a014ddb9a813d6c4c4e12555420db7eaff31689bd4e3"),
+           ("sam2.1_s.pt", "SAM2.1-S：精度更高",
+            "60f9e43f1307be192eef341437e02c40f32cd61cf36a97a203a0998a2952873a"),
+           ("sam2.1_b.pt", "SAM2.1-B+：高精度（建议 GPU）",
+            "f1a9cf2dd69d84bb463b5ad98246d03e2d47a130a9295db0ec967e6cd95e2e47"),
+           ("sam2.1_l.pt", "SAM2.1-L：最高精度（需大显存）",
+            "ab7e1ac9cb9f6eb3bcf197ece044f06a707ec49129361a2b47e93e1db6989efd"),
+           ("mobile_sam.pt", "MobileSAM：轻量快速",
+            "6dbb90523a35330fedd7f1d3dfc66f995213d81b29a5ca8108dbcdd4e37d6c2f"),
+           ("sam_b.pt", "SAM ViT-B：经典版",
+            "ec2df62732614e57411cdcf32a23ffdf28910380d03139ee0f4fcbe91eb8c912"))
     # .pt 权重复用 ensure_weight 的多源候选（官方资产 + 镜像 + 环境变量覆盖）
     out = [WeightEntry("sam", n, lbl, subpath="sam",
                        urls=tuple(_url_candidates(n)),
-                       min_bytes=SAM_PT_MIN, license=SAM_LICENSE)
-           for n, lbl in pts]
+                       min_bytes=SAM_PT_MIN, license=SAM_LICENSE, sha256=h)
+           for n, lbl, h in pts]
+    onnx_hashes = {
+        "efficient_sam_vits_encoder.onnx":
+            "4cacbb23c6903b1acf87f1d77ed806b840800c5fcd4ac8f650cbffed474b8896",
+        "efficient_sam_vits_decoder.onnx":
+            "4727baf23dacfb51d4c16795b2ac382c403505556d0284e84c6ff3d4e8e36f22",
+    }
     for n in ("efficient_sam_vits_encoder.onnx",
               "efficient_sam_vits_decoder.onnx"):
         out.append(WeightEntry(
             "sam", n, "EfficientSAM onnx（CPU 快速）", subpath="sam",
             urls=(_SAM_ONNX_BASE + n,), min_bytes=SAM_ONNX_MIN,
-            check_head=False, license=SAM_LICENSE))
+            check_head=False, license=SAM_LICENSE,
+            sha256=onnx_hashes[n], check_onnx=True))
     return out
 
 
@@ -262,7 +359,9 @@ def dino_entries() -> list:
     return [
         WeightEntry("dino", DINO_VITB8_FILE, "DINO ViT-B/8（CIF 特征底座）",
                     subpath="dino", urls=(_DINO_VITB8_URL,),
-                    min_bytes=DINO_PTH_MIN, license=DINO_LICENSE),
+                    min_bytes=DINO_PTH_MIN, license=DINO_LICENSE,
+                    sha256=("575f0efc4838938314afa09897a62ed2b87919928b5edc"
+                            "d133abb907328995eb")),
         WeightEntry("dino", DINOV2_REPO_ID,
                     "DINOv2（SubspaceAD 骨干，HF 快照）", kind="hf",
                     license=DINO_LICENSE),
@@ -277,18 +376,22 @@ def rcnn_entries() -> list:
     """
     enums = (
         ("torchvision.models.ResNet18_Weights.IMAGENET1K_V1",
-         "resnet18 ImageNet V1"),
+         "resnet18 ImageNet V1",
+         "f37072fd47e89c5e827621c5baffa7500819f7896bbacec160b1a16c560e07ec"),
         ("torchvision.models.ResNet50_Weights.IMAGENET1K_V1",
-         "resnet50 ImageNet V1"),
+         "resnet50 ImageNet V1",
+         "0676ba61b6795bbe1773cffd859882e5e297624d384b6993f7c9e683e722fb8a"),
         ("torchvision.models.ResNet50_Weights.IMAGENET1K_V2",
-         "resnet50 ImageNet V2"),
+         "resnet50 ImageNet V2",
+         "11ad3fa62ca79e40addfd354a8ec4b7c75143b3038b8d2a807fbc68deab379ca"),
         ("torchvision.models.MobileNet_V3_Small_Weights.IMAGENET1K_V1",
-         "mobilenet_v3_small ImageNet V1"),
+         "mobilenet_v3_small ImageNet V1",
+         "047dcff4addef86ea5bc2eff13c9614dc11f47ab1160d0a71a25e7db994f4e1f"),
     )
     return [WeightEntry("rcnn", "", lbl, subpath="torch/hub/checkpoints",
-                        url_provider=ep,
+                        url_provider=ep, sha256=h,
                         min_bytes=TV_PTH_MIN, license=RCNN_LICENSE)
-            for ep, lbl in enums]
+            for ep, lbl, h in enums]
 
 
 _FAMILY_FACTORIES = {"sam": sam_entries, "dino": dino_entries,
@@ -350,6 +453,14 @@ def download_named(name: str, dest: Path, urls: tuple, min_bytes: int,
                        f"{dest.parent}。详情：{'；'.join(errors[-2:]) or '未知错误'}")
 
 
+def _download_entry_file(entry, notify=None, fetcher=None) -> Path:
+    """按条目下载并强校验：effective_urls（无哈希禁镜像）+ 哈希/onnx。"""
+    download_named(entry.key or entry.label, entry.dest, entry.effective_urls,
+                   entry.min_bytes, entry.check_head, notify, fetcher)
+    verify_entry_hash(entry, entry.dest)
+    return entry.dest
+
+
 def download_entry(entry: WeightEntry, notify=None, fetcher=None) -> Path:
     """确保单个条目就绪并返回落点（kind=hf 走快照下载路径）。"""
     if entry.kind == "hf":
@@ -360,18 +471,14 @@ def download_entry(entry: WeightEntry, notify=None, fetcher=None) -> Path:
                 "HF_ENDPOINT 更换镜像或手动下载模型目录放入 "
                 f"{hf_local_dir()}）")
         return got
-    download_named(entry.key or entry.label, entry.dest, entry.resolved_urls,
-                   entry.min_bytes, entry.check_head, notify, fetcher)
-    return entry.dest
+    return _download_entry_file(entry, notify, fetcher)
 
 
 def ensure_sam_weight(filename: str, notify=None, fetcher=None) -> Path:
     """按文件名补齐 SAM 档位权重，返回落点（未知文件名抛 RuntimeError）。"""
     for e in sam_entries():
         if e.key == filename:
-            download_named(e.key, e.dest, e.urls, e.min_bytes, e.check_head,
-                           notify, fetcher)
-            return e.dest
+            return _download_entry_file(e, notify, fetcher)
     raise RuntimeError(f"未知 SAM 权重文件：{filename}")
 
 
@@ -391,9 +498,7 @@ def ensure_dino_vitb8(notify=None, fetcher=None) -> Path | None:
     """补齐 DINO ViT-B/8 到 WEIGHTS_DIR/dino；失败返回 None（回退原缺失指引）。"""
     e = dino_entries()[0]
     try:
-        download_named(e.key, e.dest, e.urls, e.min_bytes, e.check_head,
-                       notify, fetcher)
-        return e.dest
+        return _download_entry_file(e, notify, fetcher)
     except Exception:  # noqa: BLE001（接管失败回退原缺失指引）
         log.warning("DINO ViT-B/8 运行时补齐失败", exc_info=True)
         return None

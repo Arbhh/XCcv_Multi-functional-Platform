@@ -37,11 +37,19 @@ def _check_member_name(name: str) -> None:
             f".xvap 成员后缀不在白名单 {ALLOWED_MODEL_SUFFIXES}: {name!r}")
 
 
-def _model_refs(node: dict) -> list[tuple[str, str]]:
-    """节点里出现的模型引用 [(参数键, 值)]（按 MODEL_PARAM_KEYS 顺序去空）。"""
+def model_refs(node: dict) -> list[tuple[str, str]]:
+    """节点里出现的模型引用 [(参数键, 值)]（按 MODEL_PARAM_KEYS 顺序去空）。
+
+    公开 API：.xvap 打包/解包/画布导入三处共用——桌面与服务端
+    识别"节点引用了哪些模型文件"的唯一口径。
+    """
     props = node.get("properties") or node.get("params") or {}
     return [(k, str(props.get(k) or "").strip()) for k in MODEL_PARAM_KEYS
             if str(props.get(k) or "").strip()]
+
+
+# 兼容别名（历史引用点逐步迁移）
+_model_refs = model_refs
 
 
 def pack_xvap(flow: dict, models: dict[str, bytes]) -> bytes:
