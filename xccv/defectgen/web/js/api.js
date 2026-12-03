@@ -141,7 +141,9 @@ export async function composite(payload, signal) {
 }
 
 export async function allowDir(dir) { return jsonOrThrow(await request('/api/allow_dir', {
-  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dir }),
+  method: 'POST', headers: { 'Content-Type': 'application/json' },
+  // confirm=true：用户已在确认弹窗点「是」（服务端强制显式确认）
+  body: JSON.stringify({ dir, confirm: true }),
 })); }
 
 export const batch = {
