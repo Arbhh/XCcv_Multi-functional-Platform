@@ -34,7 +34,7 @@ PyYAML==6.0.3
 # 指标与可视化
 pycocotools==2.0.11
 matplotlib==3.9.2
-pyqtgraph==0.13.7
+pyqtgraph==0.14.0
 
 # 少样本异常检测（CIF / SubspaceAD）
 timm==1.0.31
