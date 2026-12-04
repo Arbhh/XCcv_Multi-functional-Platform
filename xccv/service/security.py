@@ -43,6 +43,11 @@ def ensure_path_allowed(path: str | Path, cfg) -> Path:
 
     - allow_any_path=True（默认，仅回环部署）：放行本地任意路径；
     - 跨机部署（host 非 0.0.0.0 收口后）：只允许 model_dirs 下的路径。
+
+    信任边界：本函数是路径类请求的**唯一白名单收口**（加载/流程/图片入口
+    全部先经此校验），越界即抛 PathNotAllowed（→403）；响应侧对非回环客户端
+    再经 sanitize_error 把盘符/UNC/POSIX 路径替换为 <path>，双保险。CodeQL
+    的 path-injection 告警按此白名单语义评审。
     """
     p = Path(path)
     if cfg.allow_any_path:
