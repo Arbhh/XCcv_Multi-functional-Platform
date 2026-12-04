@@ -12,10 +12,13 @@
 from __future__ import annotations
 
 import base64
+import logging
 import math
 
 import cv2
 import numpy as np
+
+log = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------- 基础编解码
@@ -285,7 +288,8 @@ def blend_poisson(canvas_u8: np.ndarray, layer: np.ndarray, inst: dict, notes: l
         canvas_u8[:] = out
         return True
     except cv2.error as e:
-        notes.append("Poisson→Feather：seamlessClone 失败(%s)" % str(e).splitlines()[0][:80])
+        log.warning("seamlessClone 失败，回退 Feather: %s", e, exc_info=True)
+        notes.append("Poisson→Feather：seamlessClone 失败(%s)" % type(e).__name__)
         return False
 
 

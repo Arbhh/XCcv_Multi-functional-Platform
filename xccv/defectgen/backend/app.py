@@ -26,7 +26,6 @@ import mimetypes
 import os
 import threading
 import time
-import traceback
 import uuid
 from pathlib import Path
 
@@ -214,7 +213,8 @@ def _grabcut(img_bgr: np.ndarray, sel: np.ndarray, iters: int,
         cv2.grabCut(img_bgr, mask, None, bgd, fgd, max(1, min(8, iters)),
                     cv2.GC_INIT_WITH_MASK)
     except cv2.error as e:
-        notes.append("GrabCut 失败(%s)" % str(e).splitlines()[0][:80])
+        log.warning("GrabCut 失败: %s", e, exc_info=True)
+        notes.append("GrabCut 失败(%s)" % type(e).__name__)
         return np.zeros((h, w), np.uint8)
     out = ((mask == cv2.GC_FGD) | (mask == cv2.GC_PR_FGD)).astype(np.uint8) * 255
 
@@ -318,7 +318,10 @@ async def api_extract(file: UploadFile = File(...),
                 return JSONResponse({"mask_b64": _mask_payload_b64(m), "engine_used": engine,
                                      "bbox": bbox, "note": note, "notes": notes})
             except Exception as e:  # 权重加载/推理失败 → 降级
-                note = "%s 推理失败（%s），已回退 GrabCut" % (engine.upper(), str(e)[:120])
+                log.warning("%s 推理失败，回退 GrabCut: %s", engine.upper(), e,
+                            exc_info=True)
+                note = "%s 推理失败（%s），已回退 GrabCut" % (
+                    engine.upper(), type(e).__name__)
                 engine_used = "grabcut"
     m = _grabcut(img, sel, iters, shrink, feather, notes)
     ys, xs = np.where(m > 0)
@@ -743,7 +746,11 @@ def _dir_in_whitelist(rp: Path) -> bool:
 
 def _ensure_dir_allowed(d: str) -> Path:
     """背景目录：必须存在且在白名单内（白名单前置于存在性检查，
-    未授权方无法借响应差异探测目录是否存在）。"""
+    未授权方无法借响应差异探测目录是否存在）。
+
+    信任边界：缺陷合成后端仅由 Qt 壳以 127.0.0.1 回环拉起，路径来自本机
+    界面；解析后的路径必须先过 `_dir_in_whitelist`，白名单外一律 400——
+    CodeQL 的 path-injection 告警按此白名单语义评审。"""
     rp = _resolve_user_dir(d).resolve()
     if not _dir_in_whitelist(rp):
         raise HTTPException(
@@ -755,7 +762,9 @@ def _ensure_dir_allowed(d: str) -> Path:
 
 
 def _ensure_out_dir_allowed(d: str) -> Path:
-    """输出目录：允许尚不存在（作业期创建），但必须在白名单内。"""
+    """输出目录：允许尚不存在（作业期创建），但必须在白名单内。
+
+    信任边界同 `_ensure_dir_allowed`：回环限定 + 白名单前置。"""
     rp = _resolve_user_dir(d).resolve()
     if not _dir_in_whitelist(rp):
         raise HTTPException(
@@ -775,6 +784,8 @@ async def api_allow_dir(req: AllowDirReq):
     # 目录登记必须携带显式确认（confirm=true，由界面确认弹窗
     # 产生）——令牌泄露时调用方不再能直接把任意目录写进授权注册表
     #（读接口与作业接口仍按注册表白名单校验，泄露面收敛为"只读"）。
+    # 信任边界：本接口是唯一登记入口，仅本机回环可达；路径先 resolve 再做
+    # is_dir 探测属登记语义（探测对象由用户在本机界面选择），随后才写入注册表。
     if not req.confirm:
         raise HTTPException(
             403, "目录登记需要用户在界面上显式确认（confirm=true）。"
@@ -886,17 +897,17 @@ def _run_batch(job_id: str, req: BatchReq):
                                        "note": "；".join(notes) if notes else "",
                                        "ms": int((time.time() - t0) * 1000)})
             except Exception as e:
-                log.debug("单图生成失败（计入 fail，note 已入结果）: %s", e)
+                log.warning("单图生成失败（计入 fail）: %s", e, exc_info=True)
                 fail += 1
                 job["results"].append({"name": name, "status": "failed",
-                                       "note": str(e)[:200], "ms": int((time.time() - t0) * 1000)})
+                                       "note": type(e).__name__,
+                                       "ms": int((time.time() - t0) * 1000)})
             job["done_count"] = i + 1
         job["summary"] = {"ok": ok, "failed": fail, "skipped": skip,
                           "total_ms": int((time.time() - job["t0"]) * 1000)}
     except Exception as e:
-        log.warning("批次执行失败（错误与堆栈已入任务载荷）: %s", e, exc_info=True)
-        job["error"] = str(e)[:300]
-        job["traceback"] = traceback.format_exc()[-800:]
+        log.warning("批次执行失败（细节与堆栈见日志）: %s", e, exc_info=True)
+        job["error"] = type(e).__name__
     finally:
         job["done"] = True
 
