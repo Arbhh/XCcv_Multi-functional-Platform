@@ -52,7 +52,7 @@ python-multipart==0.0.34
 
 # 缺陷样本合成（本地 Web 服务）
 fastapi==0.141.1
-uvicorn==0.53.0
+uvicorn==0.55.0
 pydantic==2.13.5
 
 # 日志
