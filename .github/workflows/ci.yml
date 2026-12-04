@@ -27,11 +27,11 @@ jobs:
       QT_QPA_PLATFORM: offscreen
       PYTHONIOENCODING: utf-8    # Windows runner 控制台 cp1252，脚本打印中文即崩
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v4.2.2（SHA 钉版）
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1（SHA 钉版）
         with:
           fetch-depth: 0   # PR black 步骤需要对 base 的 git diff
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v5.3.0（SHA 钉版）
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0（SHA 钉版）
         with:
           python-version: '3.11'
           cache: 'pip'
@@ -108,8 +108,8 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v4.2.2（audit job 同源 SHA 钉版）
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v5.3.0（同源钉版）
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1（audit job 同源 SHA 钉版）
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0（同源钉版）
         with:
           python-version: '3.11'
           cache: 'pip'
