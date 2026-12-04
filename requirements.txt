@@ -5,7 +5,7 @@
 # - 图标等资产再生成脚本在 tools/icons/（开发态运行，不随包分发）。
 #
 # UI 框架（GPL v3，如需闭源分发请改用 PySide6 并自行调整 import，或购买 Riverbank 商业许可）
-PyQt5==5.15.9
+PyQt5==5.15.11
 PyQt5-sip==12.19.0
 PyQtWebEngine==5.15.7
 
