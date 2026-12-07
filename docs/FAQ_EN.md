@@ -201,7 +201,7 @@ Torch-Pruning's grouping on the ultralytics graph explodes memory exponentially,
 Yes. "Emergency stop" terminates the subprocess immediately; atomic writes leave no half files, and source weights are untouched.
 
 **Q6.4  TensorRT export says "TensorRT runtime not found"?**
-`pip install tensorrt` matching your local CUDA major version; or set `TENSORRT_DIR` to a folder containing `nvinfer_10.dll`. Export requires an NVIDIA GPU.
+Install it into the **engine environment**, matching your local CUDA major version: `venv-engine\Scripts\pip install tensorrt`; or set `TENSORRT_DIR` to a folder containing `nvinfer_10.dll`. Export runs in the engine environment (NVIDIA GPU required) — installing into the UI environment has no effect; the path in parentheses at the end of the error is the current environment.
 
 **Q6.5  The engine fails to load on another machine?**
 TensorRT engines are bound to the GPU compute capability and TensorRT version at build time. Across GPUs you get an explicit "please regenerate on this machine" message instead of a misleading corruption error. Re-export from the source weights on the target machine.

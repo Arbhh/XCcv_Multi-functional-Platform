@@ -5,6 +5,108 @@
 
 English changelog: [CHANGELOG_EN.md](CHANGELOG_EN.md)
 
+## [0.8.7] - 2026-12-07
+
+> 主题：测试平台迁移 Web 承载与架构解耦。UI 壳层不再依赖 torch，全部 ML
+> 迁入引擎子进程（双 venv 安装缺省化）；测试平台切换为 QtWebEngine 内嵌
+> React 前端；依赖与安全收口批随本版带出。
+
+### 新增
+
+- **webapp 前端（React 18 + TypeScript + Vite + antd 5）**：测试平台标准页
+  与项目复盘页全量落地——检出框/掩码叠加画布、阈值曲线拖线、复判四状态
+  （正常/漏检/过检/存疑）、回流训练集、模型 A/B 比对、批量设置与单图
+  结果窗；全部文案中英双语，Playwright E2E 26 例。
+- **Qt↔Web 桥（xccv/bridge）**：桥命令单一登记（30 命令 + 事件总线）、
+  QWebChannel 宿主与错误码体系；webapp 与桥双侧契约快照对账；开发态
+  联调服务仅回环监听；浏览器开发态可用 mock 传输完整验证页面功能。
+- **引擎作业框架（xccv/jobs）**：训练/推理/导出/SAM 标注/AI 批量预标注
+  统一以引擎子进程运行——JSON 行协议 + 事件泵 + 内存水位看门狗 + 进程树
+  取消，协议规范见 docs/job_protocol_v1.md。
+- **会话客户端（xccv/sessions）**：常驻推理子进程的请求-响应客户端
+  （懒启动、同通道只保留最新请求）；流程画布 AI 算子经远程模型工厂
+  走引擎子进程。
+- tests 新增 8 个领域模块：桥契约、作业运行器、架构收口、壳层零 ML
+  扫描、Web 承载守卫、Web 构建 E2E、webapp 壳、跨语言样式对账。
+
+### 变更
+
+- **测试平台入口切换 Web 承载**：QWebEngineView 加载 webapp 构建产物 +
+  QWebChannel 桥宿主；Qt 版保留为回退入口（启动器 testing_qt 键，界面
+  不暴露）。按壳内 Chromium 83 内核基线做兼容收口：antd 逻辑属性运行时
+  垫片、弹窗定位与动画兼容、ES2021 语法降级、经典脚本产物。
+- **壳层依赖组拆分（双 venv）**：requirements.txt 精简为 UI 壳层组（零 ML），
+  torch 全家移入 requirements-engine.txt；install.bat / setup_env.py 缺省
+  一次装齐 venv-shell 与 venv-engine；推理服务子进程改由引擎解释器拉起。
+- **模型契约拆分**：Prediction 纯数据契约独立成模块（无 torch 可导入），
+  models 包级导入转惰性出口；权重加载信任边界注释补齐。
+- **工具链**：run_tests 支持双 venv 失败重试路由；doc_reconcile 新增双
+  venv 与作业协议对账；i18n_audit 新增 webapp locales 段与占位符检查；
+  policy_lint 新增冻结 Qt 页只减不增策略（tools/frozen_pages.json 基线）；
+  ruff 存量基线收缩至 565 槽 / 1347 处；源码内历史版本标记注释清理 97 处。
+
+### 修复
+
+- **训练启动挂死（GUI 形态）**：训练子进程的 stdin 停止监视线程与
+  DataLoader multiprocessing spawn 握手互斥——改 PeekNamedPipe 轮询，
+  停止协议与优雅停止语义不变。
+- **引擎子进程弹出控制台窗口**：作业运行器统一 CREATE_NO_WINDOW，
+  子进程树不再新建可见控制台，误关窗口不再连带停止训练。
+- **R-CNN 加速容器漏传结构开关**：slim_head/anchor_base 导出时随容器
+  封入，轻量头模型加速产物可正常加载；OpenVINO R-CNN 选 CPU 设备时
+  特征张量统一落到模型设备。
+- **加速导出失败原因不可见**：导出失败统一写平台日志并在界面显示；
+  缺 TensorRT/OpenVINO 运行库的报错改为安装口径文案并括注当前解释器
+  路径；任务启动日志打出引擎解释器路径与 torch 版本。
+- **ONNX 导出钉回 TorchScript**：torch 2.9 起 dynamo 新导出器需额外
+  依赖，显式 dynamo=False 保持产线 IR 口径（opset 17）。
+- **安装器 torch 变体误选**：按所选源显式钉本地版本段（如 +cu128），
+  GPU 机器不再静默装成 CPU 版。
+- **任务内存看门狗默认水位 8GB→16GB**：大分辨率训练/验证的合法瞬时
+  峰值不再误杀进程树；XCCV_PRUNE_MEM_LIMIT_MB 覆盖能力不变。
+- **启动器闪退无报警**：入口脚本失败分支统一暂停等待按键，指引落盘
+  platform_data/logs/launcher_last_error.log。
+- **中文路径可视化落盘**：批量可视化改 imencode+tofile，GBK 机器不再
+  静默乱码。
+- **流程加载健壮性**：load_flow 坏 JSON 返回 None 而非抛
+  UnboundLocalError；分块推理 bbox 取值恢复生效。
+- **桥自愈与触屏可达**：桥调用 45 秒超时 + 非 ready 自动重握手；缩略图
+  单击即开单图结果（触摸/无悬停输入可达）；桥状态圆点常显。
+- **弹窗视口外与卡顿根治（Chromium 83）**：antd 5.27 的 inset 简写被旧
+  内核丢弃导致弹窗落到视口外——样式垫片改文本级预改写并补 Text 节点
+  观察；复盘页缩略组件 memo 化 + 遮罩动画短时化，开关卡顿消除。
+- **i18n 占位符**：webapp 文案单花括号占位符改双花括号，审计工具补
+  同类检查。
+
+### 依赖
+
+- **版本矩阵回退 torch 2.9.1 → 2.7.1 / torchvision 0.24.1 → 0.22.1**：
+  2.9.1 在 Windows 训练期主机内存持续泄漏且 R-CNN 步速回退约 4 倍；
+  回退后同配置单 epoch 加验证全程 96 秒、内存平稳。升级待上游修复后
+  按同口径重评。
+- Dependabot 批量合入：loguru 0.8.0、PyQt5 5.15.11、uvicorn 0.55.0、
+  pyqtgraph 0.14.0、fastapi 0.165.0；actions/checkout v7.0.1、
+  actions/setup-python v7.1.0（SHA 钉版 + 注释同步）；codeql-action
+  v4.39.5。
+- 引擎依赖组默认含 openvino==2026.4.1（CPU 即可导出）；TensorRT 保持
+  可选，安装说明统一装进引擎环境；requirements-engine 与主依赖组钉版
+  同步。
+- CI 新增 web 前端 job（typecheck / lint / build + Playwright E2E）；
+  pip-audit 维持报告制。
+
+### 安全
+
+- defectgen 异常回显稳定化：降级与批量失败的 notes 只保留异常类型名，
+  错误细节只写日志，批次载荷不再携带 traceback；service 与 defectgen
+  补信任边界注释。CodeQL 19 条告警全部收口（4 条修复关闭、15 条附
+  理由处置）。
+
+### 测试
+
+- 测试矩阵扩至 46 个模块（41 领域 + tests/modules 5 行为锁）+ web 前端
+  E2E；新增冻结页基线、壳层零 ML 扫描、跨语言样式对账、桥契约对账
+  守卫；i18n 935 站点 / 1916 键 / A 类 0。
+
 ## [0.8.6] - 2026-12-03
 
 > 主题：安全纵深批。权重加载全面去 pickle 化、训练架构子进程化与互斥闸、
