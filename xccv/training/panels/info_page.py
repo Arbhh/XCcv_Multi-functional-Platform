@@ -7,31 +7,56 @@ rotate90 守卫、免训练范式 UI 适配。
 """
 
 import logging
+
 log = logging.getLogger(__name__)
 
 import random
 from pathlib import Path
+
 import cv2
 from PyQt5.QtCore import Qt, QThread, pyqtSignal
 from PyQt5.QtGui import QImage, QPixmap
 from PyQt5.QtWidgets import (
-    QCheckBox, QFileDialog, QFormLayout, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QCheckBox,
+    QFileDialog,
+    QFormLayout,
+    QFrame,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
 )
+
 from ...engine.dataset import IMAGE_EXTS
 from ...engine.dataset.base import TaskType
 from ...engine.dataset.reader import scan_classification_dataset, scan_labelme_dataset
 from ...engine.io_utils import imread_unicode
 from ...gui_utils import auto_cleanup_thread
 from ...i18n import tr
-from ..charts import ConfusionMatrixCanvas, DistributionCanvas, SplitDonutCanvas
+from ...ui_widgets import load_prefs, toast
+from ..charts import DistributionCanvas, SplitDonutCanvas
 from ..dataset_stats import collect_stats
 from ..dialogs import CollapsibleSection, DevOptionsDialog, HealthReportDialog, ReportRow
-from ..project import (Project, create_project, delete_project, list_projects, load_project, save_project)
-from ...ui_widgets import Badge, HoverCard, load_prefs, relative_time, save_prefs, toast
-from .common import (
-    AUGMENT_ROWS, DEFAULT_LR, _PRESET_DEFS, _PRESET_DEFS_FREE, _Spin, _DoubleSpin, _Combo, _PreflightWorker, _cuda_available,
+from ..project import (
+    save_project,
 )
-
+from .common import (
+    _PRESET_DEFS,
+    _PRESET_DEFS_FREE,
+    AUGMENT_ROWS,
+    DEFAULT_LR,
+    _Combo,
+    _cuda_available,
+    _DoubleSpin,
+    _PreflightWorker,
+    _Spin,
+)
 
 # ============================================================
 # 页面方法（自 training_window.py 逐行搬运，语义不变）
@@ -160,7 +185,7 @@ class InfoPageMixin:
             self.augment_controls[op] = (check, spins)
         resize_check, resize_spins = self.augment_controls["resize"]
         resize_check.stateChanged.connect(self._refresh_input_size_hint)
-        # 预览刷新已在上方循环按行接线（V0.7.1 起全算子）；此处只保留
+        # 预览刷新已在上方循环按行接线（全算子）；此处只保留
         # 训练输入尺寸提示。注意接线必须用 lambda 隔离：直接连接会把
         # stateChanged/valueChanged 的整数实参漏进
         # _refresh_augment_preview(new_image=…) 形参（非 0 即真），
@@ -203,7 +228,7 @@ class InfoPageMixin:
         grid.addWidget(pv_box, len(AUGMENT_ROWS) + 1, 0, 1, 12)  # 跨全部列
         lay.addWidget(g3)
 
-        # 训练参数（Quick/专家双轨，默认快速档 6 核心参数；「专家模式」
+        # 训练参数（Quick/专家双轨：默认快速档 6 核心参数；「专家模式」
         # 展开现有完整折叠表单；顶部三张预设卡一键套用并联动智能推荐；
         # 预算实时摘要明确暂缓）
         g4 = QGroupBox("训练参数")
@@ -469,7 +494,7 @@ class InfoPageMixin:
         self.q_lr.setRange(0.000001, 1.0)
         self.q_lr.setSingleStep(0.0001)
         self.q_device = _Combo()   # 条目在 _fill_quick_controls 与 par_device 同步
-        self.q_kshot = _Spin()      # 免训练范式行（V0.7.4 一.1）：free 显示
+        self.q_kshot = _Spin()      # 免训练范式行：free 显示
         self.q_kshot.setRange(1, 12)
         self.q_augcount = _Spin()
         self.q_augcount.setRange(0, 60)
@@ -577,9 +602,9 @@ class InfoPageMixin:
             "学习率", self.q_lr, "", badge_key="lr")
         qgrid.addWidget(self._quick_lr_row, 2, 0)
         self._sync_quick_size()
-        qgrid.addWidget(self._quick_row("输入尺寸", self.q_size, "",  # noqa: E501
+        qgrid.addWidget(self._quick_row("输入尺寸", self.q_size, "",
                                         badge_key="size"), 2, 1)
-        # 免训练范式行（V0.7.4 一.1）：free 模式显示，epoch 模式隐藏
+        # 免训练范式行：free 模式显示，epoch 模式隐藏
         self._quick_kshot_row = self._quick_row(
             "支持集张数", self.q_kshot, "张", badge_key="k_shot")
         qgrid.addWidget(self._quick_kshot_row, 3, 0)
@@ -881,7 +906,7 @@ class InfoPageMixin:
         for w in (self.lbl_kshot, self.par_kshot, self.lbl_augcount,
                   self.par_augcount):
             w.setVisible(kshot)
-        # Quick 档免训练适配（V0.7.4 bug-优化项一.1）：不再强制切专家档——
+        # Quick 档免训练适配：不再强制切专家档——
         # 隐藏轮次/批量/学习率行、显示支持集张数/增强样本数行、预设卡换
         # 免训练语义（k-shot 模型）；非 k-shot 的免训练模型无卡可换（隐藏）
         if getattr(self, "quick_panel", None) is not None:
@@ -1003,7 +1028,7 @@ class InfoPageMixin:
             def run(self):
                 try:
                     self.done.emit(collect_stats(task, dataset_dir))
-                except Exception as e:
+                except Exception as e:  # noqa: BLE001  统计失败经 failed 信号上报
                     log.debug("数据集统计线程失败（failed 信号上报）: %s", e)
                     self.failed.emit(f"{e}")
 
@@ -1023,7 +1048,6 @@ class InfoPageMixin:
         total = stats.n_images + n_ok
         ok_part = ""
         if n_ok and total:
-            pct = n_ok / total
             ok_part = f"，{tr('OK 负样本')} {n_ok} {tr('张')}"
         # 忽略区域计数可见（与数据体检提示同口径）
         n_ign = getattr(stats, "n_ignore", 0)
@@ -1043,7 +1067,7 @@ class InfoPageMixin:
             float(getattr(self.project, "train_ratio", 0.0) or 0.0),
             float(self.project.val_ratio or 0.0))
     def _refresh_split_canvas(self, *_):
-        """训练集/验证集比例变动 → 环状图按新参数即时重绘（V0.7.1）。"""
+        """训练集/验证集比例变动 → 环状图按新参数即时重绘。"""
         counts = getattr(self, "_split_counts", None)
         if not counts or not hasattr(self, "par_train_ratio"):
             return   # 统计未就绪（项目刚打开）：统计完成后会刷一次
@@ -1144,9 +1168,6 @@ class InfoPageMixin:
         return rotate_guard_decision(ops, self.project.augment_probs, aspects)
     def _dataset_samples_for_guard(self):
         """守卫用的样本元信息（宽高来自标注 JSON / 目录扫描，不解码图片）。"""
-        from ...engine.dataset.base import TaskType
-        from ...engine.dataset.reader import scan_classification_dataset, \
-            scan_labelme_dataset
 
         d = Path(self.project.dataset_dir)
         if not d.is_dir():
@@ -1159,8 +1180,8 @@ class InfoPageMixin:
                 return samples
             samples, _, _ = scan_labelme_dataset(d)
             return samples
-        except Exception:
-            return []  # 扫描失败交由训练线程的既有校验兜底
+        except Exception:  # noqa: BLE001  扫描失败交由训练线程的既有校验兜底
+            return []
     def _resolve_rotate_guard(self, guard: tuple) -> bool:
         """rotate90 守卫弹窗：True=已按建议写回配置可继续训练；False=用户取消。
 
@@ -1228,7 +1249,7 @@ def rotate_guard_decision(ops: dict, probs: dict, aspects: set) -> tuple | None:
 
 # ---- Cython 编译态槽包装：mixin 方法经继承进入窗口类，编译态同样需要
 # 参数裁剪包装（见 xccv/qt_slots.py；幂等）----
-from xccv.qt_slots import apply_auto_slot_class  # noqa: E402
+from xccv.qt_slots import apply_auto_slot_class
 
 apply_auto_slot_class(InfoPageMixin)
 

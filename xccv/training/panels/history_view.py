@@ -7,23 +7,26 @@
 """
 
 import logging
+
 log = logging.getLogger(__name__)
 
 import math
 import shutil
 from datetime import datetime
 from pathlib import Path
+
 import pyqtgraph as pg
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QBrush, QColor, QIcon
 from PyQt5.QtWidgets import QListWidgetItem, QMessageBox, QTableWidgetItem
-from ...i18n import tr
-from ..runs import RunRecord, format_duration, scan_runs, STATUS_COLOR
-from ...ui_widgets import Badge, HoverCard, load_prefs, relative_time, save_prefs, toast
-from .common import (
-    _CURVE_COLORS, _status_dot_icon,
-)
 
+from ...i18n import tr
+from ...ui_widgets import relative_time
+from ..runs import STATUS_COLOR, RunRecord, format_duration, scan_runs
+from .common import (
+    _CURVE_COLORS,
+    _status_dot_icon,
+)
 
 # ============================================================
 # 页面方法（自 training_window.py 逐行搬运，语义不变）
@@ -143,7 +146,7 @@ class HistoryViewMixin:
             self._update_per_class_table(m)  # 历史详情逐类表
             self.btn_delete_run.setEnabled(True)
     def _update_progress(self, done: int, planned: int):
-        pct = int(round(100 * min(done, planned) / planned)) if planned else 0
+        pct = round(100 * min(done, planned) / planned) if planned else 0
         self.progress_bar.setValue(pct)
         self.progress_bar.setFormat(
             f"%p%　{tr('第')} {done} / {planned} {tr('轮')}" if planned else "%p%")
@@ -220,7 +223,7 @@ class HistoryViewMixin:
         if label is None:
             return
         if frac >= 0:
-            pct = int(round(100 * max(0.0, min(frac, 1.0))))
+            pct = round(100 * max(0.0, min(frac, 1.0)))
             text = f"{text}　{pct}%"
         label.setText(text)
         label.setVisible(bool(text))
@@ -237,7 +240,7 @@ class HistoryViewMixin:
         if getattr(self, "_train_mode", "epoch") == "free":
             e, bi, nb = (self._latest_progress or (1, 0, 1))
             frac = ((max(int(e), 1) - 1) + (bi / nb if nb else 1.0)) / 3.0
-            self.progress_bar.setValue(int(round(100 * min(frac, 1.0))))
+            self.progress_bar.setValue(round(100 * min(frac, 1.0)))
             stage_names = {1: "特征抽取与建库", 2: "标定", 3: "验证评估"}
             sname = stage_names.get(int(e), "")
             eta = ""
@@ -257,7 +260,7 @@ class HistoryViewMixin:
             e, bi, nb = self._latest_progress
             frac = max(frac, ((e - 1) + (bi / nb if nb else 1.0)) / planned)
             done = max(done, e)
-        self.progress_bar.setValue(int(round(100 * min(frac, 1.0))))
+        self.progress_bar.setValue(round(100 * min(frac, 1.0)))
         eta = ""
         if 0.02 <= frac < 1.0 and self._live_start_dt is not None:
             elapsed = (datetime.now() - self._live_start_dt).total_seconds()
@@ -275,7 +278,7 @@ class HistoryViewMixin:
             free_b, total_b = torch.cuda.mem_get_info()
             used = (total_b - free_b) / 2**30
             self.gpu_mem.setText(f"{tr('GPU 显存')} {used:.1f} / {total_b / 2**30:.1f} GB")
-        except Exception:
+        except Exception:  # noqa: BLE001  显存查询失败仅隐藏标签
             log.debug("GPU 显存查询失败（隐藏显存标签）")
             self.gpu_mem.setText("")
     def _on_epoch(self, epoch: int, logs: dict):
@@ -485,7 +488,7 @@ class HistoryViewMixin:
 
 # ---- Cython 编译态槽包装：mixin 方法经继承进入窗口类，编译态同样需要
 # 参数裁剪包装（见 xccv/qt_slots.py；幂等）----
-from xccv.qt_slots import apply_auto_slot_class  # noqa: E402
+from xccv.qt_slots import apply_auto_slot_class
 
 apply_auto_slot_class(HistoryViewMixin)
 
