@@ -3252,21 +3252,37 @@ class MainWindow(QtWidgets.QMainWindow):
             self._file_order.append(filename)
             return item
 
-        # XCcv：根目录图片作为顶层节点；子文件夹显示为可展开节点（默认收起）
+        # XCcv：根目录图片作为顶层节点；子文件夹按层级建节点（默认收起，
+        # 用户逐级展开）——不可平铺到顶层，否则多层目录"直接跳到含图目录"、
+        # 中间层级丢失
         groups: dict = {}
         for filename in filenames:
             rel_dir = osp.dirname(osp.relpath(filename, dirpath))
             groups.setdefault("" if rel_dir in (".", "") else rel_dir, []).append(filename)
+        folder_items: dict = {}
+
+        def _folder_chain(rel_dir):
+            item = folder_items.get(rel_dir)
+            if item is not None:
+                return item
+            parent_rel = osp.dirname(rel_dir)
+            item = QtWidgets.QTreeWidgetItem([osp.basename(rel_dir)])
+            item.setFlags(Qt.ItemIsEnabled)
+            if parent_rel in (".", ""):
+                self.fileListWidget.addTopLevelItem(item)
+            else:
+                _folder_chain(parent_rel).addChild(item)
+            folder_items[rel_dir] = item
+            return item
+
         for filename in groups.get("", []):
             self.fileListWidget.addTopLevelItem(_make_file_item(filename))
         for rel_dir in sorted(groups):
             if rel_dir == "":
                 continue
-            folder_item = QtWidgets.QTreeWidgetItem([osp.basename(rel_dir)])
-            folder_item.setFlags(Qt.ItemIsEnabled)
-            self.fileListWidget.addTopLevelItem(folder_item)
+            parent = _folder_chain(rel_dir)
             for filename in groups[rel_dir]:
-                folder_item.addChild(_make_file_item(filename))
+                parent.addChild(_make_file_item(filename))
         self.openNextImg(load=load)
 
     def _label_file_has_content(self, label_file):

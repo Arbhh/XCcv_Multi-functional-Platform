@@ -24,9 +24,15 @@ SAM 预测器，编码走 GPU/CPU 均可，与训练/推理共用同一依赖，
 
 线程纪律：编码/解码在【工作线程】执行（画布悬停预览由 QTimer 节流 + 后台线程；
 批量预标注走 QThread）——同一 predictor 并发调用不安全，加 threading.Lock。
+
+推理承载迁移：_backend_mode() 路由——壳层无 torch 时全部推理
+经 xccv.annotation.sam_worker（引擎子进程，jobs 托管），本模块保留的
+引擎类同时是 worker 侧实现与 direct（进程内）基准路径；osam 形状契约
+与对外函数签名零变化。
 """
 
 import logging
+
 log = logging.getLogger(__name__)
 import itertools
 import threading
@@ -42,6 +48,28 @@ import numpy as np
 from ..engine.offline import WEIGHTS_DIR
 
 _WEIGHTS_DIR = WEIGHTS_DIR / "sam"
+
+
+def _backend_mode() -> str:
+    """SAM 推理承载：worker=引擎子进程（壳层无 torch 的缺省）；direct=进程内。
+
+    torch 可导入（引擎进程/自带 torch 的冻结态）自动走 direct（进程内
+    引擎，也是延迟对照的基准路径）；无 torch 的壳层走 worker（引擎子
+    进程承载）。XCCV_SAM_BACKEND=worker|direct 显式覆盖。
+    """
+    import importlib.util
+    import os
+
+    env = os.environ.get("XCCV_SAM_BACKEND", "").strip().lower()
+    if env in ("worker", "direct"):
+        return env
+    if importlib.util.find_spec("torch") is not None:
+        return "direct"
+    try:
+        from ..app_paths import engine_python
+    except Exception:  # noqa: BLE001  独立测试环境无应用层时按 direct 降级
+        return "direct"
+    return "worker" if engine_python() else "direct"
 
 # 权重注册（name 与 labelme config `ai.default` 对齐的显示名见 TITLES）
 _MODELS = [
@@ -181,7 +209,6 @@ _ENGINES: dict = {}               # weights path -> predictor（进程内缓存�
 # 小目标在窗内放大 2 倍即可被正确分割。
 _ZOOM_TRIGGER = 0.05   # 全图最佳掩膜 bbox 面积占比超过阈值→触发裁剪重解（单锚偶取全图主体，更积极走裁剪重解）
 _ZOOM_WIN = 256        # 裁剪窗边长（原图像素；SAM 输入 1024→4 倍放大，利于 4~10px 小目标）
-_ZOOM_KEEP = 0.7    # 窗内占比过半即保留全图结果 → 收紧为 0.7      # 窗内最佳掩膜占窗比超过→目标本就是大块，保留全图结果
 _LAST_RGB: dict = {}   # weights -> 最近编码原图（_engine_by_name 每次
                        # 返回新包装实例，原图必须挂模块级才能跨实例共享）
 
@@ -202,6 +229,15 @@ def set_progress_hook(fn) -> None:
     _PROGRESS_HOOK = fn
 
 
+def shutdown_sam_backend() -> None:
+    """回收 SAM 引擎子进程（worker 路由；direct 路由为空操作）。"""
+    if _backend_mode() != "worker":
+        return
+    from .sam_session import shutdown_sam_session
+
+    shutdown_sam_session()
+
+
 def _hook_notify(text: str, frac=None) -> None:
     fn = _PROGRESS_HOOK
     if fn is None:
@@ -210,6 +246,27 @@ def _hook_notify(text: str, frac=None) -> None:
         fn(text, frac)
     except Exception:  # noqa: BLE001  进度回调异常不影响下载主流程
         log.warning("下载进度回调异常", exc_info=True)
+
+
+def _model_entry(name: str) -> dict | None:
+    """档位名 → 权重注册表条目（未知档位返回 None）。"""
+    for m in _MODELS:
+        if m["name"] == name:
+            return m
+    return None
+
+
+def _ensure_weights_ready(m: dict) -> bool:
+    """权重就绪检查；缺失时经统一下载器补齐后复检（纯 I/O，无 torch）。"""
+    def _ready() -> bool:
+        p = _WEIGHTS_DIR / m["file"]
+        return p.is_file() and (m.get("file2") is None
+                                or (_WEIGHTS_DIR / m["file2"]).is_file())
+
+    if _ready():
+        return True
+    _ensure_sam_files(m)
+    return _ready()
 
 
 def available_models() -> list:
@@ -691,8 +748,6 @@ class _EfficientSamOnnx:
     解码输出 (1,1,3,H,W) 三候选 + scores——按分数 argmax 取最佳。"""
 
     def __init__(self, name: str, encoder: str, decoder: str):
-        import onnxruntime as _ort
-
         self.name = name
         self._encoder_path = encoder
         self._decoder_path = decoder
@@ -828,8 +883,24 @@ def get_model_type_by_name(name: str, notify=None):
     """canvas.initializeAiModel：`osam.apis.get_model_type_by_name(name)()`。
 
     notify(text, frac)：权重缺失接管下载的进度回调（后台线程内调用；
-    未显式传入时回落到 set_progress_hook 注册的全局进度钩子）。"""
+    未显式传入时回落到 set_progress_hook 注册的全局进度钩子）。
+    worker 路由（壳层无 torch 缺省）：权重缺失先经统一下载器补齐，
+    再由引擎子进程建引擎并预热，返回远程引擎包装——osam 契约不变。
+    """
     cb = notify or _hook_notify
+    if _backend_mode() == "worker":
+        m = _model_entry(name)
+        if m is None:
+            raise ValueError(f"AI 模型「{name}」不可用：未知档位")
+        if not _ensure_weights_ready(m):
+            raise ValueError(
+                f"AI 模型「{name}」不可用：权重缺失。请将权重放到 "
+                f"{weights_dir()} 下（sam2.1_t.pt / mobile_sam.pt），"
+                "或换用已就绪的档位。")
+        from .sam_session import remote_load_model
+
+        eng = remote_load_model(name, notify=cb)
+        return lambda: eng
     eng = _engine_by_name(name, cb)
     if eng is None:
         raise ValueError(
@@ -850,6 +921,16 @@ def get_model_type_by_name(name: str, notify=None):
 def decode_points(name: str, image_bgr: np.ndarray, points, labels,
                   multimask: bool = True):
     """便捷入口（批量预标注/测试用）：一次编码 + 一次解码，返回 Annotation。"""
+    if _backend_mode() == "worker":
+        m = _model_entry(name)
+        if m is None or not _ensure_weights_ready(m):
+            raise ValueError(f"AI 模型「{name}」不可用（权重缺失，见 available_models）")
+        from .sam_session import remote_encode_decode
+
+        return remote_encode_decode(
+            name,
+            image_bgr[..., ::-1] if image_bgr.ndim == 3 else image_bgr,
+            np.asarray(points, dtype=float), list(labels), multimask)
     eng = _engine_by_name(name, _hook_notify)
     if eng is None:
         raise ValueError(f"AI 模型「{name}」不可用（权重缺失，见 available_models）")
@@ -861,6 +942,27 @@ def decode_points(name: str, image_bgr: np.ndarray, points, labels,
 
 def generate(request: GenerateRequest) -> GenerateResponse:
     """canvas._update_shape_with_sam：`osam.apis.generate(request)`。"""
+    if _backend_mode() == "worker":
+        from .sam_session import annotation_from_payload, remote_encode_image, \
+            sam_session
+
+        ses = sam_session()
+        emb = request.image_embedding
+        if emb is None and request.image is not None:
+            emb = remote_encode_image(request.model, request.image)
+        if emb is None:
+            raise ValueError("generate 需要 image_embedding 或 image")
+        pts = list(request.prompt.points or [])
+        if not pts:
+            return GenerateResponse(annotations=[])
+        data = ses.call(
+            "decode", seq=int((emb.meta or {}).get("seq", -1)),
+            points=[[float(p[0]), float(p[1])] for p in pts],
+            labels=[int(v) for v in
+                    (request.prompt.point_labels or [1] * len(pts))],
+            multimask=True, params=dict(_PARAMS), timeout=600.0)
+        ann = annotation_from_payload(data)
+        return GenerateResponse(annotations=[ann] if ann is not None else [])
     eng = _engine_by_name(request.model, _hook_notify)
     if eng is None:
         raise ValueError(f"AI 模型「{request.model}」不可用（权重缺失）")
@@ -876,6 +978,15 @@ def generate(request: GenerateRequest) -> GenerateResponse:
 
 def decode_best(name: str, image_rgb: np.ndarray, points, labels) -> np.ndarray | None:
     """canvas 悬停预览用：返回最佳掩码（H, W）bool 或 None。"""
+    if _backend_mode() == "worker":
+        m = _model_entry(name)
+        if m is None or not _ensure_weights_ready(m):
+            return None
+        from .sam_session import remote_encode_decode
+
+        ann = remote_encode_decode(name, image_rgb,
+                                   np.asarray(points, dtype=float), list(labels))
+        return None if ann is None else ann.mask
     eng = _engine_by_name(name)
     if eng is None:
         return None

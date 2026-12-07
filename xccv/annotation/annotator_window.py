@@ -15,9 +15,12 @@ if __name__ == "__main__":  # -m 直启先亮加载中界面，再做下方重�
     early_splash("annotation", "标注平台")
 
 import logging
+
 log = logging.getLogger(__name__)
 import os
 import sys
+
+from xccv.ui_widgets import window_icon
 
 from ..gui_utils import ensure_console_streams
 
@@ -37,11 +40,9 @@ def build_window(dataset=None):
 
         window.enableKeepPrevScale(
             bool(load_prefs().get("keep_prev_scale", False)))
-    except Exception:  # noqa: BLE001  偏好读取失败走默认
+    except Exception:
         log.warning("标注偏好读取失败，走默认设置", exc_info=True)
-    from PyQt5.QtGui import QIcon
-    from ..ui_style import icon_path
-    window.setWindowIcon(QIcon(str(icon_path("annotation.png"))))
+    window.setWindowIcon(window_icon("annotation.png"))
     # v0.5.4 状态栏分层：标注平台徽章（labelme 子目录，从外部挂）
     from ..status_bus import attach_platform_status
 
@@ -59,10 +60,27 @@ def build_window(dataset=None):
         act_stats.triggered.connect(
             lambda: _open_stats_dialog(window))
         menu.addAction(act_stats)
-    except Exception:  # noqa: BLE001  菜单挂载失败不影响标注主功能
+    except Exception:
         log.warning("标注统计菜单挂载失败", exc_info=True)
     if dataset:
         window.importDirImages(dataset, load=True)
+    # SAM 引擎子进程随窗口关闭回收（标注壳层零 ML，退出即释放
+    # 引擎侧显存/内存；有批量子进程时由其自身的窗口收尾）
+    try:
+        _prev_close = window.closeEvent
+
+        def _close_event(ev):
+            try:
+                from .ai_assist import shutdown_sam_backend
+
+                shutdown_sam_backend()
+            except Exception:
+                log.debug("SAM 会话回收跳过", exc_info=True)
+            _prev_close(ev)
+
+        window.closeEvent = _close_event
+    except Exception:
+        log.warning("SAM 会话回收钩子挂载失败", exc_info=True)
     return window
 
 
