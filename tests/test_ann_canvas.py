@@ -17,7 +17,7 @@
 
 # == 来源模块：test_v06_annotation ==
 # -*- coding: utf-8 -*-
-"""V0.6 Phase 5 标注平台大改测试：JSON 瘦身 / AI 引擎契约 / 智能多边形与画笔画布 / 批量预标注。
+"""标注平台大改测试：JSON 瘦身 / AI 引擎契约 / 智能多边形与画笔画布 / 批量预标注。
 
 权重相关的引擎实测冒烟标注 `@unittest.skipUnless(weights_ready(), ...)`（有权重才跑）。
 """

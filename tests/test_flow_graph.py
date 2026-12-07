@@ -596,7 +596,7 @@ class RegionPickerJsTest(unittest.TestCase):
 # -*- coding: utf-8 -*-
 """主界面流程图页（FlowPage，新版流程图界面）行为锁：载入/新建/打包/解包/画布。
 
-背景（V0.7.5 规范化）：旧版独立编辑器 FlowGraphMainWindow 弃用归档，
+背景（规范化批）：旧版独立编辑器 FlowGraphMainWindow 弃用归档，
 本文件从旧窗口行为锁整体重定向到新版 FlowPage；跳转链路（复盘页 →
 主界面流程图页）以 open_flow_file 公共 API + home_jump 接收为口径。
 """

@@ -13,6 +13,7 @@
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -993,7 +994,7 @@ class TrainingWaitDialogTest(unittest.TestCase):
             time.sleep(0.02)
         self.assertTrue(self._banner_gone(banner, host))  # 时长到后隐藏
 
-# == V0.8.6：训练互斥闸 / 训练子进程托管 / 协议与端到端 ==
+# == 训练互斥闸 / 训练子进程托管 / 协议与端到端 ==
 import json as _json
 import os as _os
 from unittest import mock as _mock
@@ -1060,20 +1061,40 @@ class TrainProcProtocolTest(unittest.TestCase):
         self.assertEqual(got["batch"], (3, 7, 10))
         self.assertEqual(got["status"], ("装配数据", -1.0))   # frac=None → 不确定
 
-    def test_drain_parses_buffered_done(self):
+    def test_on_finished_foreign_thread_defers_timer_stop(self):
+        """_on_finished 在外部线程调用时经 _cleanupUi 队列投递。
+
+        真实 QTimer 禁止跨线程操作——跨线程 emit 走队列连接，stop 只在
+        事件循环处理（UI 线程）后发生，而非 _on_finished 内直接调。
+        """
+        from PyQt5.QtCore import QCoreApplication
+
+        app = QCoreApplication.instance() or QCoreApplication([])
+        p = self._make_proc()
+        timer = _mock.MagicMock()
+        p._grace_timer = timer
+        p._result = (True, "", {})
+        th = threading.Thread(target=p._on_finished, args=(0,),
+                              name="sim-pump")
+        with _mock.patch("xccv.training.train_proc.release_lock"):
+            th.start()
+            th.join()
+            timer.stop.assert_not_called()   # 外部线程 emit = 队列投递
+            app.processEvents()   # 事件循环（UI 线程）处理后才 stop
+        timer.stop.assert_called_once()
+        self.assertIsNone(p._grace_timer)
+
+    def test_done_result_collected_then_finished_emits(self):
         p = self._make_proc()
         results = []
         p.train_finished.connect(lambda ok, msg, m: results.append((ok, msg, m)))
-        line = _json.dumps({"event": "done", "ok": True, "message": "",
-                            "metrics": {"final_val_top1": 0.9}}) + "\n"
-        # 模拟 QProcess 缓冲（无真实子进程：预置 _buf 后排水收尾）
-        p._buf = "前导噪音行\n" + line
-        proc = _mock.MagicMock()
-        proc.readAllStandardOutput.return_value = b""
-        proc.exitCode.return_value = 0
-        p._proc = proc
+        # 协议 v1：done 事件先聚合 _result（事件泵逐行解析），
+        # 进程退出时 on_finished 上报
+        p._dispatch(_json.loads(_json.dumps(
+            {"event": "done", "ok": True, "message": "",
+             "metrics": {"final_val_top1": 0.9}})))
         with _mock.patch("xccv.training.train_proc.release_lock"):
-            p._on_finished(0, 0)
+            p._on_finished(0)
         self.assertEqual(len(results), 1)
         self.assertTrue(results[0][0])
         self.assertEqual(results[0][2].get("final_val_top1"), 0.9)
@@ -1082,14 +1103,10 @@ class TrainProcProtocolTest(unittest.TestCase):
         p = self._make_proc()
         results = []
         p.train_finished.connect(lambda ok, msg, m: results.append((ok, msg, m)))
-        proc = _mock.MagicMock()
-        proc.readAllStandardOutput.return_value = b""
-        proc.exitCode.return_value = 3
-        p._proc = proc
         released = []
         with _mock.patch("xccv.training.train_proc.release_lock",
                          side_effect=lambda: released.append(True)):
-            p._on_finished(3, 0)
+            p._on_finished(3)   # 无 done 事件 = 异常退出（崩溃/被杀）
         self.assertEqual(len(results), 1)
         self.assertFalse(results[0][0])
         self.assertIn("异常退出", results[0][1])

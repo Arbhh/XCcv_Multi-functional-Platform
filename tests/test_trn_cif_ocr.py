@@ -341,7 +341,7 @@ class CollectStatsAnomalyTest(unittest.TestCase):
             self.assertEqual(stats.n_labeled, 0)
 
 # == 来源模块：test_v07_a1_anomaly ==
-"""V0.7 A1：无监督异常检测（PatchCore-lite）回归锁。
+"""无监督异常检测（PatchCore-lite）回归锁。
 
 合成数据（纯噪声纹理 OK vs 同纹理+亮块 NG）+ 真实 resnet18 离线权重：
 训练收敛 → OK 分低 NG 分高 → 异常区命中。CPU 跑得动（image_size 128）。
@@ -489,7 +489,7 @@ class ScoreUtilsTest(unittest.TestCase):
         self.assertEqual(image_ap([1, 2], []), 0.0)
 
 # == 来源模块：test_v07_a2_ocr ==
-"""V0.7 A2：OCR 字符识别（CRNN+CTC）回归锁。
+"""OCR 字符识别（CRNN+CTC）回归锁。
 
 合成数据：PIL 默认字体在固定位置画文本 + 同位置 rectangle 标注
 （label=字符串内容）。小字符集 + 固定渲染，短训练可记忆——

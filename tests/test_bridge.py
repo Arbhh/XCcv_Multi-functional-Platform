@@ -1,0 +1,558 @@
+"""桥层（Web 页面 ↔ 本地应用）回归：命令目录、后端分发、开发态服务、
+推理会话自检与前后端契约快照。"""
+
+import http.client
+import json
+import socket
+import sys
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO))
+
+from xccv.bridge import BridgeBackend, catalog
+from xccv.bridge.errors import BridgeError
+from xccv.jobs import JobRunner
+from xccv.sessions import InferSession, SessionError
+
+SNAPSHOT = REPO / "webapp" / "src" / "bridge" / "commands.json"
+
+
+class _FakeSession:
+    """推理会话替身：记录请求，按脚本回结果。"""
+
+    def __init__(self):
+        self.calls = []
+        self.info = None
+        self.active = False
+        self._listeners = []
+
+    def add_status_listener(self, fn):
+        self._listeners.append(fn)
+        return lambda: None
+
+    def call(self, cmd, timeout=None, **args):
+        self.calls.append((cmd, args))
+        if cmd == "load":
+            self.info = {"name": Path(args["path"]).name, "classes": ["a"]}
+            self.active = True
+            return dict(self.info)
+        if cmd == "unload":
+            self.info, self.active = None, False
+            return {}
+        return {}
+
+    def send(self, cmd, *, on_done=None, on_progress=None, channel=None,
+             timeout=None, **args):
+        self.calls.append((cmd, args))
+        return "rid-1"
+
+    def stop(self, graceful=True, grace_sec=None):
+        self.calls.append(("stop", {}))
+
+
+def _handle_blocking(backend, cmd, args=None, req_id="r1",
+                     shutdown_after=True):
+    box = {}
+    done = threading.Event()
+
+    def _respond(env):
+        box["env"] = env
+        done.set()
+
+    backend.handle(req_id, cmd, args or {}, _respond)
+    done.wait(10)
+    if shutdown_after:
+        backend.shutdown()   # 单命令场景：跑完即收，防线程池泄漏
+    return box["env"]
+
+
+class BridgeCatalogTest(unittest.TestCase):
+    def test_every_spec_has_handler_and_unique_names(self):
+        specs = catalog.all_specs()
+        self.assertGreaterEqual(len(specs), 20)
+        names = [s.name for s in specs]
+        self.assertEqual(names, sorted(names))
+        self.assertEqual(len(names), len(set(names)))
+        for spec in specs:
+            self.assertIsNotNone(catalog.handler(spec.name), spec.name)
+            self.assertIn(spec.name.split(".")[0],
+                          ("system", "image", "project", "testing", "review"))
+
+    def test_duplicate_registration_rejected(self):
+        with self.assertRaises(ValueError):
+            @catalog.command("system.bootstrap")
+            def _dup(be, args):
+                return {}
+
+    def test_contract_snapshot_matches_webapp(self):
+        """前后端契约对账：目录快照与 webapp 侧 commands.json 逐项一致。"""
+        self.assertTrue(SNAPSHOT.is_file(), "缺少 webapp/src/bridge/commands.json")
+        with open(SNAPSHOT, encoding="utf-8") as fh:
+            expected = json.load(fh)
+        actual = json.loads(json.dumps(catalog.snapshot()))
+        self.assertEqual(actual, expected,
+                         "桥命令目录与 webapp 契约快照不一致（重新生成快照）")
+
+
+class BridgeBackendTest(unittest.TestCase):
+    def setUp(self):
+        self.session = _FakeSession()
+        self.backend = BridgeBackend(runner=JobRunner(mem_limit_mb=0),
+                                     session=self.session)
+
+    def tearDown(self):
+        self.backend.shutdown()
+
+    def test_unknown_command_and_bad_args(self):
+        env = _handle_blocking(BridgeBackend(runner=JobRunner(mem_limit_mb=0),
+                                            session=_FakeSession()), "no.such")
+        self.assertFalse(env["ok"])
+        self.assertEqual(env["error"]["code"], "unknown_command")
+        be = BridgeBackend(runner=JobRunner(mem_limit_mb=0), session=_FakeSession())
+        env = _handle_blocking(be, "project.get", {})
+        self.assertEqual(env["error"]["code"], "bad_args")
+
+    def test_gui_command_without_hook_is_unsupported(self):
+        env = _handle_blocking(self.backend, "system.pick_dir", {})
+        self.assertEqual(env["error"]["code"], "unsupported")
+
+    def test_gui_hook_runs_on_calling_thread(self):
+        seen = {}
+
+        def _hook(args):
+            seen["thread"] = threading.current_thread().name
+            return {"path": "X:/demo"}
+        backend = BridgeBackend(runner=JobRunner(mem_limit_mb=0),
+                                session=_FakeSession())
+        backend.install_gui({"system.pick_dir": _hook})
+        env = _handle_blocking(backend, "system.pick_dir", {})
+        self.assertTrue(env["ok"])
+        self.assertEqual(env["data"], {"path": "X:/demo"})
+        self.assertEqual(seen["thread"], threading.current_thread().name)
+
+    def test_bootstrap_reports_host_and_catalog(self):
+        env = _handle_blocking(self.backend, "system.bootstrap")
+        self.assertTrue(env["ok"])
+        data = env["data"]
+        self.assertEqual(data["host"], "dev")
+        self.assertIn("testing.predict", data["commands"])
+        self.assertIn(data["lang"], ("zh", "en"))
+
+    def test_handler_error_and_bridge_error_codes(self):
+        @catalog.command("test.boom")
+        def _boom(be, args):
+            raise RuntimeError("x")
+        @catalog.command("test.busy")
+        def _busy(be, args):
+            raise BridgeError("busy", "正在运行")
+        try:
+            be = BridgeBackend(runner=JobRunner(mem_limit_mb=0),
+                               session=_FakeSession())
+            env = _handle_blocking(be, "test.boom")
+            self.assertEqual(env["error"]["code"], "internal")
+            be = BridgeBackend(runner=JobRunner(mem_limit_mb=0),
+                               session=_FakeSession())
+            env = _handle_blocking(be, "test.busy")
+            self.assertEqual(env["error"]["code"], "busy")
+        finally:
+            catalog._REGISTRY.pop("test.boom"), catalog._HANDLERS.pop("test.boom")
+            catalog._REGISTRY.pop("test.busy"), catalog._HANDLERS.pop("test.busy")
+
+    def test_predict_publishes_result_event_and_supersede(self):
+        events = []
+        off = self.backend.hub.subscribe(lambda n, d: events.append((n, d)))
+        self.addCleanup(off)
+        self.session.info = {"name": "best.pt"}
+
+        captured = {}
+
+        def _send(cmd, *, on_done=None, on_progress=None, channel=None,
+                  timeout=None, **args):
+            captured["on_done"] = on_done
+            captured["channel"] = channel
+            return "rid-9"
+
+        self.session.send = _send
+        env = _handle_blocking(self.backend, "testing.predict",
+                               {"path": "E:/p/a.jpg", "conf": 0.25, "iou": 0.2})
+        self.assertTrue(env["ok"])
+        self.assertEqual(env["data"], {"request_id": "rid-9"})
+        self.assertEqual(captured["channel"], "view")
+        captured["on_done"]({"detections": []}, None)
+        captured["on_done"](None, SessionError("取代", code="superseded"))
+        captured["on_done"](None, SessionError("挂了", code="engine"))
+        self.assertEqual([e[0] for e in events],
+                         ["testing.result", "testing.result"])
+        self.assertNotIn("data", events[1][1])
+
+    def test_predict_requires_loaded_model(self):
+        env = _handle_blocking(self.backend, "testing.predict",
+                               {"path": "E:/p/a.jpg", "conf": 0.25, "iou": 0.2})
+        self.assertEqual(env["error"]["code"], "bad_args")
+
+    def test_review_commands_need_state(self):
+        env = _handle_blocking(self.backend, "review.groups",
+                               {"thresholds": {}, "scope": "evaluated"})
+        self.assertEqual(env["error"]["code"], "bad_args")
+
+    def test_review_groups_sweep_metrics_pure_logic(self):
+        from xccv.bridge.handlers.review import ReviewState
+        from xccv.engine.metrics import batch_match as bm
+
+        tmp = REPO / "runs" / "_t_bridge_gt"
+        tmp.mkdir(parents=True, exist_ok=True)
+        img = tmp / "a.jpg"
+        gt = tmp / "a.json"
+        gt.write_text(json.dumps({"shapes": [
+            {"label": "defect", "shape_type": "rectangle",
+             "points": [[10, 10], [50, 50]]}]}), encoding="utf-8")
+        results = [
+            {"file": "a.jpg", "path": str(img), "detections": [
+                {"label": "defect", "score": 0.9, "bbox": [10, 10, 50, 50]},
+                {"label": "defect", "score": 0.2, "bbox": [100, 100, 140, 140]}]},
+            {"file": "b.jpg", "path": str(tmp / "b.jpg"), "detections": []},
+        ]
+        stats = bm.collect_match_stats(results, iou_thr=0.5)
+        self.backend.review = ReviewState(
+            {"results": results, "stats": stats, "classes": ["defect"],
+             "weights": str(tmp / "best.pt"), "conf": 0.25, "iou": 0.2})
+        self.backend.review.project_dir = str(tmp)
+        # 阈值 0.5：低分误检被滤掉 → 全命中；阈值 0.1：低分检出成过检
+        env = _handle_blocking(self.backend, "review.groups",
+                               {"thresholds": {"score": 0.5}, "scope": "evaluated"})
+        data = env["data"]
+        self.assertEqual([e["file"] for e in data["buckets"]["correct"]], ["a.jpg"])
+        self.assertEqual(data["buckets"]["over"], [])
+        self.assertEqual(data["counts"]["unjudged"], 1)      # b.jpg 无 GT
+        self.backend.shutdown()
+        self.backend = BridgeBackend(runner=JobRunner(mem_limit_mb=0),
+                                     session=self.session)
+        self.backend.review = ReviewState(
+            {"results": results, "stats": stats, "classes": ["defect"],
+             "weights": str(tmp / "best.pt"), "conf": 0.25, "iou": 0.2})
+        self.backend.review.project_dir = str(tmp)
+        env = _handle_blocking(self.backend, "review.groups",
+                               {"thresholds": {"score": 0.1}, "scope": "evaluated"})
+        self.assertEqual([e["file"] for e in env["data"]["buckets"]["over"]],
+                         ["a.jpg"])
+        for cmd, args, check in (
+                ("review.sweep", {"dim": "score", "scope": "evaluated"}, "xs"),
+                ("review.metrics", {"dim": "score", "thr": 0.5,
+                                    "scope": "evaluated"}, "precision"),
+                ("review.result", {"path": str(img), "thresholds": {"score": 0.5}},
+                 "passed"),
+                ("review.state", {}, "review")):
+            backend = BridgeBackend(runner=JobRunner(mem_limit_mb=0),
+                                    session=self.session)
+            backend.review = self.backend.review
+            env = _handle_blocking(backend, cmd, args)
+            self.assertTrue(env["ok"], f"{cmd}: {env}")
+            data = env["data"]
+            if check == "xs":
+                self.assertEqual(len(data["xs"]), 21)
+                self.assertEqual(len(data["series"]["correct"]), 21)
+            elif check == "precision":
+                self.assertAlmostEqual(data["precision"], 1.0)
+                self.assertAlmostEqual(data["recall"], 1.0)
+            elif check == "passed":
+                self.assertEqual(data["passed"], [True, False])
+            else:
+                self.assertEqual(data["review"]["images"], 2)
+        backend = BridgeBackend(runner=JobRunner(mem_limit_mb=0),
+                                session=self.session)
+        backend.review = self.backend.review
+        env = _handle_blocking(backend, "review.generate_flow", {"dims": {}})
+        self.assertEqual(env["error"]["code"], "bad_args")
+
+    def test_review_verdict_reflow_compare_contract(self):
+        """复判/回流/A-B 比对：命令契约与纯逻辑落盘（不 spawn 复推）。"""
+        from xccv.bridge.handlers.review import ReviewState
+        from xccv.engine.metrics import batch_match as bm
+
+        tmp = REPO / "runs" / "_t_bridge_verdict"
+        if tmp.exists():   # 复判.json 按路径持久化——上次跑的标记不得污染本跑
+            import shutil
+
+            shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir(parents=True, exist_ok=True)
+        img = tmp / "a.jpg"
+        gt = tmp / "a.json"
+        gt.write_text(json.dumps({"shapes": [
+            {"label": "defect", "shape_type": "rectangle",
+             "points": [[10, 10], [50, 50]]}]}), encoding="utf-8")
+        img.write_bytes(b"\x89PNG fake")
+        results = [
+            {"file": "a.jpg", "path": str(img), "width": 100, "height": 100,
+             "detections": [
+                 {"label": "defect", "score": 0.9, "bbox": [10, 10, 50, 50]},
+                 {"label": "defect", "score": 0.2, "bbox": [100, 100, 140, 140]}]},
+        ]
+        stats = bm.collect_match_stats(results, iou_thr=0.5)
+        be = BridgeBackend(runner=JobRunner(mem_limit_mb=0),
+                           session=self.session)
+        st = ReviewState({"results": results, "stats": stats,
+                          "classes": ["defect"], "weights": str(tmp / "best.pt"),
+                          "conf": 0.25, "iou": 0.2})
+        st.project_dir = str(tmp)
+        st.dataset_dir = str(tmp)
+        be.review = st
+
+        # 未判建议：有 GT 但低分检出未命中 → 建议过检（missed 优先、fp 次之）
+        env = _handle_blocking(be, "review.verdicts", {}, shutdown_after=False)
+        self.assertTrue(env["ok"])
+        self.assertEqual(env["data"]["stats"]["过检"]["count"], 1)
+        self.assertEqual(env["data"]["stats"]["正常"]["count"], 0)
+        # 标记正常 → 快照更新 + 复判文件落盘（项目目录/检出结果/）
+        env = _handle_blocking(be, "review.verdict",
+                               {"path": str(img), "status": "正常"},
+                               shutdown_after=False)
+        self.assertTrue(env["ok"], env)
+        self.assertEqual(env["data"]["by_path"][str(img)]["status"], "正常")
+        vpath = tmp / "检出结果" / "复判.json"
+        self.assertTrue(vpath.is_file())
+        on_disk = json.loads(vpath.read_text(encoding="utf-8"))
+        self.assertEqual(on_disk[str(img)]["status"], "正常")
+        # 清除标记（未判）→ 回到建议状态
+        env = _handle_blocking(be, "review.verdict",
+                               {"path": str(img), "status": "未判"},
+                               shutdown_after=False)
+        self.assertNotIn(str(img), env["data"]["by_path"])
+        # 回流：GT 同名 json → 原样复制到 待标注/
+        env = _handle_blocking(be, "review.reflow", {"paths": [str(img)]},
+                               shutdown_after=False)
+        self.assertTrue(env["ok"], env)
+        self.assertEqual(env["data"]["copied"], 1)
+        dst = tmp / "待标注"
+        self.assertTrue((dst / "a.jpg").is_file())
+        self.assertTrue((dst / "a.json").is_file())
+        # 回流未知图 → not_found
+        env = _handle_blocking(be, "review.reflow",
+                               {"paths": [str(tmp / "x.jpg")]},
+                               shutdown_after=False)
+        self.assertEqual(env["error"]["code"], "not_found")
+        # A/B 比对：B 权重缺失 → bad_args；未复盘时复判/比对同拒
+        env = _handle_blocking(be, "review.compare",
+                               {"weights_b": str(tmp / "no.pt")},
+                               shutdown_after=False)
+        self.assertEqual(env["error"]["code"], "bad_args")
+        be.review = None
+        for cmd, args in (("review.verdicts", {}),
+                          ("review.verdict", {"path": "x", "status": "正常"}),
+                          ("review.reflow", {"paths": ["x"]}),
+                          ("review.compare", {"weights_b": "w.pt"})):
+            env = _handle_blocking(be, cmd, args, shutdown_after=False)
+            self.assertEqual(env["error"]["code"], "bad_args", cmd)
+        be.shutdown()
+
+    def test_review_compare_busy_and_cache_key(self):
+        """A/B 比对在途互斥与缓存键就位（不实际复推）。"""
+        be = BridgeBackend(runner=JobRunner(mem_limit_mb=0),
+                           session=self.session)
+        be._compare_job = object()
+        self.assertTrue(be.compare_alive())
+        be._compare_job = None
+        self.assertFalse(be.compare_alive())
+        be._compare_cache[("b.pt", 0.25, 0.2, "ds")] = {}
+        self.assertIn(("b.pt", 0.25, 0.2, "ds"), be._compare_cache)
+        be.shutdown()
+
+
+class DevServerTest(unittest.TestCase):
+    """开发态桥服务：令牌/内容类型/来源三道闸 + 调用与事件流。"""
+
+    @classmethod
+    def setUpClass(cls):
+        import uvicorn
+
+        from xccv.bridge.dev_server import create_app
+
+        cls.session = _FakeSession()
+        cls.backend = BridgeBackend(runner=JobRunner(mem_limit_mb=0),
+                                    session=cls.session)
+        app, cls.token = create_app(backend=cls.backend, token="t0ken")
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        config = uvicorn.Config(app, host="127.0.0.1", port=port,
+                                log_level="error", lifespan="off")
+        cls.server = uvicorn.Server(config)
+        cls.thread = threading.Thread(target=cls.server.run, daemon=True)
+        cls.thread.start()
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+                    break
+            except OSError:
+                time.sleep(0.1)
+        cls.port = port
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.should_exit = True
+        cls.thread.join(10)
+        cls.backend.shutdown()
+
+    def _request(self, method, path, body=None, headers=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        conn.request(method, path, body=body, headers=headers or {})
+        resp = conn.getresponse()
+        raw = resp.read()
+        conn.close()
+        return resp.status, raw
+
+    def test_health_open(self):
+        status, raw = self._request("GET", "/__bridge/health")
+        self.assertEqual(status, 200)
+        self.assertTrue(json.loads(raw)["ok"])
+
+    def test_invoke_gates(self):
+        env = json.dumps({"id": "1", "cmd": "system.bootstrap"})
+        auth = {"Authorization": f"Bearer {self.token}"}
+        # 无令牌 / 错令牌
+        status, _ = self._request("POST", "/__bridge/invoke", env,
+                                  {"Content-Type": "application/json"})
+        self.assertEqual(status, 403)
+        status, _ = self._request("POST", "/__bridge/invoke", env, {
+            "Content-Type": "application/json", "Authorization": "Bearer nope"})
+        self.assertEqual(status, 403)
+        # 纯文本内容类型（跨站简单请求形态）一律拒绝
+        status, _ = self._request("POST", "/__bridge/invoke", env,
+                                  {"Content-Type": "text/plain", **auth})
+        self.assertEqual(status, 415)
+        # 非本地开发源
+        status, _ = self._request("POST", "/__bridge/invoke", env, {
+            "Content-Type": "application/json", "Origin": "https://evil.example",
+            **auth})
+        self.assertEqual(status, 403)
+        # 坏信封
+        status, _ = self._request("POST", "/__bridge/invoke", "{}", {
+            "Content-Type": "application/json", **auth})
+        self.assertEqual(status, 400)
+
+    def test_invoke_roundtrip(self):
+        env = json.dumps({"id": "42", "cmd": "system.bootstrap", "args": {}})
+        status, raw = self._request("POST", "/__bridge/invoke", env, {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {self.token}"})
+        self.assertEqual(status, 200)
+        data = json.loads(raw)
+        self.assertEqual(data["id"], "42")
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["data"]["host"], "dev")
+        env = json.dumps({"id": "43", "cmd": "project.get", "args": {}})
+        status, raw = self._request("POST", "/__bridge/invoke", env, {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {self.token}"})
+        self.assertEqual(json.loads(raw)["error"]["code"], "bad_args")
+
+    def test_event_stream(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+        conn.request("GET", "/__bridge/events?token=" + self.token)
+        resp = conn.getresponse()
+        self.assertEqual(resp.status, 200)
+        self.assertIn("text/event-stream", resp.getheader("content-type"))
+        line = resp.readline()
+        self.assertTrue(line.startswith(b":"), line)     # 首帧注释
+        self.backend.publish("review.progress", {"done": 3, "total": 9})
+
+        def _next_frame():
+            event = ""
+            while True:
+                raw = resp.readline().decode("utf-8")
+                self.assertTrue(raw, "事件流意外结束")
+                if raw.startswith("event:"):
+                    event = raw[len("event:"):].strip()
+                elif raw.startswith("data:"):
+                    return event, json.loads(raw[len("data:"):].strip())
+
+        event, data = _next_frame()
+        self.assertEqual(event, "review.progress")
+        self.assertEqual(data, {"done": 3, "total": 9})
+        conn.close()
+
+
+class InferSessionSelftestTest(unittest.TestCase):
+    """推理子进程控制链路：ping 请求-响应、stop 收尾、管道断开自退。"""
+
+    def setUp(self):
+        self.runner = JobRunner(mem_limit_mb=0)
+        self.session = InferSession(runner=self.runner, name="infer-selftest")
+        self.session.worker_args = ("--selftest",)
+        patcher = mock.patch("xccv.sessions.infer.engine_python",
+                             return_value=sys.executable)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        self.session.stop(graceful=False)
+
+    def test_ping_and_stop(self):
+        self.assertEqual(self.session.call("ping", echo=7, timeout=60)["echo"], 7)
+        self.assertTrue(self.session.active)
+        with self.assertRaises(SessionError):
+            self.session.call("load", path="x.pt", timeout=60)   # 自检不加载模型
+        self.session.stop(graceful=True, grace_sec=15)
+        deadline = time.time() + 20
+        while self.session.active and time.time() < deadline:
+            time.sleep(0.05)
+        self.assertFalse(self.session.active)
+
+    def test_timeout_fails_pending(self):
+        box = {}
+        done = threading.Event()
+        self.session.send("ping", timeout=0.001,
+                          on_done=lambda d, e: (box.update(err=e), done.set()))
+        self.assertTrue(done.wait(10))
+        self.assertEqual(box["err"].code, "timeout")
+
+    def test_respawn_after_stop(self):
+        """停止后首个请求重新拉起 worker（懒启动，空闲不占进程）。"""
+        self.assertEqual(self.session.call("ping", timeout=60)["pong"], True)
+        self.session.stop(graceful=False)
+        deadline = time.time() + 20
+        while self.session.active and time.time() < deadline:
+            time.sleep(0.05)
+        self.assertFalse(self.session.active)
+        self.assertEqual(self.session.call("ping", timeout=60)["pong"], True)
+
+
+class ReviewJobFinishTest(unittest.TestCase):
+    """复盘作业在 done 即摘除引用：state().running 不再等子进程退出。
+
+    缺陷背景：done 事件与子进程收尾（显存清理）之间有秒级窗口，页面在该
+    窗口内查询 state() 拿到 running=True 且再无人纠正——复盘完成后按钮
+    永远转圈。
+    """
+
+    def test_done_clears_job_reference(self):
+        from xccv.bridge.backend import BridgeBackend
+        from xccv.bridge.handlers.review import _ReviewJob
+
+        be = BridgeBackend()
+        job = object.__new__(_ReviewJob)
+        job.be = be
+        job.weights = 'w'
+        job.dataset = 'd'
+        job.project_dir = 'p'
+        job.conf, job.iou = 0.25, 0.2
+        be._review_job = job
+        seen = []
+        be.publish = lambda name, data: seen.append((name, data))
+
+        job._on_event({"event": "done", "ok": True, "metrics": {
+            "results": [], "stats": {"task": "detection", "gt_available": True},
+            "classes": [], "weights": "w", "conf": 0.25, "iou": 0.2}})
+
+        self.assertFalse(be.review_alive(), "done 后作业引用应已摘除")
+        self.assertIsNotNone(be.review, "复盘产物应已就位")
+        self.assertIn("review.done", [n for n, _d in seen])
+
+
+if __name__ == "__main__":
+    unittest.main()

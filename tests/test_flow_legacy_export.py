@@ -169,7 +169,7 @@ class FilterNodeTest(unittest.TestCase):
         legacy = {"filter_confidence", "filter_class", "filter_bbox_size", "filter_bbox_area",
                   "filter_mask_area", "filter_count_check", "filter_region_block",
                   "filter_region_keep"}
-        self.assertLessEqual(legacy, names)   # 旧 8 节点齐全（V0.6 起本组另有新算子）
+        self.assertLessEqual(legacy, names)   # 旧 8 节点齐全（本组另有新算子）
 
 
 class ApplyFlowSafeTest(unittest.TestCase):

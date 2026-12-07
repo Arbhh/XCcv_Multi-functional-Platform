@@ -887,6 +887,12 @@ _BAD_IMPORT = re.compile(
     r"^\s*(?:from\s+(?:PyQt5|PySide6|QtWidgets|QtCore|QtGui)(?:\s|\.)"
     r"|import\s+(?:PyQt5|PySide6|QtWidgets|QtCore|QtGui)\b)")
 
+# 架构解耦护栏：engine/jobs 禁反向依赖应用壳层（app_paths）。应用根能力
+# 经 xccv/engine/app_bridge.py 单向注入（app_paths 被导入时自动接线）。
+# 判定口径：import/from 语句行内出现 app_paths 字样即违规（宽松，无误放行）。
+_APP_IMPORT_LINE = re.compile(r"^\s*(?:from|import)\s")
+_APP_LAYER_NAME = re.compile(r"\bapp_paths\b")
+
 # 子进程导入复核的核心子模块（覆盖 流程引擎/指标/检出流程/统一JSON/数据集）
 _CORE_MODULES = [
     "xccv.engine.result_json",
@@ -937,6 +943,22 @@ class EnginePurityTest(unittest.TestCase):
                         f"探针输出异常：{proc.stdout[-500:]!r}")
         self.assertEqual(tail, "CLEAN",
                          f"引擎子模块间接拉起 Qt：{tail}")
+
+    def test_no_app_layer_imports_in_engine_tree(self):
+        """架构解耦护栏：engine 树禁反向依赖应用壳层（app_paths）。
+
+        应用根能力经 xccv/engine/app_bridge.py 单向注入；本断言防回流。
+        """
+        offenders = []
+        for path in sorted(_ENGINE_DIR.rglob("*.py")):
+            rel = path.relative_to(_ENGINE_DIR).as_posix()
+            for i, line in enumerate(
+                    path.read_text(encoding="utf-8-sig").splitlines(), start=1):
+                if _APP_IMPORT_LINE.match(line) and _APP_LAYER_NAME.search(line):
+                    offenders.append(f"{rel}:{i}: {line.strip()}")
+        self.assertEqual(offenders, [],
+                         "xccv/engine 反向 import app_paths（应用壳层依赖回流；"
+                         "改走 engine/app_bridge 注入）：\n" + "\n".join(offenders))
 
 # == 来源模块：test_v043_fixes ==
 """v0.4.3 修复测试：undefined 竞态防线（桥接顺序）、路径显示文件名、

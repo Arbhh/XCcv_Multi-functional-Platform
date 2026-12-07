@@ -416,7 +416,7 @@ class RegistryCountP3Test(unittest.TestCase):
 # == 来源模块：test_v06_flow_regions ==
 """检出过滤区域解析器（矩形 / 圆 / 多边形，旧串零改动兼容）。
 
-- 旧串回归：随机矩形（归一化/像素/坐标颠倒/中文逗号/坏条目混杂）与 V0.5.6
+- 旧串回归：随机矩形（归一化/像素/坐标颠倒/中文逗号/坏条目混杂）与
   旧实现逐点判定一致；
 - 新形状：circle（归一化半径按短边、像素）与 polygon 命中/未命中/边界；
 - 混合区域串、apply_flow 的屏蔽/保留区域端到端；
@@ -433,7 +433,7 @@ from xccv.engine.flow import regions as rg
 
 
 def _legacy_parse(value, w, h):
-    """V0.5.6 detection_flow._parse_regions 原样（参考实现）。"""
+    """旧版 detection_flow._parse_regions 原样（参考实现）。"""
     out = []
     if isinstance(value, str):
         entries = [s for s in value.split(";") if s.strip()]
@@ -1428,7 +1428,7 @@ class OperatorCountTest(unittest.TestCase):
     # 内置算子清单（对账基准；其它测试模块会向全局注册表追加 ex_* 等测试桩，
     # 故只断言"全集包含内置清单"，不锁全局长度）
     BUILTINS = {
-        # V0.5.6（37）: 图像源 2 / 预处理 11 / 定位 5 / 逻辑 4 / AI 6 / 检出过滤 8 / 输出 1
+        # 算子 37: 图像源 2 / 预处理 11 / 定位 5 / 逻辑 4 / AI 6 / 检出过滤 8 / 输出 1
         "image_loader", "detection_source",
         "gaussian_blur", "median_blur", "bilateral_filter", "clahe", "threshold",
         "morphology", "canny_edge", "sobel_edge", "fft_filter", "affine_transform", "roi_extract",
@@ -1439,7 +1439,7 @@ class OperatorCountTest(unittest.TestCase):
         "filter_confidence", "filter_class", "filter_bbox_size", "filter_bbox_area",
         "filter_mask_area", "filter_count_check", "filter_region_block", "filter_region_keep",
         "result_output",
-        # V0.6 P3（+6）
+        # P3 批（+6）
         "crop_by_detection", "grid_tile", "relabel_map", "image_sink", "csv_sink", "bool_op",
 
         "sharpen_unsharp", "gamma_corr", "invert", "brightness_contrast", "flat_field_corr",
@@ -1450,7 +1450,7 @@ class OperatorCountTest(unittest.TestCase):
         "op_on_list", "merge_results", "mask_to_box", "external_op",
         # （+1，输出结果节点——不落盘出口）
         "result_view",
-        # V0.7 O2 扩展（+3，追加多维阈值——短长边/前景占比/灰度差；
+        # 扩展（+3，追加多维阈值——短长边/前景占比/灰度差；
         # 面积过滤沿用 legacy 薄委托 filter_bbox_area，不在本清单重复）
         "filter_bbox_side", "filter_foreground", "filter_gray_diff",
     }
@@ -1818,7 +1818,7 @@ class RegistrySmokeTest(unittest.TestCase):
         from xccv.engine.flow.registry import get_node_class, list_nodes
 
         names = {n["name"] for n in list_nodes(category="定位")}
-        # 原 5 算子齐备（V0.6 P4 起本组另有 fit_rectangle/find_line_pair，故断言子集）
+        # 原 5 算子齐备（本组另有 fit_rectangle/find_line_pair，故断言子集）
         self.assertLessEqual({"blob_analysis", "find_line", "find_circle",
                               "find_corner", "template_match"}, names)
         line = Geometry(kind="line", data=np.zeros((2, 2)))
