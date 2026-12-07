@@ -47,6 +47,7 @@ class RcnnDataset(Dataset):
                  tiling: dict | None = None, grayscale: bool = False):
         self.classes = list(classes)
         self.with_masks = task is TaskType.SEGMENTATION
+        self.coco: COCO | None = None   # 验证集由 fit() 注入（评估 GT 口径）
         self.ops = dict(augment_ops) if (train and augment_ops) else None
         self.op_probs = dict(augment_probs or {})
         self.samples = list(samples)
@@ -127,7 +128,10 @@ class RcnnDataset(Dataset):
         img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
         img = torch.from_numpy(img).permute(2, 0, 1).float() / 255.0
 
-        boxes, labels, areas, masks = [], [], [], []
+        boxes: list = []
+        labels: list = []
+        areas: list = []
+        masks: list = []
         for sh in shapes:
             ci = self.classes.index(sh.label) if sh.label in self.classes else -1
             if ci < 0:
@@ -140,7 +144,10 @@ class RcnnDataset(Dataset):
         """切图条目：加载整图→在线增强（画布口径）→裁 tile→标签
         按中心归属/可见面积过滤（重叠区去重已在 crop_target_boxes 执行——
         框只归中心所在的第一个窗口，跨 tile 不重复）。x/y 为 None=整图混入。"""
-        e = self._entries[index]
+        entries = self._entries
+        if entries is None:
+            raise RuntimeError("切图条目未规划（tiling 未启用）")
+        e = entries[index]
         s = self.samples[e.sample_idx]
         img = self._read(s.image_path)
         if img is None:
@@ -173,7 +180,10 @@ class RcnnDataset(Dataset):
         img = torch.from_numpy(img).permute(2, 0, 1).float() / 255.0
         th, tw = img.shape[1], img.shape[2]
         th, tw = int(th), int(tw)
-        boxes, labels, areas, masks = [], [], [], []
+        boxes: list = []
+        labels: list = []
+        areas: list = []
+        masks: list = []
         # 归属判定必须用【原始图坐标】（e.box_ids 由规划期基于原始坐标生成，
         # 增强会改变尺寸/翻转，索引语义只在原坐标系成立）
         raws, metas = [], []
@@ -392,13 +402,16 @@ def project_masks_on_boxes(gt_masks, proposals, matched_idxs, discretization_siz
 
 
 def app_paths_fallback() -> str:
-    """安装态兜底目录（app_root()/weights）；开发态引擎目录不存在时用。"""
-    try:
-        from ...app_paths import app_root
+    """安装态兜底目录（应用根/weights）；应用根未注入时返回空串。
 
-        return str(Path(app_root()) / "weights")
-    except Exception:
+    应用根经 app_bridge 注入（engine 不反向依赖应用壳层）。
+    """
+    from ..app_bridge import app_root_or_none
+
+    base = app_root_or_none()
+    if base is None:
         return ""
+    return str(Path(base) / "weights")
 
 
 def _load_slim_pretrained(net, num_classes: int) -> bool:
@@ -664,7 +677,7 @@ class RCNNModel(BaseModel):
                  industrial: bool = False, mask_head_light: bool = False):
         super().__init__(num_classes, device)
         self.arch = arch
-        self.task = TaskType(task)
+        self.task: TaskType = task   # 类级声明收窄（Enum 调用可 None 推断陷阱）
         self.with_masks = self.task is TaskType.SEGMENTATION
         self.industrial = industrial
         self.mask_head_light = mask_head_light  # 随 ckpt/引擎容器透传（重建头结构必需）
@@ -910,6 +923,7 @@ class RCNNModel(BaseModel):
             # R-CNN 默认 AdamW lr=1e-4——旧默认 SGD lr=1e-3 在冻结 BN 的
             # 小数据 R-CNN 上易平台期（实测第 2 轮后损失几乎不动）。
             # 默认 AdamW(1e-4, wd 0.05)，rcnn_optimizer="sgd" 可回退旧行为
+            opt: torch.optim.Optimizer
             if cfg.rcnn_optimizer == "adamw":
                 base_lr = cfg.rcnn_learning_rate or 1e-4   # 0=自动
                 opt = torch.optim.AdamW(params, lr=base_lr,
@@ -1024,9 +1038,10 @@ class RCNNModel(BaseModel):
                         early_stopped = True
                 history.append({"epoch": epoch, **logs})
                 reporter.on_epoch(epoch, logs)
-                if getattr(self, "epoch_store", None) is not None:
+                epoch_store = getattr(self, "epoch_store", None)
+                if epoch_store is not None:
                     # 逐轮存档（序列化 → epoch_weights/ 明文 .pt）
-                    self.epoch_store.save(epoch, {
+                    epoch_store.save(epoch, {
                         "format": "xccv-rcnn", "arch": self.arch, "task": self.task.value,
                         "classes": data.classes, "min_size": size,
                         "train_input": applied_input,
@@ -1127,8 +1142,9 @@ class RCNNModel(BaseModel):
         finally:
             _restore_mask_postprocess(self.net)
         if not dets:
-            out = {"map50": 0.0, "map50_95": 0.0,
-                   "map_loose": 0.0, "map10": 0.0, "map25": 0.0, "mar_loose": 0.0}
+            out: dict = {"map50": 0.0, "map50_95": 0.0,
+                         "map_loose": 0.0, "map10": 0.0, "map25": 0.0,
+                         "mar_loose": 0.0}
             out["per_class_ap50"] = []  # 无检出无逐类 AP
             if self.with_masks:
                 out.update(mask_map50=0.0, mask_map50_95=0.0)
@@ -1237,7 +1253,10 @@ class RCNNModel(BaseModel):
 
             ckpt = load_ckpt(path)
         self.arch = ckpt["arch"]
-        self.task = TaskType(ckpt["task"])
+        _t = TaskType(str(ckpt["task"]))
+        if _t is None:   # Enum 调用语义可 None（未知任务名）
+            raise ValueError(f"未知任务类型: {ckpt['task']}")
+        self.task = _t
         self.with_masks = self.task is TaskType.SEGMENTATION
         self.num_classes = len(ckpt["classes"])
         self.classes = ckpt["classes"]

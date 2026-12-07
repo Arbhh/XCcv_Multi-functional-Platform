@@ -16,7 +16,7 @@
 
 import numpy as np
 
-from .models.base import Prediction
+from .models.prediction import Prediction
 
 
 def _starts(total: int, tile: int, step: int) -> list:

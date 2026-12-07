@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:  # torch 延迟导入：models.base 模块级 import torch，
-    from .models.base import Prediction  # 运行期仅 apply_flow 构造结果时局部导入
+    from .models.prediction import Prediction  # 纯数据契约（torch-free）
 
 FLOW_VERSION = 1
 
@@ -244,7 +244,7 @@ def apply_flow(pred: "Prediction", image_size: tuple[int, int], flow: dict,
             ok = (cnt >= lo if lo else True) and (cnt <= hi if hi else True)
             verdict = "OK" if ok else "NG"
 
-    from .models.base import Prediction  # 局部导入：见模块头 TYPE_CHECKING 注释
+    from .models.prediction import Prediction  # 纯数据契约（torch-free）
 
     # 被滤掉的检出（removed 端口；additive，原 info 键与返回值不变）
     removed_idx = np.where(~keep)[0]
@@ -318,6 +318,7 @@ def load_flow(path) -> dict | None:
         data = json.loads(p.read_text(encoding="utf-8"))
     except Exception:
         log.debug("检出流程 JSON 解析失败（按未配置处理）")
+        return None
     fmt = sniff_format(data)
     if fmt == "xcv_graph":
         _LOG.warning("流程文件为新 IR 图格式（%s），不走过滤链引擎", p.name)

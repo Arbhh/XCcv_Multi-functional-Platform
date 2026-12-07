@@ -113,7 +113,6 @@ def _boxes_of(s) -> list:
                 b = b()
             except Exception:
                 log.debug("形状 bbox 读取失败（回退 points 推导）")
-        b = None
         if b is None and hasattr(sh, "points") and sh.points:
             xs = [p[0] for p in sh.points]
             ys = [p[1] for p in sh.points]

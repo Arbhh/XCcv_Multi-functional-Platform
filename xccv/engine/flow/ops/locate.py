@@ -1,4 +1,4 @@
-"""定位类算子（5 个，）。
+"""定位类算子（7 个）。
 
 - blob_analysis：连通域斑点分析，输出包装为 Prediction（复用旧过滤链/
   数量判定/测试平台可视化，全库耦合价值最高的一点）；
@@ -114,7 +114,7 @@ class BlobAnalysis(VisionNode):
                     continue
             x, y, bw, bh = cv2.boundingRect(c)
             boxes.append([float(x), float(y), float(x + bw), float(y + bh)])
-        from ...models.base import Prediction  # 惰性导入：flow 包保持轻导入
+        from ...models.prediction import Prediction  # 纯数据契约（torch-free）
 
         # 检出名称：写入会话供结果收集器作为类别名表使用
         label_name = str(params.get("label_name") or "").strip()

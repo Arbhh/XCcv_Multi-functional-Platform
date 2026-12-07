@@ -39,7 +39,7 @@ def detection_rows(prediction, classes: list) -> list:
     """Prediction → detections 数组（build_result_json 与流程出口/批量收集器
     共用的单一实现，保证各链路 schema 一致；含掩码面积）。
 
-    OCR 任务（A2，V0.7）：prediction.texts 存在时逐框透出 "text" 键
+    OCR 任务：prediction.texts 存在时逐框透出 "text" 键
     （additive，schema 只增不改）。
     """
     classes = list(classes or [])

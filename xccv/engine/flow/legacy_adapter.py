@@ -354,7 +354,7 @@ class DetectionSource(VisionNode):
         import json
         from pathlib import Path
 
-        from ..models.base import Prediction  # 惰性：牵引 torch 的链路
+        from ..models.prediction import Prediction  # 纯数据契约（torch-free）
 
         inj = ctx.get("inject_detection")
         if inj is not None:

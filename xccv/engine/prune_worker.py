@@ -66,7 +66,7 @@ def _progress_factory(sleep_map: dict):
 
 
 def _install_memory_guard(limit_mb: int = 0) -> None:
-    """兜底：子进程内存自保线程——RSS 超限即主动退出（中文事件行）。
+    """子进程内存自保线程——RSS 超限即主动退出（中文事件行）。
 
     父窗口水位看门狗只在 UI 发起剪枝时存在；CLI/复现直跑本 worker 没有
     父看门狗，DepGraph 组合爆炸（实测工业优化 R-CNN 45GB+、YOLO 30GB+）
@@ -143,9 +143,13 @@ def main() -> int:
         name, _, secs = spec.partition(":")
         sleep_map[name] = float(secs or 1)
 
+    _emit(event="hello", protocol_version=1, task_kind="prune",
+          pid=os.getpid())
+
     if args.selftest:
         _emit(event="phase", name="start", detail="selftest")
-        _emit(event="done", result={"status": "applied", "detail": "selftest"})
+        _emit(event="done", ok=True, message="selftest",
+              metrics={"status": "applied", "detail": "selftest"})
         return 0
     if args.mode not in ("pre", "post"):
         _emit(event="error", message="--mode 必须为 pre/post（或用 --selftest）")
@@ -173,16 +177,16 @@ def main() -> int:
             progress("scan", detail="扫描数据集类别…")
             stats = collect_stats(args.task, args.dataset_dir)
             if not stats.classes:
-                _emit(event="done", result={
-                    "status": f"数据集中未发现类别（{args.dataset_dir}）"})
+                _emit(event="done", ok=True,
+                      message=f"数据集中未发现类别（{args.dataset_dir}）",
+                      metrics={"status": f"数据集中未发现类别"
+                                          f"（{args.dataset_dir}）"})
                 return 0
             result = pretrain_prune(
                 args.model_name, args.task, len(stats.classes), args.ratio,
                 classes=stats.classes, image_width=args.width,
                 image_height=args.height, device="cpu", progress=progress)
             if result.get("status") == "applied":
-                import os
-
                 import torch
 
                 tmp = str(args.dst) + ".part"
@@ -193,7 +197,9 @@ def main() -> int:
         # ckpt 含整个网络对象（不可 JSON 序列化也不该走 stdout）——
         # 产物已落盘，emit 前剥离，避免 done 行崩溃
         result.pop("ckpt", None)
-        _emit(event="done", result=result)
+        _emit(event="done", ok=True,
+              message=str(result.get("status", "")),
+              metrics=result)
         return 0
     except Exception as e:  # noqa: BLE001  任何未捕获异常=error 事件+退出码 1
         _emit(event="error", message=f"{type(e).__name__}: {e}")

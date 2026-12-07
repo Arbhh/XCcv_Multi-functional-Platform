@@ -58,12 +58,20 @@ _loaded_once = False
 
 # ------------------------------------------------------------------ 存放位置
 def operators_dir(root: Path | None = None) -> Path:
-    """算子目录（默认 app_root/platform_data/operators；测试可传临时目录）。"""
+    """算子目录（默认 app_root/platform_data/operators；测试可传临时目录）。
+
+    应用根经 app_bridge 注入（engine 不反向依赖应用壳层）；未注入时报错指明。
+    """
     if root is not None:
         return Path(root)
-    from ...app_paths import app_root
+    from ..app_bridge import app_root_or_none
 
-    return app_root() / "platform_data" / "operators"
+    base = app_root_or_none()
+    if base is None:
+        raise RuntimeError(
+            "自定义算子默认目录未注入：应用入口需经 xccv.engine.app_bridge"
+            ".set_app_root_factory 注册应用根（或调用方显式传入 root）")
+    return Path(base) / "platform_data" / "operators"
 
 
 # ------------------------------------------------------------------ 脚本安检
@@ -87,22 +95,22 @@ def check_script(code: str) -> list:
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
             continue   # 文档字符串
         errs.append(f"第 {node.lineno} 行：顶层只允许 import / 函数定义 / 常量赋值")
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
+    for sub in ast.walk(tree):   # 独立变量名：与上方 tree.body 循环的 stmt 类型解耦
+        if isinstance(sub, ast.Import):
+            for alias in sub.names:
                 if alias.name.split(".")[0] not in ALLOWED_IMPORTS:
-                    errs.append(f"第 {node.lineno} 行：不允许 import {alias.name}"
+                    errs.append(f"第 {sub.lineno} 行：不允许 import {alias.name}"
                                 f"（仅限 {', '.join(ALLOWED_IMPORTS)}）")
-        elif isinstance(node, ast.ImportFrom):
-            if (node.module or "").split(".")[0] not in ALLOWED_IMPORTS or node.level:
-                errs.append(f"第 {node.lineno} 行：不允许 from {node.module or '.'} import"
+        elif isinstance(sub, ast.ImportFrom):
+            if (sub.module or "").split(".")[0] not in ALLOWED_IMPORTS or sub.level:
+                errs.append(f"第 {sub.lineno} 行：不允许 from {sub.module or '.'} import"
                             f"（仅限 {', '.join(ALLOWED_IMPORTS)}）")
-        elif isinstance(node, ast.Name) and node.id in FORBIDDEN_NAMES:
-            errs.append(f"第 {node.lineno} 行：禁止使用 {node.id}")
-        elif isinstance(node, ast.Attribute) and node.attr.startswith("__"):
-            errs.append(f"第 {node.lineno} 行：禁止访问双下划线属性 {node.attr}")
-        elif isinstance(node, (ast.Global, ast.Nonlocal)):
-            errs.append(f"第 {node.lineno} 行：禁止 global / nonlocal")
+        elif isinstance(sub, ast.Name) and sub.id in FORBIDDEN_NAMES:
+            errs.append(f"第 {sub.lineno} 行：禁止使用 {sub.id}")
+        elif isinstance(sub, ast.Attribute) and sub.attr.startswith("__"):
+            errs.append(f"第 {sub.lineno} 行：禁止访问双下划线属性 {sub.attr}")
+        elif isinstance(sub, (ast.Global, ast.Nonlocal)):
+            errs.append(f"第 {sub.lineno} 行：禁止 global / nonlocal")
     if not run_ok:
         errs.append("脚本须定义 def run(inputs, params, ctx)（恰好 3 个参数）")
     if not errs:
@@ -158,7 +166,8 @@ def _param_spec(key: str, d: dict) -> ParamSpec:
 
 
 def _ports(items, kind: str, errs: list) -> list:
-    out, seen = [], set()
+    out: list = []
+    seen: set = set()
     if not isinstance(items, list):
         errs.append(f"{kind}应为列表")
         return out
@@ -364,7 +373,7 @@ class _ScriptNode(_CustomNodeBase):
 
 def build_node_class(d: dict) -> type:
     """op.json 定义 → 节点类（须先通过 validate_op_def）。"""
-    errs = []
+    errs: list = []
     inputs = tuple(_ports(d.get("inputs", []), "输入", errs))
     outputs = tuple(_ports(d.get("outputs", []), "输出", errs))
     params = {k: _param_spec(k, v or {}) for k, v in (d.get("params") or {}).items()}
@@ -383,7 +392,8 @@ def load_custom_ops(root: Path | None = None) -> tuple:
     for name in registered_names(PREFIX):
         unregister_node(name)
     folder = operators_dir(root)
-    loaded, errors = [], []
+    loaded: list = []
+    errors: list = []
     if not folder.is_dir():
         return loaded, errors
     for f in sorted(folder.glob("*.op.json")):

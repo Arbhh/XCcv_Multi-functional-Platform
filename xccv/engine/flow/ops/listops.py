@@ -218,7 +218,7 @@ class ModelOnList(VisionNode):
     }
 
     def run(self, inputs, params, ctx):
-        from ...models.base import Prediction   # 惰性：牵引 torch
+        from ...models.prediction import Prediction   # 纯数据契约（torch-free）
         from .ai_bridge import _load_model_session
 
         path = str(params.get("model_path") or "")
@@ -341,7 +341,7 @@ class MaskToBox(VisionNode):
     }
 
     def run(self, inputs, params, ctx):
-        from ...models.base import Prediction   # 惰性：牵引 torch
+        from ...models.prediction import Prediction   # 纯数据契约（torch-free）
         from .ai_bridge import DetectionPlus
 
         det = inputs["result"]
@@ -490,7 +490,7 @@ class MergeResults(VisionNode):
     }
 
     def run(self, inputs, params, ctx):
-        from ...models.base import Prediction   # 惰性：牵引 torch
+        from ...models.prediction import Prediction   # 纯数据契约（torch-free）
         from ..ir import NumberVal
         from .ai_bridge import DetectionPlus
 

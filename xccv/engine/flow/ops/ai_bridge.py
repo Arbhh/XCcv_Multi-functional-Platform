@@ -48,13 +48,23 @@ class DetectionPlus:
 
 
 def _load_model_session(ctx, path: str, device: str = "cpu"):
-    """会话内模型缓存：同一路径只加载一次（RunContext 生命周期）。"""
-    from ...models.registry import load_model  # 惰性：torch 链路
+    """会话内模型缓存：同一路径只加载一次（RunContext 生命周期）。
 
+    壳层无 torch 时经注入工厂（app_bridge）走引擎子进程远程模型
+    （sessions/flow_infer，predict_raw 原始数组还原）；torch 可导入
+    （引擎进程/自带 torch 的冻结态）时保持进程内 load_model 唯一入口。
+    """
     key = f"ai_model:{path}"
     model = ctx.get(key)
     if model is None:
-        model = load_model(path, device=device)
+        from ...app_bridge import flow_infer_factory_or_none
+
+        factory = flow_infer_factory_or_none()
+        model = factory(path, device) if factory is not None else None
+        if model is None:
+            from ...models.registry import load_model  # 惰性：torch 链路
+
+            model = load_model(path, device=device)
         ctx.set(key, model)
     return model
 
@@ -394,7 +404,7 @@ class RelabelMap(VisionNode):
         return errs
 
     def run(self, inputs, params, ctx):
-        from ...models.base import Prediction  # 惰性：torch 链路
+        from ...models.prediction import Prediction  # 纯数据契约（torch-free）
 
         det = inputs["result"]
         key = "flow_class_names" if (not ctx.get("model_classes")
@@ -457,7 +467,7 @@ class RelabelMap(VisionNode):
 
 def _subset(det, idx) -> "object":
     """按序号取检出子集（掩码随检出对齐；输出普通 Prediction）。"""
-    from ...models.base import Prediction  # 惰性：torch 链路
+    from ...models.prediction import Prediction  # 纯数据契约（torch-free）
 
     labels = [] if det.labels is None else list(det.labels)
     scores = [] if det.scores is None else list(det.scores)
