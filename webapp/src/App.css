@@ -1,0 +1,311 @@
+/*
+ * 应用壳全局样式（应用壳 / 功能域卡片 / 公共徽章 / 握手等待卡 / 滚动条）。
+ *
+ * 颜色一律取自总样式库 var(--xc-*)（见 styles/tokens.css），页面级样式放在
+ * 各平台自己的样式表（如 pages/testing/testing.css）。
+ *
+ * 间距注意：桌面壳内核为 Chromium 83，flex 布局的 gap 是 84+ 才支持——
+ * flex 容器的间距一律用相邻兄弟选择器 `> * + *` 加 margin 实现。
+ */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: 'Microsoft YaHei', 'Segoe UI', system-ui, sans-serif;
+  font-size: var(--xc-fs-base);
+  color: var(--xc-text-1);
+  background: var(--xc-surface);
+  overflow: hidden;
+}
+
+/* ---------- Chromium 83 壳内专项降级（body.xc-compat 由 cssCompat 指纹添加） ---------- */
+/* 弹窗开/关流畅度：83 软件渲染倾向下全屏遮罩动画偏慢
+   （整页重渲染的卡顿已由 memo 化根治），但压到 0.01s 硬切又感知为
+   「闪一下再弹窗」——遮罩瞬时变暗先于内容出现，中间是几帧无窗的暗屏。
+   平衡点=短时真实动画：内容缩放 0.1s / 遮罩淡入 0.15s，只合成几帧、
+   开合干脆且有平滑过渡。不用 0s：0s 时不产生真实 transition/animation，
+   事件不触发，rc-motion 生命周期无法收尾（关闭时遮罩会残留挡点击）。 */
+body.xc-compat .ant-modal,
+body.xc-compat .ant-modal-content {
+  transition-duration: 0.1s !important;
+  animation-duration: 0.1s !important;
+}
+
+body.xc-compat .ant-modal-mask {
+  transition-duration: 0.15s !important;
+  animation-duration: 0.15s !important;
+}
+
+/* ---------- 应用壳 ---------- */
+.shell {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--xc-surface);
+  color: var(--xc-text-1);
+}
+
+.shell-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 64px;
+  padding: 0 18px;
+  background: var(--xc-panel);
+  border-bottom: 1px solid var(--xc-divider);
+}
+
+.shell-header > * + * {
+  margin-left: var(--xc-gap-m);
+}
+
+.shell-title {
+  font-size: var(--xc-fs-app-title);
+  font-weight: 700;
+  color: var(--xc-text-1);
+  padding: 0 6px;
+  height: auto;
+}
+
+.shell-subtitle {
+  flex: 1;
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-tools {
+  flex: none;
+}
+
+.shell-tool-label {
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-2);
+}
+
+.shell-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* ---------- 功能域卡片（对齐桌面端 QFrame#card）---------- */
+.domain-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: var(--xc-gap-m);
+  padding: var(--xc-gap-l) var(--xc-gap-l);
+}
+
+.card {
+  cursor: default;
+  background: var(--xc-card);
+  border: 1px solid var(--xc-border);
+  border-radius: var(--xc-r-card);
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.card:hover {
+  border-color: var(--xc-primary);
+  background: var(--xc-card-hover);
+}
+
+.card-open {
+  cursor: pointer;
+  border-color: var(--xc-primary);
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.card-head h2 {
+  margin: 0;
+  font-size: var(--xc-fs-card-title);
+  font-weight: 700;
+  color: var(--xc-text-1);
+}
+
+.card p {
+  margin: 10px 0 var(--xc-gap-m);
+  font-size: var(--xc-fs-hint);
+  line-height: 1.5;
+  color: var(--xc-text-2);
+}
+
+.card-state {
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-2);
+}
+
+/* 徽章：与桌面端 ui_widgets.Badge 同口径（浅青底 + 深青字 + 胶囊） */
+.badge,
+.ant-tag.badge {
+  border: none;
+  border-radius: var(--xc-r-badge);
+  padding: 4px 14px;
+  font-size: var(--xc-fs-hint);
+  font-weight: 700;
+  background: var(--xc-primary-tint);
+  color: var(--xc-primary-deep);
+}
+
+/* ---------- 握手等待卡（复刻桌面端 splash.LoadingSplash）----------
+ * 桥握手期间页面无可交互内容，以此卡替代白屏：圆角面板卡 + 品牌色顶条
+ * + 标题提示 + 不确定进度条；握手完成即收起（见 app/HandshakeSplash.tsx）。
+ */
+.splash-veil {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--xc-surface);
+}
+
+.splash-card {
+  position: relative;
+  width: 460px;
+  max-width: calc(100vw - 48px);
+  min-height: 164px;
+  padding: 38px 36px 30px;
+  overflow: hidden;
+  background: var(--xc-panel);
+  border-radius: 16px;
+}
+
+.splash-topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 6px;
+  background: var(--xc-primary);
+}
+
+.splash-title {
+  font-size: var(--xc-fs-app-title);
+  font-weight: 700;
+  color: var(--xc-text-1);
+}
+
+.splash-message {
+  margin-top: 10px;
+  min-height: 22px;
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-2);
+}
+
+/* 不确定进度条：深色槽 + 品牌色滑块循环（与桌面端 LoadingSplash 同构） */
+.splash-track {
+  position: relative;
+  margin-top: 18px;
+  height: 6px;
+}
+
+.splash-track-groove {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 3px;
+  background: var(--xc-primary-deep);
+  opacity: 0.4;
+}
+
+.splash-track-slider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 28%;
+  border-radius: 3px;
+  background: var(--xc-primary);
+  animation: splash-slide 1.6s linear infinite;
+}
+
+@keyframes splash-slide {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(357%);
+  }
+}
+
+/* ---------- 分控件（桌面端 QPushButton#seg 同款：选中浅青底 + 深青字）---------- */
+.seg-group {
+  display: inline-flex;
+}
+
+.seg-group > * + * {
+  margin-left: 8px;
+}
+
+.seg-btn {
+  border: 1px solid var(--xc-border);
+  border-radius: var(--xc-r-btn);
+  padding: 5px 16px;
+  background: var(--xc-panel);
+  color: var(--xc-text-1);
+  font: inherit;
+  font-size: var(--xc-fs-hint);
+  cursor: pointer;
+}
+
+.seg-btn:hover {
+  border-color: var(--xc-primary);
+  color: var(--xc-primary-deep);
+  background: var(--xc-btn-hover);
+}
+
+.seg-btn-on,
+.seg-btn-on:hover {
+  border-color: var(--xc-seg-border);
+  background: var(--xc-primary-tint);
+  color: var(--xc-primary-deep);
+  font-weight: 700;
+}
+
+.seg-btn:focus-visible {
+  outline: 2px solid var(--xc-primary);
+  outline-offset: 1px;
+}
+
+/* ---------- 滚动条（对齐桌面端 QScrollBar）---------- */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+  margin: 2px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--xc-scroll-handle);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--xc-scroll-handle-hover);
+}

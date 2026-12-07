@@ -1,0 +1,130 @@
+/*
+ * XCcv 设计 Token —— 与桌面端 xccv/ui_style.py 的 Token 表一一对应。
+ *
+ * 桌面端与 Web 端共用同一套视觉语言：主色青蓝 #5ec6dd、深青可读色
+ * #11809c、背景三层（surface/panel/card）、边框两级、文字三级、圆角与
+ * 间距栅格。桌面端的 Token 改动后本文件须同步（门禁 tests/test_webapp_style
+ * 逐项核对两侧取值一致）。
+ *
+ * 字号下限 15px 是全平台可读性约束（桌面端有正则锁），Web 侧同样遵守。
+ */
+
+:root {
+  /* ---- 背景三层 ---- */
+  --xc-surface: #f4f7fb;
+  --xc-panel: #ffffff;
+  --xc-card: #ffffff;
+  --xc-card-hover: #f7fbfd;
+
+  /* ---- 边框 ---- */
+  --xc-border: #e3ecf4;
+  --xc-border-strong: #cfe0ec;
+  --xc-divider: #e9eff7;
+
+  /* ---- 主色（青蓝）---- */
+  --xc-primary: #5ec6dd;
+  --xc-primary-hover: #74d0e4;
+  --xc-primary-pressed: #41b0c9;
+  --xc-primary-grad-to: #33a9c4;
+  --xc-primary-deep: #11809c;
+  --xc-primary-tint: #e4f6fa;
+  --xc-primary-tint-deep: #cfeef6;
+
+  /* ---- 功能色 ---- */
+  --xc-success: #2fbf71;
+  --xc-success-deep: #1d8a53;
+  --xc-success-tint: #e3f7ed;
+  --xc-warn: #f59e0b;
+  --xc-warn-deep: #b45309;
+  --xc-warn-tint: #fdf3e0;
+  --xc-danger: #e05252;
+  --xc-danger-deep: #b02a2a;
+  --xc-danger-tint: #fdecec;
+
+  /* ---- 文字三级 ---- */
+  --xc-text-1: #1f2937;
+  --xc-text-2: #5f7086;
+  --xc-text-3: #93a3b5;
+
+  /* ---- 其它 ---- */
+  --xc-accent2: #e8853d;
+  --xc-canvas: #17181a;   /* 画布深底（桌面端测试平台画布 QColor(23,24,26)，明暗主题一致） */
+  --xc-grid: #dfe7f1;
+  --xc-scroll-handle: #c7d6e6;
+  --xc-scroll-handle-hover: #a9bcd6;
+  --xc-toast-info: #0f7f9b;
+  --xc-on-primary: #ffffff;
+
+  /* ---- 控件交互底色 ---- */
+  --xc-btn-hover: #f0f7fb;
+  --xc-btn-pressed: #e2eff4;
+  --xc-btn-disabled-bg: #f2f5fa;
+  --xc-focus-bg: #fbfdff;
+  --xc-readonly-bg: #f6f9fc;
+  --xc-list-hover: #edf6fa;
+  --xc-seg-border: #bfe5ef;
+  --xc-nav-side-bg: #f7fafd;
+
+  /* ---- 圆角 ---- */
+  --xc-r-card: 14px;
+  --xc-r-panel: 12px;
+  --xc-r-btn: 8px;
+  --xc-r-input: 8px;
+  --xc-r-list: 12px;
+  --xc-r-badge: 999px;
+  --xc-r-tooltip: 6px;
+
+  /* ---- 间距栅格 ---- */
+  --xc-gap-s: 8px;
+  --xc-gap-m: 14px;
+  --xc-gap-l: 24px;
+
+  /* ---- 字号（桌面端口径）---- */
+  --xc-fs-base: 16px;
+  --xc-fs-hint: 15px;
+  --xc-fs-group: 17px;
+  --xc-fs-card-title: 19px;
+  --xc-fs-app-title: 22px;
+  --xc-fs-page-title: 26px;
+  --xc-fs-seg: 17px;
+}
+
+/* 暗色主题：与桌面端 _dark_overlay() 逐项一致 */
+[data-theme='dark'] {
+  --xc-surface: #1c2634;
+  --xc-panel: #232f3e;
+  --xc-card: #232f3e;
+  --xc-card-hover: #2a3a4d;
+
+  --xc-border: #33445c;
+  --xc-border-strong: #3f5674;
+  --xc-divider: #2b3a4d;
+
+  --xc-primary-deep: #7cd7ea;
+  --xc-primary-tint: #1d3d4a;
+  --xc-primary-tint-deep: #25505f;
+
+  --xc-success-deep: #5fd99b;
+  --xc-success-tint: #1d4030;
+  --xc-warn-deep: #e8a23c;
+  --xc-warn-tint: #43331a;
+  --xc-danger-deep: #f08c8c;
+  --xc-danger-tint: #48242a;
+
+  --xc-text-1: #e7eef7;
+  --xc-text-2: #a6b6ca;
+  --xc-text-3: #708299;
+
+  --xc-grid: #33445c;
+  --xc-scroll-handle: #3b4f68;
+  --xc-scroll-handle-hover: #4c6480;
+
+  --xc-btn-hover: #2c3c50;
+  --xc-btn-pressed: #35485f;
+  --xc-btn-disabled-bg: #263244;
+  --xc-focus-bg: #28374a;
+  --xc-readonly-bg: #1f2a38;
+  --xc-list-hover: #2c3c50;
+  --xc-seg-border: #2f6d80;
+  --xc-nav-side-bg: #18212d;
+}

@@ -1,0 +1,296 @@
+[
+  {
+    "name": "image.load",
+    "required": [
+      "path"
+    ],
+    "optional": [
+      "max_side",
+      "quality"
+    ],
+    "gui": false,
+    "desc": "读取图片为 data URL；max_side 限制长边（缩略图，带缓存），0=原尺寸"
+  },
+  {
+    "name": "project.get",
+    "required": [
+      "name"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "项目详情 + 训练记录列表"
+  },
+  {
+    "name": "project.list",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "项目列表（按最近更新倒序）"
+  },
+  {
+    "name": "review.apply_conf",
+    "required": [
+      "conf"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "把 score 维阈值写入项目「检出流程」置信度节点（含留痕），当前会话即时生效"
+  },
+  {
+    "name": "review.cancel",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "取消进行中的复盘"
+  },
+  {
+    "name": "review.compare",
+    "required": [
+      "weights_b"
+    ],
+    "optional": [
+      "conf",
+      "iou"
+    ],
+    "gui": false,
+    "desc": "模型 A/B 比对：B 权重对同一数据集复推（进度 review.compare_progress，完成 review.compare_done，失败 review.compare_failed；同参数命中缓存免重推）"
+  },
+  {
+    "name": "review.generate_flow",
+    "required": [
+      "dims"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "按启用维度阈值生成流程图模板（<模型目录>/flow/<时间>_<模型名>.json）"
+  },
+  {
+    "name": "review.groups",
+    "required": [
+      "thresholds",
+      "scope"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "按阈值把本批图分成 正确/漏检/过检（或 OK/NG）——零重推理"
+  },
+  {
+    "name": "review.metrics",
+    "required": [
+      "dim",
+      "thr",
+      "scope"
+    ],
+    "optional": [
+      "fixed"
+    ],
+    "gui": false,
+    "desc": "当前阈值处指标（已评估=精确率/召回率/OK 误检；未评估=NG/OK 图数）"
+  },
+  {
+    "name": "review.reflow",
+    "required": [
+      "paths"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "回流所选图到数据集「待标注」（有 GT 带原标注，无 GT 带预测框）"
+  },
+  {
+    "name": "review.result",
+    "required": [
+      "path"
+    ],
+    "optional": [
+      "thresholds"
+    ],
+    "gui": false,
+    "desc": "单图复盘结果 + 逐检出是否过阈（单图结果窗叠加渲染用）"
+  },
+  {
+    "name": "review.start",
+    "required": [
+      "weights",
+      "dataset_dir",
+      "project_dir"
+    ],
+    "optional": [
+      "conf",
+      "iou"
+    ],
+    "gui": false,
+    "desc": "复盘批量（进度 review.progress，结束 review.done/failed/cancelled）"
+  },
+  {
+    "name": "review.state",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "最近一次复盘的状态摘要（页面恢复/切页用）"
+  },
+  {
+    "name": "review.sweep",
+    "required": [
+      "dim",
+      "scope"
+    ],
+    "optional": [
+      "fixed"
+    ],
+    "gui": false,
+    "desc": "阈值扫描曲线（图口径：各分组图数随阈值变化）"
+  },
+  {
+    "name": "review.verdict",
+    "required": [
+      "path",
+      "status"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "标记单图复判状态（正常/漏检/过检/存疑/未判=清除覆盖）"
+  },
+  {
+    "name": "review.verdicts",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "全部复判状态与四状态统计（复判.json 与分组徽章）"
+  },
+  {
+    "name": "system.bootstrap",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "宿主自举：语言/主题/版本/宿主形态/命令清单"
+  },
+  {
+    "name": "system.open_path",
+    "required": [
+      "path"
+    ],
+    "optional": [],
+    "gui": true,
+    "desc": "用系统默认程序打开文件/文件夹"
+  },
+  {
+    "name": "system.pick_dir",
+    "required": [],
+    "optional": [
+      "title",
+      "path"
+    ],
+    "gui": true,
+    "desc": "选择文件夹（界面线程，由宿主提供对话框）"
+  },
+  {
+    "name": "system.pick_file",
+    "required": [],
+    "optional": [
+      "kind",
+      "path"
+    ],
+    "gui": true,
+    "desc": "选择文件：kind=weights 权重/流程包 | image 图片 | flow 流程文件"
+  },
+  {
+    "name": "system.reveal_path",
+    "required": [
+      "path"
+    ],
+    "optional": [],
+    "gui": true,
+    "desc": "在系统文件管理器中定位文件（打开文件所在位置）"
+  },
+  {
+    "name": "system.set_lang",
+    "required": [
+      "lang"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "切换界面语言（全平台共享偏好）"
+  },
+  {
+    "name": "system.set_theme",
+    "required": [
+      "theme"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "切换界面主题（全平台共享偏好）"
+  },
+  {
+    "name": "testing.batch_cancel",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "取消批量（当前图片后停止）"
+  },
+  {
+    "name": "testing.batch_start",
+    "required": [],
+    "optional": [
+      "paths",
+      "folder",
+      "root",
+      "conf",
+      "iou",
+      "tiled",
+      "out_dir",
+      "save_json",
+      "json_format",
+      "save_images",
+      "jpg_quality"
+    ],
+    "gui": false,
+    "desc": "批量推理（进度 testing.batch_progress，结束 testing.batch_done/failed）"
+  },
+  {
+    "name": "testing.list_images",
+    "required": [
+      "folder"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "扫描文件夹图片（含子目录，隐藏目录跳过，按路径排序）"
+  },
+  {
+    "name": "testing.load_model",
+    "required": [
+      "path"
+    ],
+    "optional": [
+      "device"
+    ],
+    "gui": false,
+    "desc": "加载权重/加速模型/含模型的流程包（引擎子进程）"
+  },
+  {
+    "name": "testing.model_info",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "当前已加载模型的信息（未加载为 null）"
+  },
+  {
+    "name": "testing.predict",
+    "required": [
+      "path",
+      "conf",
+      "iou"
+    ],
+    "optional": [
+      "tiled"
+    ],
+    "gui": false,
+    "desc": "单图推理（结果经 testing.result 事件推送；连续请求只保留最新）"
+  },
+  {
+    "name": "testing.unload_model",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "卸载模型并释放显存"
+  }
+]
