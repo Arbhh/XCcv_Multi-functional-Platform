@@ -2,8 +2,8 @@
 """DefectAugmentStudio 缺陷生成窗口：creat_seg 移植的 Qt 壳。
 
 - 后端：`xccv/defectgen/backend/app.py`（FastAPI，create_app）经 **uvicorn 子线程**
-  托管，端口=动态分配（port=0 由 OS 分派），窗口关闭即 `should_exit` 停服——
-  不驻留后台、不写死端口（与流程图编辑器同时打开无冲突）；
+  托管，端口=固定优先 39771，占用向后顺延、全部失败才回退 OS 动态分配，
+  窗口关闭即 `should_exit` 停服，不驻留后台；
 - 前端：QtWebEngine 内嵌 `http://127.0.0.1:<port>/`（本机回环；**不用
   webbrowser.open**）；
 - QtWebEngine 必须在 QApplication 建立前导入（AA_ShareOpenGLContexts），
@@ -11,6 +11,7 @@
 """
 
 import logging
+
 log = logging.getLogger(__name__)
 import os
 import secrets
@@ -18,16 +19,17 @@ import threading
 
 # QtWebEngine 初始化纪律（同 flowgraph_web_window）
 os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox --disable-gpu")
-from PyQt5.QtCore import Qt as _Qt  # noqa: E402
-from PyQt5.QtWidgets import QApplication as _QApp  # noqa: E402
+from PyQt5.QtCore import Qt as _Qt
+from PyQt5.QtWidgets import QApplication as _QApp
 
 if _QApp.instance() is None:
     _QApp.setAttribute(_Qt.AA_ShareOpenGLContexts, True)
-from PyQt5.QtCore import QTimer, QUrl  # noqa: E402
-from PyQt5.QtWebEngineWidgets import QWebEnginePage, QWebEngineView  # noqa: E402,E501
-from PyQt5.QtWidgets import QLabel, QMainWindow  # noqa: E402
+from PyQt5.QtCore import QTimer, QUrl
+from PyQt5.QtWebEngineWidgets import QWebEnginePage, QWebEngineView
+from PyQt5.QtWidgets import QLabel, QMainWindow
 
 from ..i18n import lang, localize_widget_tree, tr  # 壳层双语（web 层走 URL ?lang=en）
+from ..ui_widgets import window_icon
 
 
 class _Page(QWebEnginePage):
@@ -42,8 +44,8 @@ class _Page(QWebEnginePage):
 
 # 固定优先端口：资产/历史存于浏览器 IndexedDB，按 origin（host:port）
 # 分区——端口每次启动漂移会让 origin 变化，资产表现成"每次重进都为空"
-#。优先绑定固定端口保持 origin 稳定；被占用时向后
-# 顺延，全部失败才回退 OS 动态分配（该会话资产暂不可见，不影响功能）。
+# 优先绑定固定端口保持 origin 稳定；被占用时向后顺延，全部失败才回退
+# OS 动态分配（该会话资产暂不可见，不影响功能）。
 _DEFECTGEN_PORT_PREFERRED = 39771
 # 本进程已分出、服务尚未退出的端口：探测绑定后立即释放，服务线程稍后才
 # 真正监听——同进程连开两个窗口时第二个会探到同一端口（绑定失败）
@@ -133,12 +135,10 @@ class DefectGenWindow(QMainWindow):
     def __init__(self, on_closed=None):
         super().__init__()
         self.on_closed = on_closed
-        from PyQt5.QtGui import QIcon
 
-        from ..ui_style import icon_path
 
         self.setWindowTitle(f"{tr(self.tool_title)}  -  XCcv DefectAugmentStudio")
-        self.setWindowIcon(QIcon(str(icon_path("defectgen.png"))))
+        self.setWindowIcon(window_icon("defectgen.png"))
         self.resize(1360, 860)
 
         from .backend.app import session_token_enabled
@@ -208,13 +208,13 @@ class DefectGenWindow(QMainWindow):
         # 停服（uvicorn 子线程随窗口结束，不驻留）
         try:
             self._server.server.should_exit = True
-        except Exception:  # noqa: BLE001
+        except Exception:
             log.warning("缺陷样本服务停止信号发送失败", exc_info=True)
         # QtWebEngine 页面先于应用退出销毁（段错误防线，同 flowgraph_web_window）；
         # closeEvent 可能二次触发（窗口重复 close），已删对象静默跳过
         try:
             self.page.deleteLater()
-        except RuntimeError:  # noqa: BLE001  页面已随视图销毁
+        except RuntimeError:
             pass
         central = self.centralWidget()
         if central is not None:
@@ -228,7 +228,6 @@ def build_window(on_closed=None):
 
 
 def main():
-    import sys
 
     from ..platform_entry import run_platform
 

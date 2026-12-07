@@ -1,4 +1,4 @@
-"""DefectAugmentStudio（creat_seg 移植，V0.6 P6）：缺陷生成工具。
+"""DefectAugmentStudio（creat_seg 移植）：缺陷生成工具。
 
 - backend/：FastAPI 后端（create_app 工厂，uvicorn 子线程随窗口启停）
 - web/：前端静态页面
