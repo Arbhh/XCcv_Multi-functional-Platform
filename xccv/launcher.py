@@ -17,13 +17,16 @@ from .app_paths import app_root, is_installed
 PLATFORMS = {
     "annotation": ("XCcv标注平台.exe", "xccv.annotation.annotator_window"),
     "training": ("XCcv训练平台.exe", "xccv.training.training_window"),
-    "testing": ("XCcv测试平台.exe", "xccv.testing.testing_window"),
+    # 测试平台入口 = Web 承载窗口（QtWebEngine 内嵌 Web 版）
+    "testing": ("XCcv测试平台.exe", "xccv.testing.testing_web_window"),
+    # 测试平台 Qt 版降级冻结：仅作回退入口保留，不对外暴露（卡片/脚本均不走此键）
+    "testing_qt": ("XCcv测试平台Qt.exe", "xccv.testing.testing_window"),
     "tools": ("XCcv模型工具.exe", "xccv.modeltools.modeltools_window"),
     # 部署族（v0.5.4：同一模块按 argv 分发三种独立进程窗口）
     "deploy": ("XCcv推理服务.exe", "xccv.deploy_platform"),
     "model_load": ("XCcv模型加载.exe", "xccv.deploy_platform"),
     "csharp_test": ("XCcvCSharp测试.exe", "xccv.deploy_platform"),
-    # V0.6 P6：缺陷生成（DefectAugmentStudio，独立进程）
+    # 缺陷生成（DefectAugmentStudio，独立进程）
     "defectgen": ("XCcv缺陷生成.exe", "xccv.defectgen.defectgen_window"),
     # 流程图（新版=主界面流程图页；独立窗口同 FlowPage+HTML 画布）
     # 与主界面（复盘页「前往流程图界面」跳转目标）——修复缺键 KeyError

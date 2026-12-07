@@ -9,8 +9,9 @@
   动态创建的对话框在自己 __init__ 末尾各接一行；
 - 动态文本（状态栏消息、分组计数等）由调用点显式 tr()；
 - 语言持久化 platform_data/ui_lang.json（各平台进程共享）；
-- 切换 = 保存 + 延时 1.6s 拉起新进程再关旧窗（错峰规避 single_instance
-  守卫；一键切换，重启后生效）。
+- 切换免重启：保存偏好后由 install_language_watcher 同进程重建窗口
+  （QFileSystemWatcher 主通道 + 1.5s 轮询兜底，SHA-1 签名防抖；
+  部署三窗与 defectgen 例外，重开窗口生效）。
 
 标注平台（labelme 子目录，上游代码为主）不接入；流程算子名/参数名是 IR 数据键，
 不参与翻译，仅翻译其展示层文案。

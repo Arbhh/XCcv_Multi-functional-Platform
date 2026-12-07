@@ -45,7 +45,7 @@ _SPLASH_ICONS = {
     "model_load": "model_load.png",
     "csharp_test": "csharp_demo.png",
     "flowmain": "flow.png",
-    "defectgen": "defectgen.png",  # V0.6 P6：缺陷生成
+    "defectgen": "defectgen.png",  # 缺陷生成
 }
 
 
@@ -193,12 +193,12 @@ def run_platform(key: str, display_name: str, build, heavy: bool = False,
     window.show()
     splash.finish(window)
     register(key, window)
-    # V0.7.2 实测修复：语言切换免重启——偏好文件变化即同进程重建窗口。
+    # 语言切换免重启：偏好文件变化即同进程重建窗口。
     # 部署三窗不接（重建会触发托盘/停服路径），重开窗口生效。
     # defectgen 也不重建——重建会另起 uvicorn 端口（旧服务未停时
     # _pick_port 顺延），origin 变化即资产 IndexedDB"变空"（既有教训面）；
     # 重开窗口生效。
-    if key not in ("deploy", "model_load", "csharp", "defectgen"):
+    if key not in ("deploy", "model_load", "csharp_test", "defectgen"):
         from .i18n import install_language_watcher
 
         # watcher 必须跨重建转移持有（挂到新窗）：刚处理完文件变化就被

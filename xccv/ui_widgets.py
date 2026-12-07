@@ -21,7 +21,7 @@ from PyQt5.QtWidgets import (
 )
 
 from . import app_paths
-from .ui_style import C
+from .ui_style import C, icon_path
 
 __all__ = [
     "Badge", "StatusDot", "EmptyState", "HoverCard", "PlatformCard", "toast",
@@ -516,6 +516,48 @@ def save_prefs(prefs: dict) -> None:
                         encoding="utf-8")
     except Exception:
         pass  # 偏好写失败不致影响功能
+
+
+# ============================================================
+# 窗口图标（品牌图标缺失时程序化兜底）
+# ============================================================
+
+_ICON_CACHE: dict = {}
+
+
+def _fallback_icon_pixmap(tag: str) -> QPixmap:
+    """品牌资产缺失（开源包不含图标）时绘制兜底图标：圆角底 + 名称首二字。"""
+    pm = QPixmap(64, 64)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor("#c2571a"))
+    p.drawRoundedRect(QRectF(4, 4, 56, 56), 14, 14)
+    p.setPen(QPen(QColor("#ffffff")))
+    f = p.font()
+    f.setBold(True)
+    f.setPixelSize(24)
+    p.setFont(f)
+    p.drawText(pm.rect(), int(Qt.AlignCenter), tag)
+    p.end()
+    return pm
+
+
+def window_icon(name: str) -> QIcon:
+    """窗口/任务栏图标：assets 品牌文件优先；缺失时程序化兜底，永不返回空图标。"""
+    cached = _ICON_CACHE.get(name)
+    if cached is not None:
+        return cached
+    path = icon_path(name)
+    if path.is_file():
+        icon = QIcon(str(path))
+    else:
+        stem = path.stem
+        tag = (stem[:2] if not stem.lower().startswith("app") else "XC").upper()
+        icon = QIcon(_fallback_icon_pixmap(tag))
+    _ICON_CACHE[name] = icon
+    return icon
 
 
 # ---- Cython 编译态槽包装（信号槽参数裁剪修复，见 xccv/qt_slots.py）----

@@ -13,13 +13,19 @@
 import ctypes
 import ctypes.wintypes
 
-from PyQt5.QtCore import QPoint, Qt, QEvent  # noqa: F401  QPoint: NCHITTEST 坐标换算
-from PyQt5.QtGui import QColor, QPainter, QPen, QPixmap
+from PyQt5.QtCore import QEvent, QPoint, Qt
+from PyQt5.QtGui import QColor, QPainter, QPen
 from PyQt5.QtWidgets import (
-    QHBoxLayout, QLabel, QMainWindow, QPushButton, QVBoxLayout, QWidget,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
 )
 
-from .ui_style import icon_path, token
+from .ui_style import token
+from .ui_widgets import window_icon
 
 _EDGE = 6
 _HEADER_H = 38
@@ -58,7 +64,6 @@ class ChromeButton(QPushButton):
         self.update()
 
     def paintEvent(self, event):
-        from PyQt5.QtGui import QColor as _C
 
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
@@ -139,9 +144,8 @@ class ChromeMainWindow(QMainWindow):
         super().__init__()
         self._icon_file = icon_file
         self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint)
-        from PyQt5.QtGui import QIcon
 
-        self.setWindowIcon(QIcon(str(icon_path(icon_file))))
+        self.setWindowIcon(window_icon(icon_file))
         self.setAttribute(Qt.WA_TranslucentBackground, True)
 
         shell = QWidget()
@@ -176,9 +180,7 @@ class ChromeMainWindow(QMainWindow):
         lay.setSpacing(8)
 
         self._icon_lbl = QLabel()
-        self._icon_lbl.setPixmap(QPixmap(
-            str(icon_path(self._icon_file))).scaled(
-            18, 18, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        self._icon_lbl.setPixmap(window_icon(self._icon_file).pixmap(18, 18))
         lay.addWidget(self._icon_lbl)
         self._title_lbl = QLabel(self.windowTitle() or "XCcv")
         lay.addWidget(self._title_lbl)
@@ -330,7 +332,7 @@ class ChromeMainWindow(QMainWindow):
 
 
 # ---- Cython 编译态槽包装（信号槽参数裁剪修复，见 xccv/qt_slots.py）----
-from xccv.qt_slots import apply_auto_slot_module  # noqa: E402
+from xccv.qt_slots import apply_auto_slot_module
 
 apply_auto_slot_module(globals())
 
