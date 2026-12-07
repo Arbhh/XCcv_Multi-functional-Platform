@@ -6,23 +6,41 @@
 """
 
 from __future__ import annotations
+
 import logging
+
 log = logging.getLogger(__name__)
 
 from datetime import datetime
 from pathlib import Path
 
 from PyQt5.QtWidgets import (
-    QDialog, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
-    QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QDialog,
+    QFileDialog,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
 )
 
+from ..i18n import tr  # 模块级：动态文案站点直接用（漏导即 NameError）
 from .batch_review import (
-    STATUS_FP, STATUS_MISSED, STATUS_OK, STATUS_UNCERTAIN, STATUS_UNJUDGED,
-    execute_reflow, load_review, plan_reflow, review_stats, save_review,
+    STATUS_FP,
+    STATUS_MISSED,
+    STATUS_OK,
+    STATUS_UNCERTAIN,
+    STATUS_UNJUDGED,
+    execute_reflow,
+    load_review,
+    plan_reflow,
+    review_stats,
+    save_review,
     suggest_status,
 )
-from ..i18n import tr  # 模块级：动态文案站点直接用（漏导即 NameError）
 
 _STAT_ORDER = (STATUS_OK, STATUS_MISSED, STATUS_FP, STATUS_UNCERTAIN,
                STATUS_UNJUDGED)
@@ -136,7 +154,7 @@ class BatchReviewDialog(QDialog):
                 "source": "manual"}
         try:
             save_review(self._review_path, self._review)
-        except Exception:  # noqa: BLE001  落盘失败不阻塞界面状态
+        except Exception:  # 落盘失败不阻塞界面状态
             log.warning("复盘结果落盘失败", exc_info=True)
         self._reload_table()
 
@@ -166,7 +184,7 @@ class BatchReviewDialog(QDialog):
         QMessageBox.information(self, tr("回流完成"), msg)
 
 
-from xccv.qt_slots import apply_auto_slot_module  # noqa: E402
+from xccv.qt_slots import apply_auto_slot_module
 
 apply_auto_slot_module(globals())
 

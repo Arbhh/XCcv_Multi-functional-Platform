@@ -1,4 +1,4 @@
-"""复盘单图检测结果渲染窗（V0.7.4 bug-优化项二.2）。
+"""复盘单图检测结果渲染窗。
 
 双击缩略图后按**复盘时保存的结果**即时叠加渲染（零重推理）：
 - 带检出框的任务（检测/分割）：过阈检出画绿框、被阈值过滤的检出画红框
@@ -12,15 +12,13 @@
 from __future__ import annotations
 
 import numpy as np
-
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap
-from PyQt5.QtWidgets import (QDialog, QHBoxLayout, QLabel, QPushButton,
-                             QScrollArea, QVBoxLayout)
+from PyQt5.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout
 
 from ..engine.io_utils import imread_unicode
 from ..i18n import tr
-from .review_logic import det_passes
+from .review_logic import det_passes, det_record
 
 _GREEN = "#2E9E5B"   # 过阈（与「正确」组同色）
 _RED = "#D64545"     # 被过滤（与「过检」组同色）
@@ -28,11 +26,8 @@ _MAX_W = 1100        # 渲染画布最大宽（保持纵横比）
 
 
 def _det_tuple(d: dict) -> list:
-    """results 的检出 dict → 阈值过滤用的列序元组（batch_match 列序）。"""
-    dims = d.get("_dims") or {}
-    return [float(d.get("score") or 0.0), None,
-            dims.get("area"), dims.get("short"), dims.get("long"),
-            dims.get("fg_ratio"), dims.get("gray_diff")]
+    """结果的检出 dict → 阈值过滤用的列序记录（与 batch_match 列序一致）。"""
+    return det_record(d)
 
 
 def render_result_pixmap(entry: dict, thresholds: dict, task: str = "detection"
@@ -152,8 +147,8 @@ class ResultViewDialog(QDialog):
 
     @staticmethod
     def _open_in_viewer(path: str) -> None:
-        from PyQt5.QtGui import QDesktopServices
         from PyQt5.QtCore import QUrl
+        from PyQt5.QtGui import QDesktopServices
 
         QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 

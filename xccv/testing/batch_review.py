@@ -140,7 +140,7 @@ def execute_reflow(actions: list[dict]) -> tuple[int, list[str]]:
             copied += 1
             log.info("回流: %s → %s（%s）", a["image"], a["dst_image"],
                      "原标注" if a.get("json") is not None else "预测框")
-        except Exception as e:  # noqa: BLE001  单张失败不阻塞其余回流
+        except Exception as e:  # 单张失败不阻塞其余回流
             errors.append(f"{Path(str(a.get('image'))).name}: {e}")
             log.warning("回流失败: %s", a.get("image"), exc_info=True)
     return copied, errors

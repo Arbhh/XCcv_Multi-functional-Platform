@@ -18,7 +18,7 @@ import json
 import time
 from pathlib import Path
 
-from ..engine.metrics.batch_match import read_gt_full, match_detections
+from ..engine.metrics.batch_match import match_detections, read_gt_full
 
 
 def score_dets(dets: list, gt_boxes: list, gt_labels: list,
