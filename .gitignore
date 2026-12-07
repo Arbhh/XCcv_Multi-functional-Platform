@@ -9,6 +9,13 @@ venv/
 
 # 本机解释器配置（每台机器不同，不入库）
 python_path.txt
+python_engine_path.txt
+
+# 引擎虚拟环境（双 venv 拆分，装机时创建，不入库）
+venv-engine/
+
+# 壳层虚拟环境（缺省名；装机时创建，不入库）
+venv-shell/
 
 # 运行期用户数据
 platform_data/
@@ -57,6 +64,7 @@ docs/0.8.3/
 docs/0.8.4/
 docs/0.8.5/
 docs/0.8.6/
+docs/0.8.7/
 
 # Office 锁文件
 ~$*.docx
@@ -73,3 +81,8 @@ docs/V0.7.*/
 # 旧品牌 docx（0.8.0 起由 docs/XCcv多功能视觉平台_项目简介*.docx 取代，本地留存）
 docs/XCcv社区版_项目简介.docx
 .ruff_cache/
+
+# 前端（webapp）：依赖与构建产物不入库，源码入库
+webapp/node_modules/
+webapp/dist/
+

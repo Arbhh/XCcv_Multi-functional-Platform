@@ -49,17 +49,19 @@ jobs:
       - name: Install torch (CPU)
         run: |
           python -m pip install --upgrade pip
-          pip install "torch==2.9.1" "torchvision==0.24.1" --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch==2.7.1" "torchvision==0.22.1" --index-url https://download.pytorch.org/whl/cpu
 
       - name: Install dependencies
         run: |
           pip install -r requirements.txt
+          pip install -r requirements-engine.txt
           pip install coverage==7.18.0
 
       - name: Syntax compile
         run: python -m compileall -q xccv labelme tools
 
       # 策略 lint：旧字样清零 / 按钮禁固定宽 / 裸 import sip / Demo 密钥口径
+      # / 冻结 Qt 页只减不增（双栈纪律）
       - name: Policy lint
         run: python tools/policy_lint.py
 
@@ -102,6 +104,40 @@ jobs:
         continue-on-error: true
         run: python tools/i18n_audit.py --top 20
 
+  # 前端门禁：typecheck / lint / build + Playwright E2E——
+  # 与 Python 主矩阵并行独立跑；pnpm 版本由 webapp/package.json 的
+  # packageManager 钉定。E2E 走 mock 桥（无需 Python/Qt）。
+  web:
+    name: webapp (typecheck / lint / build / e2e)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1（与主 job 同源 SHA 钉版）
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1  # v4（SHA 钉版）
+        with:
+          version: 10.34.9
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  # v5.0.0（SHA 钉版）
+        with:
+          node-version-file: webapp/.nvmrc
+          cache: pnpm
+          cache-dependency-path: webapp/pnpm-lock.yaml
+      - name: Install
+        working-directory: webapp
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        working-directory: webapp
+        run: pnpm typecheck
+      - name: Lint
+        working-directory: webapp
+        run: pnpm lint
+      - name: Build
+        working-directory: webapp
+        run: pnpm build
+      - name: Playwright E2E
+        working-directory: webapp
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm e2e
+
   # 依赖漏洞审计（仅 PR 触发；报告制不阻断——已知告警随日志评审）
   audit:
     name: pip-audit (PR, report-only)
@@ -114,6 +150,6 @@ jobs:
           python-version: '3.11'
           cache: 'pip'
       - run: pip install pip-audit
-      # 报告制：已知 torch 2.9.1 告警随日志评审（ultralytics 约束 torch<2.10）
+      # 报告制：已知 torch 2.7.1 告警随日志评审（ultralytics 约束 torch<2.10）
       - run: pip-audit -r requirements.txt --progress-spinner off
         continue-on-error: true

@@ -1,0 +1,57 @@
+# requirements-engine.txt —— 引擎（ML）venv 依赖组（双 venv 拆分）
+#
+# 用途：`setup_env.py --engine-dir venv-engine` 创建独立引擎环境时安装。
+# jobs 域全部任务子进程（训练/剪枝/加速导出/批量任务，docs/job_protocol_v1.md）
+# 经 app_paths.engine_python() 运行于本环境；UI 壳层进程无需装载 torch 全家。
+#
+# torch/torchvision 不在本文件依赖行内（按官方源单独安装，安装命令示例见
+# 下注与 README「安装」；版本矩阵单一真相源 tools/versions.json 与
+# tools/doc_reconcile.py 对账）：
+#   torch==2.7.1 + torchvision==0.22.1（ultralytics 8.4.7 约束 torch<2.10；
+#   2.9.1 线实测 Windows DataLoader 内存泄漏与 R-CNN 训练减速——回退固化）。
+#   本地按显卡选源（示例为 CUDA 12.8）：
+#   pip install "torch==2.7.1+cu128" "torchvision==0.22.1+cu128" --index-url https://download.pytorch.org/whl/cu128
+#   较旧驱动可退 cu126；无 NVIDIA 显卡用 --index-url https://download.pytorch.org/whl/cpu
+#   （CI 即此 CPU 源口径）。
+
+# 深度学习框架与训练框架
+ultralytics==8.4.7
+onnxruntime==1.19.2
+# OpenVINO 推理后端：.ovir 加速模型的加载与导出。导出链只在本环境运行
+# （加速导出为引擎子进程），CPU 即可导出，故列为默认依赖
+openvino==2026.4.1
+# TensorRT 运行库（.engine 导出/加载）为可选外部依赖，不随仓库分发；需要时
+# 装进本环境：<引擎环境>\Scripts\pip install tensorrt，或设置 TENSORRT_DIR
+# 指向含 nvinfer_10.dll 的目录
+
+# 图像与数值
+numpy==2.4.6
+opencv-python==4.11.0.86
+Pillow==13.0.0
+scikit-image==0.26.0
+PyYAML==6.0.3
+
+# 指标
+pycocotools==2.0.11
+
+# 少样本异常检测（CIF / SubspaceAD）
+timm==1.0.31
+scikit-learn==1.9.1
+anomalib==2.7.0
+transformers==5.23.0
+
+# 模型工具（结构化剪枝 / TensorRT 导出的 ONNX 中间产物）
+torch-pruning==1.6.1
+onnx==1.22.0
+
+# 任务托管（剪枝子进程水位监视 / 内存看门狗）
+psutil==7.2.2
+
+# 部署平台推理服务（opt-in 常驻 FastAPI——引擎侧交付物）
+fastapi==0.165.0
+uvicorn==0.55.0
+pydantic==2.13.5
+python-multipart==0.0.34
+
+# 日志
+loguru==0.8.0
