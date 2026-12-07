@@ -9,14 +9,22 @@
 import time
 
 from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import (
-    QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
-    QScrollArea, QVBoxLayout, QWidget,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
 )
 
+from xccv.ui_widgets import window_icon
+
 from ...i18n import tr
-from ...ui_style import apply_app_theme, icon_path
+from ...ui_style import apply_app_theme
 from ..modeltools_window import _QApp, _ToolCard
 from .registry import search
 
@@ -28,7 +36,7 @@ class ToolboxWindow(QMainWindow):
         super().__init__()
         self.on_closed = on_closed
         self.setWindowTitle(tr("百宝箱") + "  -  " + tr("XCcv 模型工具"))
-        self.setWindowIcon(QIcon(str(icon_path("toolbox.png"))))
+        self.setWindowIcon(window_icon("toolbox.png"))
         self.resize(1080, 600)
         apply_app_theme(self)
         self._tool_windows = {}
