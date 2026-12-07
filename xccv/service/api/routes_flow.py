@@ -14,7 +14,7 @@ import logging
 import shutil
 import tempfile
 import time
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import cv2
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
@@ -30,7 +30,7 @@ from ...engine.result_json import (build_flow_result_json,
 from ..security import PathNotAllowed, ensure_path_allowed
 from .deps import (acquire_gate, get_config, is_loopback_client, release_gate,
                    require_key)
-from .routes_infer import (_observe_infer, decode_image, read_upload_limited)
+from .routes_infer import (_observe_infer, read_upload_limited)
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1/flow", tags=["flow"],
@@ -51,11 +51,13 @@ def _unpack_xvap_bytes(data: bytes, model_dir: Path,
     flow, models = fp.unpack_xvap(data, max_total_bytes)
     model_dir.mkdir(parents=True, exist_ok=True)
     for name, blob in models.items():
-        (model_dir / Path(name).name).write_bytes(blob)
+        # 成员名可能来自跨机 payload（Windows 反斜杠路径）——Linux 的 Path
+        # 不认反斜杠，PureWindowsPath 才能取到真实 basename（并防路径穿越）
+        (model_dir / PureWindowsPath(name).name).write_bytes(blob)
     for n in flow.get("nodes", []):
         props = n.setdefault("properties", {})
         for key, name in fp.model_refs(n):
-            props[key] = str(model_dir / Path(name).name)
+            props[key] = str(model_dir / PureWindowsPath(name).name)
     return flow
 
 

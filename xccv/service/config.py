@@ -40,7 +40,7 @@ class ServiceConfig:
     max_loaded_models: int = 3              # LRU 驻留上限（超出自动卸载最久未用）
     queue_size: int = 8                     # 推理并发准入上限（超出返回 429）
     infer_conf: float = 0.25                # 默认置信度（调用方可按请求覆盖）
-    infer_iou: float = 0.20                 # 默认 IOU（V0.7.1 全平台统一 0.2）
+    infer_iou: float = 0.20                 # 默认 IOU（全平台统一 0.2）
     timing_enabled: bool = True             # 响应头 X-XCcv-Timing 分段耗时
     max_infer_side: int = 0                 # 推理降采样边长上限（0=按模型 meta 自适应）
     min_loaded_models: list[str] = field(default_factory=list)  # 启动即预载的模型路径
