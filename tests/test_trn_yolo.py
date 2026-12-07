@@ -91,10 +91,15 @@ class WorkerProtocolTest(unittest.TestCase):
         r = _run_worker(["--selftest"], timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         evs = _events(r.stdout)
-        self.assertEqual(evs[0]["event"], "phase")
-        self.assertEqual(evs[0]["name"], "start")
+        # 协议 v1（docs/job_protocol_v1.md）：hello 握手在前，done 用
+        # ok/message/metrics 标准字段。
+        self.assertEqual(evs[0]["event"], "hello")
+        self.assertEqual(evs[0]["protocol_version"], 1)
+        self.assertEqual(evs[1]["event"], "phase")
+        self.assertEqual(evs[1]["name"], "start")
         self.assertEqual(evs[-1]["event"], "done")
-        self.assertEqual(evs[-1]["result"]["status"], "applied")
+        self.assertIs(evs[-1]["ok"], True)
+        self.assertEqual(evs[-1]["metrics"]["status"], "applied")
 
     def test_post_roundtrip(self):
         src = _classifier_pt()
@@ -105,7 +110,8 @@ class WorkerProtocolTest(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr[-2000:])
             dones = [e for e in _events(r.stdout) if e["event"] == "done"]
             self.assertEqual(len(dones), 1)
-            self.assertEqual(dones[0]["result"]["status"], "applied")
+            self.assertIs(dones[0]["ok"], True)
+            self.assertEqual(dones[0]["metrics"]["status"], "applied")
             self.assertTrue(dst.is_file())
             self.assertEqual(list(Path(td).glob("*.part")), [])
             model = load_model(dst)
@@ -310,7 +316,7 @@ _MODULES = [
     "xccv.testing.testing_window",
     "xccv.training.training_window",
     "xccv.modeltools.modeltools_window",
-    # 流程图入口链（V0.6 收尾核验补：首版漏测——detection_flow 模块级
+    # 流程图入口链（收尾核验补：首版漏测——detection_flow 模块级
     # `from .models.base import Prediction` 经 models 包拉起 torch，流程图
     # 平台首窗 2.6s、主界面首次进入流程页卡 2.6s；）
     "xccv.flow_platform",

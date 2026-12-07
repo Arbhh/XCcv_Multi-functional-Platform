@@ -45,40 +45,63 @@ whole platform.
 - GPU: optional. An NVIDIA GPU greatly speeds up training and inference; CPU also works
   (small models recommended)
 - Disk: dependencies (PyTorch etc.) need about 6–8 GB
-- Optional: TensorRT runtime (needed for model acceleration / `.engine` inference;
-  `pip install tensorrt`, or set `TENSORRT_DIR` to a folder containing `nvinfer_10.dll`)
-- Optional: OpenVINO runtime (`.ovir` accelerated models, export & inference on CPU alone;
-  `pip install openvino==2026.4.1`)
+- Optional: TensorRT runtime (needed for `.engine` export/inference). Export runs in the
+  **engine environment**, so install it there: `venv-engine\Scripts\pip install tensorrt`
+  (matching your CUDA major version), or set `TENSORRT_DIR` to a folder containing `nvinfer_10.dll`
+- OpenVINO runtime (`.ovir` accelerated models, export & inference on CPU alone): installed by
+  default in the engine environment (export and loading both work); the UI environment only
+  needs `pip install openvino==2026.4.1` to load `.ovir` directly
 
 ## Installation
 
 **One-click install (recommended)**: double-click `install.bat` in the repo root —
-it detects your GPU and driver, picks the torch index, creates the `venv`, installs the
-dependencies, writes `python_path.txt`, and finishes with a bilingual environment
-diagnosis; failure branches (no GPU / offline / proxy / permission) carry guidance.
+it detects your GPU and driver, picks the torch index, creates **both virtual
+environments** (`venv-shell` for the UI shell, no ML stack + `venv-engine` with
+the full ML stack), installs the dependencies, writes `python_path.txt` /
+`python_engine_path.txt`, and finishes with a
+bilingual environment diagnosis; failure branches (no GPU / offline / proxy / permission)
+carry guidance.
 
 **Manual install** (equivalent steps):
 
 ```bat
-:: 1) Create and activate a virtual environment (Python 3.11)
-python -m venv venv
-venv\Scripts\activate
+:: 1) Shell virtual environment (Python 3.11; UI shell group with zero ML —
+::    training / inference / SAM all run as jobs subprocesses in the engine
+::    environment, the shell process never installs torch)
+python -m venv venv-shell
+venv-shell\Scripts\activate
+pip install -r requirements.txt
 
-:: 2) Install PyTorch (version matrix: torch==2.9.1 + torchvision==0.24.1, same as CI;
-::    pick the index by GPU, CUDA 12.8 shown; ultralytics 8.4.7 requires torch<2.10 —
-::    do not install torch 2.10 or newer)
-pip install torch==2.9.1 torchvision==0.24.1 -c constraints.txt --index-url https://download.pytorch.org/whl/cu128
+:: 2) Engine virtual environment (full torch stack + engine dependency group;
+::    version matrix torch==2.7.1 + torchvision==0.22.1, same as CI; pick the
+::    index by GPU, CUDA 12.8 shown; ultralytics 8.4.7 requires torch<2.10 —
+::    do not install torch 2.10 or newer. The +cu128 local segment pins the
+::    wheel variant so a mirror extra-index cannot make pip silently pick the
+::    +cpu build)
+python -m venv venv-engine
+venv-engine\Scripts\activate
+pip install "torch==2.7.1+cu128" "torchvision==0.22.1+cu128" -c constraints.txt --index-url https://download.pytorch.org/whl/cu128
+pip install -r requirements-engine.txt
 
-:: 3) Install the remaining dependencies (-c pins transitive deps to the tested combo)
-pip install -r requirements.txt -c constraints.txt
+:: 3) Write interpreter pointer files (launcher and jobs subprocesses resolve
+::    both environments from these)
+python -c "import pathlib; pathlib.Path('python_path.txt').write_text(str(pathlib.Path('venv-shell/Scripts/python.exe').resolve())+'\n', encoding='utf-8')"
+python -c "import pathlib; pathlib.Path('python_engine_path.txt').write_text(str(pathlib.Path('venv-engine/Scripts/python.exe').resolve())+'\n', encoding='utf-8')"
+
+:: 4) Environment diagnosis (optional)
+python tools\env_check.py
 ```
 
-> **Torch index and version matrix**: versions are pinned to torch==2.9.1 +
-> torchvision==0.24.1; the single source of truth is `tools/versions.json`.
+> **Torch index and version matrix**: versions are pinned to torch==2.7.1 +
+> torchvision==0.22.1 (the torch 2.9.1 line showed a Windows DataLoader memory
+> leak and a training-speed regression in testing; pinned back to 2.7.1 until
+> the upstream fixes land); the single source of truth is `tools/versions.json`.
 > Pick the index by hardware — recent NVIDIA drivers / RTX 50 series use `cu128`,
 > older drivers may use `cu126`; **CI uses the CPU index**
 > (`--index-url https://download.pytorch.org/whl/cpu`), and machines without an NVIDIA
-> GPU use the CPU index too. All five places (versions.json / requirements.txt
+> GPU use the CPU index too. GPU/local installs pin the wheel local-version segment
+> (`+cu128` etc.) so a mirror extra-index cannot make the resolver pick the wrong
+> variant. All five places (versions.json / requirements-engine.txt
 > comment / constraints.txt / ci.yml / README in both languages) are kept
 > consistent by the dependency check in `tools/doc_reconcile.py`.
 
@@ -99,6 +122,16 @@ pip install -r requirements.txt -c constraints.txt
 > If none works, the scripts print English guidance and run `tools\env_check.py` for a detailed
 > diagnosis. It is recommended to write one line into `python_path.txt` on the target machine,
 > e.g. `<project>\venv\Scripts\python.exe` (the file is gitignored).
+>
+> **Dual-venv split**: `install.bat` installs the engine environment (`venv-engine`,
+> full torch stack + `requirements-engine.txt`) by default and writes
+> `python_engine_path.txt` — task subprocesses (training / pruning /
+> accelerated export, resolved via `app_paths.engine_python()`) run in the
+> engine environment and the UI shell process no longer needs the torch stack.
+> For manual installs, create it with
+> `python tools\setup_env.py --engine-dir venv-engine --engine-only`.
+> Without it, all tasks fall back to the `python_path.txt` interpreter
+> (single-environment mode).
 
 Double-click `run_main.bat` in the repo root (or `python -m xccv.app`) to open the
 workbench, then enter each platform from its card:
@@ -197,7 +230,7 @@ XCcv-Multi-functional-Platform/
 │   │   └── flow/          #     Flow engine (typed-port IR / executor / 57 operators)
 │   └── assets/            #   Icons
 ├── labelme/               # vendored labelme 5.8.1 (GPLv3; modifications in MODIFICATIONS.md)
-├── tests/                 # 38 domain test modules + tests/modules behavior locks
+├── tests/                 # 41 domain test modules + tests/modules behavior locks
 ├── scripts/               # Per-platform launch scripts (repo-root auto-backtracking) + run_tools.py
 ├── tools/                 # Installer / weight downloader / env check / doc reconcile / test runner
 ├── docs/                  # Quick start / FAQ / user guide / images
@@ -211,6 +244,24 @@ Runtime data (projects, logs, preferences) is generated under `platform_data/` a
 distributed with the repository; engine weights (including runtime-downloaded
 family folders sam/ dino/ dinov2/) live in `xccv/engine/weights/`
 (installed state: `<install root>/weights/`, gitignored).
+
+## Dual-stack development notes
+
+- **Architecture layers**: UI shell process (PyQt5/QtWebEngine, `venv-shell`,
+  zero ML) + engine subprocesses (full torch stack, `venv-engine`). All ML
+  (training / inference / SAM smart annotation / flow AI operators / AI batch
+  pre-annotation / pruning / accelerated export) runs as jobs subprocesses
+  (protocol v1) in the engine environment; the shell and the engine talk over
+  JSON-line protocol (`docs/job_protocol_v1.md`).
+- **Dual-stack discipline**: frozen Qt pages (registered in
+  `tools/frozen_pages.json`, currently `testing_window.py`) are fix-only —
+  new features go to the Web carrier (webapp/); `tools/policy_lint.py`
+  reconciles top-level class/function names of frozen pages (removals only).
+- **Frontend gates**: webapp four gates (typecheck/lint/build) + Playwright
+  E2E (mock bridge, no Python/Qt needed) run together in the CI `web` job;
+  the Web testing platform is embedded via QtWebEngine (bridge host
+  `xccvBridge`), while the Qt version stays as a frozen fallback under the
+  `testing_qt` launcher key.
 
 ## License
 

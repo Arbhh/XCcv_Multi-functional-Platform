@@ -1,6 +1,6 @@
-"""维度阈值扫描曲线面板（V0.7.2 重设计）。
+"""维度阈值扫描曲线面板。
 
-曲线含义（V0.7.2 实测修复定稿）——**图口径**：每条曲线给出阈值=x 时
+曲线含义（**图口径**定稿）——每条曲线给出阈值=x 时
 对应**分组的图数**，与右侧分组/统计行完全同口径：
 - 正确：该阈值下全命中且无误检的图数；
 - 过检：存在误检（含 OK 图误检）的图数；
@@ -11,7 +11,7 @@ OK/NG 两组图数（NG=有检出通过阈值的图数）。
 与右侧分组同口径（其他已启用维度按各自阈值联合过滤）。
 「精确率/召回率/OK误检」数字行维持检出/GT 实例口径（与训练评估同源）。
 
-坐标轴约定（V0.7.1，固定不随拖动变化）：
+坐标轴约定（固定不随拖动变化）：
 - y 轴 = 数量（图数），从 0 起，上限随曲线峰值外扩；
 - x 轴按维度：置信度固定 0~1（两位小数）；面积/短边/长边从 0 到本批
   最大值外扩一部分（整数刻度）；灰度差从 0 到最大值外扩（两位小数）；
@@ -23,7 +23,8 @@ OK/NG 两组图数（NG=有检出通过阈值的图数）。
 落在 <模型目录>/flow/；"应用到检出流程"维持只写 conf 维。
 
 纯展示组件：数据经 set_stats 注入；applyRequested/generateFlowRequested
-由宿主窗口接线落盘。UI 文案遵循项目总体约定：简短精确、不用括号补充，
+由宿主窗口接线落盘。坐标轴规划与维度规格的纯逻辑在 review_logic（与
+Web 复盘页共用）。UI 文案遵循项目总体约定：简短精确、不用括号补充，
 详细说明放 tooltip 与操作手册。
 """
 
@@ -32,57 +33,66 @@ from __future__ import annotations
 import numpy as np
 import pyqtgraph as pg
 from PyQt5.QtCore import Qt, QTimer, pyqtSignal
-from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout,
-                             QGridLayout, QHBoxLayout, QLabel, QPushButton,
-                             QVBoxLayout, QWidget)
+from PyQt5.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
+    QFormLayout,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ..engine.metrics.batch_match import sweep_metrics, sweep_unjudged
 from ..ui_style import token
+from .review_logic import (
+    DIM_ORDER as _DIM_ORDER,
+)
+from .review_logic import (
+    DIM_SPECS as _DIM_SPECS,
+)
+from .review_logic import (
+    Y_PAD as _Y_PAD,
+)
+from .review_logic import (
+    axis_ticks as _ticks_flat,
+)
+from .review_logic import (
+    axis_values as _axis_values_of,
+)
+from .review_logic import (
+    dim_label as _dim_label,
+)
+from .review_logic import (
+    initial_dim_state as _initial_dim_state,
+)
+from .review_logic import (
+    nice_ceil as _nice_ceil,
+)
+from .review_logic import (
+    plan_axis as _plan_axis_of,
+)
+from .review_logic import (
+    score_label as _score_label_of,
+)
+from .review_logic import (
+    score_spec as _score_spec_of,
+)
+from .review_logic import (
+    score_unbounded as _score_unbounded_of,
+)
 
 _GREEN = "#2E9E5B"   # 正常 / OK
 _RED = "#D64545"     # 过检 / NG
 _BLUE = "#25406B"    # 漏检
 
-# 维度规格：key → (显示名, 小数位, 步长, 无数据时的 x 轴上限)
-# score 走 0~1 固定通道；面积/短边/长边整数、灰度差两位小数（既定口径）
-_DIM_SPECS = {
-    "score": ("置信度", 2, 0.05, 1.0),
-    "area": ("面积", 0, 10.0, 1000.0),
-    "short": ("短边", 0, 5.0, 200.0),
-    "long": ("长边", 0, 5.0, 400.0),
-    "gray_diff": ("灰度差", 2, 1.0, 100.0),
-}
-_DIM_ORDER = ("score", "area", "short", "long", "gray_diff")
-_DIM_DEFAULTS = {"area": 0.0, "short": 0.0, "long": 0.0, "gray_diff": 15.0}
-
-_TICK_TARGET = 6          # x 轴主刻度目标个数
-_Y_PAD = 1.15             # y 轴上限外扩系数
-_X_PAD = 1.10             # 非 score 维 x 轴上限外扩系数
-_N_BINS = 20              # 非 score 维目标分箱数
-
-
-def _dim_label(key: str) -> str:
-    return _DIM_SPECS.get(key, (key,))[0]
-
-
-def _nice_ceil(v: float) -> float:
-    """向上取到 1/2/2.5/5×10^k 的"好看"刻度（坐标轴上限与箱宽外扩用）。"""
-    if v <= 0:
-        return 0.0
-    exp = 10.0 ** np.floor(np.log10(v))
-    for m in (1.0, 2.0, 2.5, 5.0, 10.0):
-        if v <= m * exp:
-            return float(m * exp)
-    return 10.0 * float(exp)
-
 
 def _axis_ticks(x_max: float, decimals: int) -> list:
-    """固定 x 轴主刻度 [(值, 文本)...]，格式随维度小数位（既定口径）。"""
-    step = _nice_ceil(x_max / _TICK_TARGET) if x_max > 0 else 1.0
-    vals = np.arange(0.0, x_max + step * 0.5, step)
-    out = [(round(float(v), decimals), f"{v:.{decimals}f}")
-           for v in vals if v <= x_max + 1e-9]
-    return [out]   # pyqtgraph setTicks 的层级结构
+    """固定 x 轴主刻度（pyqtgraph setTicks 的层级结构）。"""
+    return [_ticks_flat(x_max, decimals)]
 
 
 class ThresholdPanel(QWidget):
@@ -106,7 +116,7 @@ class ThresholdPanel(QWidget):
         super().__init__(parent)
         self._stats: dict = {}
         self._current = "score"
-        self._x_max = 1.0     # 当前维度固定 x 轴上限（V0.7.1 坐标轴约定）
+        self._x_max = 1.0     # 当前维度固定 x 轴上限（坐标轴约定）
         self._scope = "evaluated"   # evaluated=正常/过检/漏检；unjudged=OK/NG
         # 每维度独立状态：{key: {"thr": float, "enabled": bool}}
         self._dim_state: dict = {"score": {"thr": 0.25, "enabled": True}}
@@ -127,7 +137,7 @@ class ThresholdPanel(QWidget):
         self._line = pg.InfiniteLine(
             pos=0.25, angle=90, movable=True,
             pen=pg.mkPen(token("primary"), width=2, style=Qt.DashLine),
-            # V0.7.4 二.1：拖动钳回固定轴（线滑出轴会被视图裁剪成"看不见
+            # 拖动钳回固定轴（线滑出轴会被视图裁剪成"看不见
             # 抓不到"；实测现象"滑到最右端后滑不回来"的根因）；hoverPen 加宽
             # 同时扩大抓取判定区（适度）与悬停反馈
             bounds=(0.0, 1.0),
@@ -156,7 +166,7 @@ class ThresholdPanel(QWidget):
         for key in _DIM_ORDER:
             self.cmb_dim.addItem(_tr(_dim_label(key)), key)
         self.cmb_dim.currentIndexChanged.connect(self._on_dim_changed)
-        # 阈值数字输入框（V0.7.1 追加：拖线之外可直接键入）
+        # 阈值数字输入框（拖线之外可直接键入）
         self.spin_thr = QDoubleSpinBox()
         self.spin_thr.setRange(0.0, 1.0)
         self.spin_thr.setDecimals(2)
@@ -227,22 +237,18 @@ class ThresholdPanel(QWidget):
         self.lbl_warn.setStyleSheet(f"color: {token('warn')};")
         lay.addWidget(self.lbl_warn)
 
-    # ---- 分数语义（0.7.3 起）：conf/prob 固定 0~1 轴；z 无上界动态轴 ----
+    # ---- 分数语义（conf/prob 固定 0~1 轴；z 无上界动态轴）----
     def _score_unbounded(self) -> bool:
-        rng = (self._stats.get("score_semantics") or {}).get("range") or [0.0, 1.0]
-        return len(rng) > 1 and rng[1] is None
+        return _score_unbounded_of(self._stats)
 
     def _score_label(self) -> str:
         from ..i18n import tr
 
-        sem = self._stats.get("score_semantics") or {}
-        return str(tr(sem.get("name") or _DIM_SPECS["score"][0]))
+        return tr(_score_label_of(self._stats))
 
     def _score_spec(self) -> tuple:
         """score 维规格 (显示名, 小数位, 步长, 默认轴上限)，随语义切换。"""
-        if self._score_unbounded():
-            return (self._score_label(), 2, 0.5, 10.0)
-        return (_DIM_SPECS["score"][0],) + _DIM_SPECS["score"][1:]
+        return _score_spec_of(self._stats)
 
     def _initial_score_thr(self, conf: float) -> float:
         """score 维初始阈值：conf 滑条值换算到分数轴（换算式与标准页
@@ -255,14 +261,7 @@ class ThresholdPanel(QWidget):
     def set_stats(self, stats: dict, conf: float):
         """注入 match_stats；按维度可用性重建下拉（无数据维度不出现）。"""
         self._stats = stats or {}
-        self._dim_state = {"score": {"thr": self._initial_score_thr(conf),
-                                     "enabled": True}}
-        for key in _DIM_ORDER[1:]:
-            d = (self._stats.get("dims") or {}).get(key) or {}
-            has_dims = any(d.get(b) for b in ("green", "red_defect", "red_ok"))
-            if has_dims or self._axis_values(key):
-                self._dim_state[key] = {
-                    "thr": float(_DIM_DEFAULTS.get(key, 0.0)), "enabled": False}
+        self._dim_state = _initial_dim_state(self._stats, conf)
         combo = self.cmb_dim
         from ..i18n import tr
 
@@ -311,7 +310,7 @@ class ThresholdPanel(QWidget):
                 if v.get("enabled") and float(v["thr"]) > 0}
 
     def _emit_thresholds_changed(self, debounce: bool = False):
-        """广播启用维度阈值（V0.7.4 二.1：真实拖线期间防抖 150ms——
+        """广播启用维度阈值（真实拖线期间防抖 150ms——
         sigPositionChanged 每像素一发的重分组会把复盘页拖垮；程序化
         setValue 与拖线结束立即广播）。"""
         if debounce:
@@ -342,28 +341,10 @@ class ThresholdPanel(QWidget):
     def _axis_values(self, key: str) -> list:
         """本批数据该维度全部检出值（x 轴规划用，含未过阈值的）。
 
-        V0.7.2 实测修复：坐标轴按**数据集**规划（V0.7.1 约定"轴只随
-        数据集变化"），已评估/未评估切换不重排轴——否则阈值线会被切出
-        视图、输入框范围失真。已评估/未评估只影响曲线口径与计数。
-        per_image 无逐检出记录时回退 dims 汇总表（旧缓存/轻量 stats 兼容）。"""
-        from ..engine.metrics.batch_match import DET_COL
-
-        col = DET_COL.get(key)
-        if col is None:
-            return []
-        vals = []
-        for img in (self._stats.get("per_image") or []):
-            for rec in img.get("dets") or []:
-                v = rec[col]
-                if v is not None:
-                    vals.append(float(v))
-        if vals:
-            return vals
-        d = (self._stats.get("dims") or {}).get(key) or {}
-        out = []
-        for b in ("green", "red_defect", "red_ok"):
-            out.extend(float(v) for v in (d.get(b) or []))
-        return out
+        坐标轴按数据集规划（已评估/未评估切换不重排轴），逻辑在
+        review_logic.axis_values。
+        """
+        return _axis_values_of(self._stats, key)
 
     def _sweep_fixed(self) -> dict:
         """其他已启用维度的阈值（联合过滤口径，与复盘分组同源）。"""
@@ -372,33 +353,8 @@ class ThresholdPanel(QWidget):
                 and float(v["thr"]) > 0}
 
     def _plan_axis(self, key: str) -> tuple:
-        """固定轴规划 → (x 上限, 扫描点)。score 的 conf/prob 语义恒 [0,1]
-        按 0.05；z 语义与其余维度一样按数据动态规划（约 20 档、
-        档宽取整，轴上限=档宽×档数，边界不越轴；无数据退默认上限）。"""
-        if key == "score":
-            _name, _dec, _step, default_max = self._score_spec()
-            if not self._score_unbounded():
-                return 1.0, np.linspace(0.0, 1.0, 21)
-            vals = self._axis_values(key)
-            if not vals:
-                return float(default_max), np.linspace(
-                    0.0, float(default_max), _N_BINS + 1)
-            raw = max(vals) * _X_PAD
-            w = max(_nice_ceil(raw / _N_BINS), 0.5)
-            n = max(2, int(np.ceil(raw / w)))
-            x_max = w * n
-            return x_max, np.linspace(0.0, x_max, n + 1)
-        min_w = 1.0 if _DIM_SPECS[key][1] == 0 else 0.01
-        vals = self._axis_values(key)
-        if not vals:
-            x_max = float(_DIM_SPECS[key][3])
-            return x_max, np.linspace(0.0, x_max, _N_BINS + 1)
-        raw = max(vals) * _X_PAD
-        w = max(_nice_ceil(raw / _N_BINS), min_w)
-        n = max(2, int(np.ceil(raw / w)))
-        x_max = w * n
-        bins = np.linspace(0.0, x_max, n + 1)
-        return x_max, bins
+        """固定轴规划 → (x 上限, 扫描点)；逻辑在 review_logic.plan_axis。"""
+        return _plan_axis_of(self._stats, key)
 
     def _on_dim_changed(self, idx: int):
         key = self.cmb_dim.itemData(idx)
@@ -415,7 +371,7 @@ class ThresholdPanel(QWidget):
         key = self._current
         st = self._dim_state.get(key)
         self._x_max, _bins = self._plan_axis(key)
-        # V0.7.4 二.1：拖动范围随轴上限更新（原生钳制，线永不滑出轴）
+        # 拖动范围随轴上限更新（原生钳制，线永不滑出轴）
         self._line.setBounds((0.0, float(self._x_max)))
         if key == "score":
             _name, dec, step, _d = self._score_spec()
@@ -473,7 +429,7 @@ class ThresholdPanel(QWidget):
         self._emit_thresholds_changed(debounce=debounce)
 
     def _on_line_moved(self):
-        # V0.7.4 二.1：真实拖线期间的广播走防抖（moving=拖线中；程序化
+        # 真实拖线期间的广播走防抖（moving=拖线中；程序化
         # setValue 立即广播，回归锁 PanelSignalTest 依赖同步语义）
         self._apply_threshold(float(self._line.value()),
                               debounce=bool(getattr(self._line, "moving", False)))
@@ -490,16 +446,16 @@ class ThresholdPanel(QWidget):
         self.plot.addItem(self._line)
         key = self._current
         self._x_max, xs = self._plan_axis(key)
-        self._line.setBounds((0.0, float(self._x_max)))   # V0.7.4 二.1
+        self._line.setBounds((0.0, float(self._x_max)))   # 拖动钳回固定轴
         self._apply_fixed_axes(key)
         if self._scope == "unjudged":
             sw = sweep_unjudged(self._stats, key, xs, self._sweep_fixed())
             series = [("OK", _GREEN, sw["ok"]), ("NG", _RED, sw["ng"])]
         else:
-            # V0.7.2 实测修复：曲线=**图口径**——该阈值下三组的图数，
+            # 曲线=**图口径**——该阈值下三组的图数，
             # 与右侧分组/统计行完全同口径（正确 31/过检 53 即曲线读数）
-            from .review_logic import sweep_group_counts
             from ..i18n import tr
+            from .review_logic import sweep_group_counts
 
             sw = sweep_group_counts(self._stats, key, xs, self._sweep_fixed())
             over_name = (tr("错误") if self._stats.get("task") == "classification"
@@ -526,7 +482,7 @@ class ThresholdPanel(QWidget):
         self._refresh_numbers()
 
     def _apply_fixed_axes(self, key: str):
-        """固定坐标轴（V0.7.1 约定）：轴不随拖动/重绘变化，只有阈值线可动。"""
+        """固定坐标轴：轴不随拖动/重绘变化，只有阈值线可动。"""
         x_max = self._x_max
         dec = _DIM_SPECS[key][1]
         self.plot.setXRange(0.0, x_max, padding=0)
@@ -548,8 +504,7 @@ class ThresholdPanel(QWidget):
             self.lbl_recall.setText(str(m["ok_img"]))
             self.lbl_ok.setText("—")
             return
-        from ..engine.metrics.batch_match import (threshold_metrics,
-                                                  threshold_metrics_for)
+        from ..engine.metrics.batch_match import threshold_metrics, threshold_metrics_for
 
         if not self._has_per_dets():
             # 无逐检出记录（旧缓存/轻量 stats）：回退 dims 汇总口径

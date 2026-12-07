@@ -11,6 +11,7 @@
 """
 
 import logging
+import sys
 import zipfile
 from io import BytesIO
 from pathlib import Path
@@ -36,6 +37,20 @@ _OV_UNAVAILABLE_MSG = (
     "该模型为 OpenVINO 加速模型（.ovir）：加载与推理需要 openvino 运行库"
     "（pip install openvino）。当前环境未安装，请先安装后重试，或改用未加速的"
     "模型文件（.pt）。")
+
+# 导出口径（源是普通权重，不存在"改用 .pt"退路；补齐入口是安装器）
+_OV_EXPORT_UNAVAILABLE_MSG = (
+    "导出 OpenVINO 模型需要 openvino 运行库，当前环境未安装"
+    "（pip install openvino，或重跑 install.bat 补齐引擎依赖组）。")
+
+
+def with_current_env(message: str) -> str:
+    """导出侧缺运行库指引附带当前解释器路径。
+
+    导出子进程与界面进程分属不同环境（双 venv），运行库装进哪个环境
+    以本行路径为准。
+    """
+    return f"{message}（当前环境：{sys.executable}）"
 
 
 def openvino_available() -> bool:
@@ -99,7 +114,7 @@ class _OvFeatureEngine:
                     else -1 for d in ps]
         else:
             # CR#7：仅限无 partial_shape 属性的旧版 openvino（其静态输入
-            # 场景）——旧版若遇动态输入仍会裸抛 to_shape（原症状）；
+            # 场景）——旧版若遇动态输入仍会裸抛 to_shape；
             # 当前依赖 2026.4.1 恒走上方 partial_shape 分支
             dims = [int(d) for d in model.inputs[0].shape]
         for i, d in enumerate(dims[1:], start=1):

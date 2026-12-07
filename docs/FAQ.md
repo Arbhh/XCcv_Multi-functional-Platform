@@ -196,7 +196,7 @@ Torch-Pruning 对 ultralytics 图的分组会内存指数爆炸，平台默认**
 能。「紧急终止剪枝」立即终止子进程；原子落盘保证不留半截文件，源权重不受影响。
 
 **Q6.4　TensorRT 导出报「未检测到 TensorRT 运行库」？**
-与本机 CUDA 大版本匹配地 `pip install tensorrt`；或设置环境变量 `TENSORRT_DIR` 指向含 `nvinfer_10.dll` 的目录。导出需要 NVIDIA GPU。
+与本机 CUDA 大版本匹配地装进**引擎环境**：`venv-engine\Scripts\pip install tensorrt`；或设置环境变量 `TENSORRT_DIR` 指向含 `nvinfer_10.dll` 的目录。导出在引擎环境执行（需要 NVIDIA GPU），装进界面环境无效；报错末尾括注的路径即当前环境。
 
 **Q6.5　引擎在另一台机器加载失败？**
 TensorRT 引擎与构建时的显卡算力和 TensorRT 版本绑定。跨显卡会得到「请在本机重新生成」的明确提示，而不是文件损坏误导。请在目标机器上用源权重重新导出。

@@ -1,0 +1,135 @@
+import type { Bridge, BridgeEnvelope, BridgeKind, BridgeStatus, EventHandler, Transport } from './types'
+import { BridgeCallError } from './types'
+
+let seq = 0
+
+/** 单命令等待响应上限：正常命令毫秒级返回；承载窗口侧桥意外失效时
+ * 让调用方尽快拿到失败而不是永远挂起（复盘双击失效教训） */
+const INVOKE_TIMEOUT_MS = 45_000
+
+interface Pending {
+  resolve: (data: unknown) => void
+  reject: (err: BridgeCallError) => void
+  timer: number
+}
+
+/** 桥核心：请求 id 关联 + 事件分发 + 状态广播；传输层可替换。 */
+export class BridgeCore implements Bridge {
+  readonly kind: BridgeKind
+  status: BridgeStatus
+  ready: Promise<void>
+
+  private transport: Transport
+  private pending = new Map<string, Pending>()
+  private handlers = new Map<string, Set<EventHandler>>()
+  private statusListeners = new Set<(s: BridgeStatus) => void>()
+  private reconnecting = false
+
+  constructor(transport: Transport) {
+    this.transport = transport
+    this.kind = transport.kind
+    this.status = { kind: transport.kind, state: 'connecting' }
+    this.ready = this.bindTransport()
+  }
+
+  private bindTransport(): Promise<void> {
+    return this.transport.connect({
+      onResponse: (env) => this.onResponse(env),
+      onEvent: (name, data) => this.dispatch(name, data),
+    }).then(
+      () => this.setState('ready'),
+      (err) => this.setState(this.transport.kind === 'none' ? 'unavailable' : 'error', String(err)),
+    )
+  }
+
+  /** 断线自愈：重跑传输握手（Qt 信号只绑一次，重连仅更新回调与状态）。
+   * 触发=invoke 时发现非 ready（承载窗口长会话中桥意外失效的恢复路径）。 */
+  reconnect(): Promise<void> {
+    if (this.reconnecting || this.status.state === 'ready') return this.ready
+    this.reconnecting = true
+    this.setState('connecting')
+    this.ready = this.bindTransport().finally(() => { this.reconnecting = false })
+    return this.ready
+  }
+
+  private setState(state: BridgeStatus['state'], message?: string) {
+    this.status = { kind: this.kind, state, message }
+    for (const fn of this.statusListeners) fn(this.status)
+  }
+
+  onStatus(listener: (s: BridgeStatus) => void): () => void {
+    this.statusListeners.add(listener)
+    listener(this.status)
+    return () => this.statusListeners.delete(listener)
+  }
+
+  invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+    if (this.status.state !== 'ready') {
+      // 桥意外失效的自愈：后台重握手，调用方本次仍拿失败（不静默重发，
+      // 避免重复执行有副作用的命令）；下一次调用即走恢复后的通道
+      if (this.status.state === 'error') {
+        void this.reconnect()
+      }
+      return Promise.reject(new BridgeCallError(
+        this.status.state,
+        this.status.message ?? '桥未连接',
+      ))
+    }
+    const id = `${Date.now().toString(36)}-${(seq += 1)}`
+    return new Promise<T>((resolve, reject) => {
+      const timer = window.setTimeout(() => {
+        this.pending.delete(id)
+        reject(new BridgeCallError('timeout', `${cmd} 响应超时（${Math.round(INVOKE_TIMEOUT_MS / 1000)}s）`))
+      }, INVOKE_TIMEOUT_MS)
+      this.pending.set(id, { resolve: resolve as (d: unknown) => void, reject, timer })
+      try {
+        this.transport.send(id, cmd, args)
+      } catch (err) {
+        window.clearTimeout(timer)
+        this.pending.delete(id)
+        reject(new BridgeCallError('send', String(err)))
+      }
+    })
+  }
+
+  on<T>(event: string, handler: EventHandler<T>): () => void {
+    let set = this.handlers.get(event)
+    if (!set) {
+      set = new Set()
+      this.handlers.set(event, set)
+    }
+    set.add(handler as EventHandler)
+    return () => set?.delete(handler as EventHandler)
+  }
+
+  private onResponse(env: BridgeEnvelope) {
+    const p = this.pending.get(env.id)
+    if (!p) return   // 已超时/未知 id：忽略
+    this.pending.delete(env.id)
+    window.clearTimeout(p.timer)
+    if (env.ok) p.resolve(env.data)
+    else p.reject(new BridgeCallError(env.error?.code ?? 'error', env.error?.message ?? '命令失败'))
+  }
+
+  private dispatch(name: string, data: unknown) {
+    const set = this.handlers.get(name)
+    if (!set) return
+    for (const fn of set) {
+      try {
+        fn(data)
+      } catch (err) {
+        // 订阅者异常各自隔离
+        console.error(`[bridge] 事件订阅者异常: ${name}`, err)
+      }
+    }
+  }
+
+  close() {
+    this.transport.close?.()
+    for (const p of this.pending.values()) {
+      window.clearTimeout(p.timer)
+      p.reject(new BridgeCallError('closed', '桥已关闭'))
+    }
+    this.pending.clear()
+  }
+}

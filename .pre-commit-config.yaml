@@ -1,6 +1,6 @@
 # 本地提交前钩子：ruff 增量对账（staged 文件）+ black 格式化变更文件。
 # 仓库级豁免见 pyproject.toml [tool.ruff] / [tool.black]；
-# ruff 不再裸 --no-fix 全量检查（会拦存量违规文件 → 逼出 --no-verify 退化，
+# ruff 不再裸 --no-fix 全量检查（会拦存量违规文件 → 逼出 --no-verify 退化）：
 # 改接 tools/precommit_lint.py，与 CI 增量门同基线语义——只拦
 # staged 文件的"新增违规"，存量违规文件照常可提交。
 repos:

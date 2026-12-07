@@ -1,0 +1,64 @@
+{
+  "app": {
+    "title": "XCcv 多功能视觉平台",
+    "subtitle": "Web 前端 · 按迁移里程碑逐域开放"
+  },
+  "domain": {
+    "enter": "进入",
+    "locked": "随迁移开放",
+    "allCards": "功能域卡片"
+  },
+  "domainMeta": {
+    "dashboard": { "title": "主界面", "description": "功能域导航与全局状态总览" },
+    "annotate": { "title": "标注", "description": "Web 标注画布与智能辅助（矩形 / 多边形 / SAM / 预标注）" },
+    "training": { "title": "训练平台", "description": "项目管理 / 配置训练 / 实时曲线 / 历史视图" },
+    "testing": { "title": "测试平台", "description": "标准页推理走查与项目复盘（阈值 / OK-NG / A-B 比对）" },
+    "deploy": { "title": "部署平台", "description": "推理服务控制台 / 模型加载 / C# 测试 / 一致性自检" },
+    "modeltools": { "title": "模型工具", "description": "结构化剪枝 / 加速导出（TensorRT·OpenVINO）/ 一致性 / 数据工具" },
+    "flow": { "title": "流程画布", "description": "可视化流程编排与批量运行（Web 原生画布路线评估中）" },
+    "defectgen": { "title": "缺陷合成", "description": "缺陷样本合成工作台（本域已有本地 Web 服务后端）" },
+    "settings": { "title": "设置", "description": "语言 / 偏好 / 环境体检入口" }
+  },
+  "phase": {
+    "测试平台批": "测试平台批",
+    "训练与工具批": "训练与工具批",
+    "标注批": "标注批",
+    "壳集成批": "壳集成批"
+  },
+  "bridge": {
+    "ready": "本地应用已连接",
+    "connecting": "正在连接本地应用…",
+    "error": "本地桥未连接：请在 webapp 目录执行 pnpm dev 启动开发态桥服务",
+    "unavailable": "当前页面没有可用的本地桥（桌面壳之外的浏览器需经开发服务器代理）",
+    "mock": "模拟数据（未连接本地应用）"
+  },
+  "splash": {
+    "loading": "正在加载…",
+    "patience": "仍在加载，可继续等待或查看日志（logs/）"
+  },
+  "lang": {
+    "label": "界面语言",
+    "zh": "中文",
+    "en": "English"
+  },
+  "theme": {
+    "label": "界面主题",
+    "light": "浅色",
+    "dark": "深色"
+  },
+  "action": {
+    "back": "返回",
+    "ok": "确定",
+    "cancel": "取消",
+    "close": "关闭",
+    "retry": "重试",
+    "refresh": "刷新"
+  },
+  "unit": {
+    "ms": "{{n}} ms",
+    "sec": "{{n}} s"
+  },
+  "error": {
+    "title": "操作失败"
+  }
+}

@@ -6,6 +6,140 @@ Notable changes to the XCcv Multi-functional Platform. The format follows
 
 Chinese changelog: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.8.7] - 2026-12-07
+
+> Theme: the testing platform moves to a web-embedded UI and the architecture
+> decouples. The UI shell no longer depends on torch — all ML work runs in
+> engine subprocesses (dual-venv install by default); the testing platform
+> switches to a React frontend hosted in QtWebEngine; the dependency and
+> security closeout batch ships with this release.
+
+### Added
+
+- **webapp frontend (React 18 + TypeScript + Vite + antd 5)**: the testing
+  platform's standard and project-review pages land in full — detection/mask
+  overlay canvas, draggable threshold curve, four-state review verdicts
+  (pass / miss / false alarm / uncertain), reflow-to-training-set, model A/B
+  comparison, batch settings and the single-image result window; all copy in
+  zh/en, with 26 Playwright E2E cases.
+- **Qt↔Web bridge (xccv/bridge)**: a single command catalog (30 commands +
+  event bus), QWebChannel host and an error-code system; contract snapshots
+  reconciled on both the webapp and bridge sides; the dev pairing server
+  listens on loopback only; the mock transport lets a plain browser exercise
+  every page feature.
+- **Engine job framework (xccv/jobs)**: training / inference / export / SAM
+  annotation / AI batch pre-annotation all run as engine subprocesses —
+  JSON-line protocol + event pump + RSS watchdog + process-tree cancel;
+  the protocol is specified in docs/job_protocol_v1.md.
+- **Session clients (xccv/sessions)**: request-response clients for the
+  resident inference subprocess (lazy start, latest-request-wins per
+  channel); flow-canvas AI operators reach the engine subprocess through a
+  remote model factory.
+- 8 new test modules: bridge contract, job runner, architecture closure,
+  shell zero-ML scan, web hosting guards, web build E2E, webapp shell, and
+  cross-language style reconciliation.
+
+### Changed
+
+- **Testing platform entry switches to web hosting**: a QWebEngineView loads
+  the webapp build plus the QWebChannel bridge host; the Qt version stays as
+  a fallback (launcher key `testing_qt`, not exposed in the UI). Compatibility
+  is pinned to the embedded Chromium 83 baseline: runtime shim for antd
+  logical CSS properties, modal positioning/animation compatibility, ES2021
+  down-leveling, classic-script bundle.
+- **Shell dependency split (dual venv)**: requirements.txt is trimmed to the
+  UI-shell group (zero ML) and the torch stack moves to
+  requirements-engine.txt; install.bat / setup_env.py create venv-shell and
+  venv-engine in one pass by default; the inference service subprocess is
+  launched by the engine interpreter.
+- **Model contract split**: the torch-free Prediction data contract moves to
+  its own module; package-level model imports become lazy; weight-loading
+  trust-boundary comments added.
+- **Toolchain**: run_tests gains a dual-venv retry route; doc_reconcile adds
+  dual-venv and job-protocol checks; i18n_audit adds the webapp locales
+  section and placeholder checks; policy_lint adds a frozen-Qt-page
+  removal-only policy (tools/frozen_pages.json baseline); the ruff baseline
+  shrinks to 565 slots / 1347 entries; 97 historical version-marker comments
+  removed from source.
+
+### Fixed
+
+- **Training hang at start (GUI mode)**: the training subprocess's stdin
+  stop-watcher thread deadlocked against DataLoader multiprocessing spawn
+  handshakes — replaced with PeekNamedPipe polling; the stop protocol and
+  graceful-stop semantics unchanged.
+- **Engine subprocesses popped console windows**: the job runner now spawns
+  with CREATE_NO_WINDOW across the process tree, and closing a stray console
+  no longer stops training.
+- **R-CNN export container missed structure switches**: slim_head /
+  anchor_base now travel inside the container, so light-head exported models
+  load correctly; OpenVINO R-CNN on CPU keeps feature tensors on the model
+  device.
+- **Export failures were invisible**: export failures always land in the
+  platform log and the UI; missing TensorRT/OpenVINO runtime errors use
+  install-oriented wording with the current interpreter path; task start
+  logs print the engine interpreter and torch version.
+- **ONNX export pinned back to TorchScript**: torch 2.9 defaults to the
+  dynamo exporter which needs an extra dependency — dynamo=False keeps the
+  production IR on the existing opset-17 pipeline.
+- **Installer picked the wrong torch wheel variant**: the local version
+  segment (e.g. +cu128) is pinned per selected index, so GPU machines no
+  longer silently install CPU torch.
+- **Job memory watchdog default raised 8GB→16GB**: legitimate transient
+  peaks in large-image training/validation no longer kill the process tree;
+  XCCV_PRUNE_MEM_LIMIT_MB override unchanged.
+- **Launcher exited silently on failure**: all entry scripts pause on the
+  failure branch and write guidance to
+  platform_data/logs/launcher_last_error.log.
+- **CJK-path visualization output**: batch visualization writes via
+  imencode+tofile, fixing silent mojibake on GBK machines.
+- **Flow loading robustness**: load_flow returns None on broken JSON instead
+  of raising UnboundLocalError; tiled-inference bbox extraction works again.
+- **Bridge self-healing and touch reachability**: bridge calls time out at
+  45s and auto-rehandshake when not ready; thumbnails open the single-image
+  result on single click (reachable on touch / no-hover input); the bridge
+  status dot is always visible.
+- **Off-screen modals and jank fixed (Chromium 83)**: antd 5.27's inset
+  shorthand is dropped by the old engine, throwing modals outside the
+  viewport — the style shim now pre-rewrites style text and observes Text
+  nodes; review-page thumbnails are memoized and mask animations shortened,
+  removing open/close jank.
+- **i18n placeholders**: single-brace placeholders in webapp copy become
+  double braces; the audit tool now guards the same class of defect.
+
+### Dependencies
+
+- **Version matrix reverted torch 2.9.1 → 2.7.1 / torchvision 0.24.1 →
+  0.22.1**: 2.9.1 leaked host memory throughout Windows training and
+  regressed R-CNN step time ~4×; after the revert a single epoch plus
+  validation runs in 96s with flat memory. Re-upgrade will be re-evaluated
+  on the same metrics once upstream lands a fix.
+- Dependabot batch merged: loguru 0.8.0, PyQt5 5.15.11, uvicorn 0.55.0,
+  pyqtgraph 0.14.0, fastapi 0.165.0; actions/checkout v7.0.1 and
+  actions/setup-python v7.1.0 (SHA pins + comment sync); codeql-action
+  v4.39.5.
+- The engine dependency group now includes openvino==2026.4.1 by default
+  (CPU suffices for export); TensorRT stays optional with install docs
+  pointing at the engine environment; requirements-engine pins are synced
+  with the main dependency group.
+- CI adds a web-frontend job (typecheck / lint / build + Playwright E2E);
+  pip-audit stays report-only.
+
+### Security
+
+- defectgen error notes stabilized: fallback and batch-failure notes keep
+  only the exception type name, details go to logs only, and batch payloads
+  no longer carry tracebacks; trust-boundary comments added in service and
+  defectgen. All 19 CodeQL alerts are closed (4 fixed, 15 dismissed with
+  rationale).
+
+### Tests
+
+- The test matrix grows to 46 modules (41 domain + 5 behavior locks under
+  tests/modules) plus web-frontend E2E; new guards cover the frozen-page
+  baseline, shell zero-ML scan, cross-language style reconciliation and the
+  bridge contract; i18n stands at 935 sites / 1916 keys / 0 missing.
+
 ## [0.8.6] - 2026-12-03
 
 > Theme: security-hardening release. Full de-pickling of weight loading,

@@ -14,7 +14,6 @@
 import json
 import logging
 import os
-import tempfile
 from pathlib import Path
 
 # QtWebEngine 必须在 QApplication 创建前导入/初始化；
@@ -25,19 +24,20 @@ from PyQt5.QtWidgets import QApplication as _QApp
 
 if _QApp.instance() is None:
     _QApp.setAttribute(_Qt.AA_ShareOpenGLContexts, True)
-from PyQt5.QtWebEngineWidgets import QWebEnginePage, QWebEngineView  # noqa: F401,E402
-from PyQt5.QtWebChannel import QWebChannel  # noqa: E402
-
-from PyQt5.QtCore import QObject, Qt, QUrl, pyqtSignal, pyqtSlot
+from PyQt5.QtCore import QObject, QUrl, pyqtSignal, pyqtSlot
+from PyQt5.QtWebChannel import QWebChannel
+from PyQt5.QtWebEngineWidgets import QWebEnginePage, QWebEngineView
 from PyQt5.QtWidgets import (
-    QApplication, QFileDialog, QMainWindow, QMessageBox,
+    QFileDialog,
+    QMainWindow,
+    QMessageBox,
 )
 
-from ..engine.detection_flow import graph_to_chain  # noqa: F401
-from ..engine import detection_flow as df
+from xccv.ui_widgets import window_icon
+
 from ..engine import flow_package as fp
+from ..engine.detection_flow import graph_to_chain
 from ..i18n import tr
-from .modeltools_window import icon_path
 
 log = logging.getLogger(__name__)
 
@@ -407,11 +407,10 @@ class FlowGraphWebWindow(QMainWindow):
     def __init__(self, on_closed=None):
         super().__init__()
         self.on_closed = on_closed
-        from PyQt5.QtGui import QIcon
 
         # v0.5.5追加：流程图编辑器独立图标与平台归属（不再挂模型工具分类）
         self.setWindowTitle(f"{tr(self.tool_title)}  -  {tr('XCcv 流程图')}")
-        self.setWindowIcon(QIcon(str(icon_path("flow.png"))))
+        self.setWindowIcon(window_icon("flow.png"))
         self.resize(1240, 800)
         # 按要求不给窗口挂任何 Qt 样式表（QSS）：界面全部由 web 页面自绘，
         # Qt 只提供窗口壳与 新建/打开/打包/选模型 的文件对话框，规避 QSS
@@ -475,6 +474,7 @@ class FlowGraphWebWindow(QMainWindow):
 
 
 # ---- Cython 编译态槽包装（信号槽参数裁剪修复，见 xccv/qt_slots.py）----
-from xccv.qt_slots import apply_auto_slot_module  # noqa: E402
+from xccv.qt_slots import apply_auto_slot_module
+
 apply_auto_slot_module(globals())
 

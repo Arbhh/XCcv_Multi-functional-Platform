@@ -47,7 +47,8 @@ class LaunchersContractTest(unittest.TestCase):
              "flow": "xccv.flow_platform",
              "modeltools": "xccv.modeltools.modeltools_window",
              "service": "xccv.service.main",
-             "testing": "xccv.testing.testing_window",
+             "testing": "xccv.testing.testing_web_window",
+             "testing_qt": "xccv.testing.testing_window",
              "training": "xccv.training.training_window"})
         # 每个平台 bat 都经 run.py 转发且平台名在映射内
         import re
@@ -69,7 +70,19 @@ class LaunchersContractTest(unittest.TestCase):
             [sys.executable, str(root / "run.py"), "--dry-run", "testing"],
             capture_output=True, text=True, timeout=120)
         self.assertEqual(r.returncode, 0)
-        self.assertIn("-m xccv.testing.testing_window", r.stdout)
+        self.assertIn("-m xccv.testing.testing_web_window", r.stdout)
+
+    def test_qt_fallback_entry_not_exposed(self):
+        """Qt 版为降级冻结的回退入口：不出现在任何启动 bat 里。"""
+        import re
+
+        root = Path(__file__).resolve().parents[1]
+        bats = [root / "run_main.bat"] + sorted(
+            (root / "scripts").glob("run_*.bat"))
+        for bat in bats:
+            text = bat.read_text(encoding="ascii")
+            self.assertIsNone(re.search(r"run\.py testing_qt\b", text),
+                              f"{bat.name} 不应暴露 Qt 回退入口")
 
     def test_unknown_platform_usage_exit(self):
         import subprocess
@@ -1301,11 +1314,15 @@ class DocReconcileDependencyTest(unittest.TestCase):
             doc_reconcile.check_dependency_matrix(root, problems)
             self.assertTrue(problems)
             joined = "；".join(problems)
-            self.assertIn("torch==2.9.1", joined)
+            # 拆分后 torch 口径随引擎组对账：漂移报文以基准版本与
+            # 壳层组零 ML 断言呈现（引擎组缺失单独报）
+            self.assertIn("torch==2.7.1", joined)
             self.assertIn("1.8.0", joined)
+            self.assertIn("ultralytics", joined)
+            self.assertIn("requirements-engine.txt", joined)
 
     def test_torch_line_in_requirements_rejected(self):
-        """requirements.txt 不应包含 torch 安装行（torch 单独按源安装）。"""
+        """requirements.txt 壳层组不应包含 torch 安装行（ML 全家在引擎组）。"""
         import doc_reconcile
 
         with _tempfile.TemporaryDirectory() as td:
@@ -1328,8 +1345,135 @@ class DocReconcileDependencyTest(unittest.TestCase):
                 "ultralytics==8.4.7\ntorch==2.9.1\n", encoding="utf-8")
             problems = []
             doc_reconcile.check_dependency_matrix(root, problems)
-            self.assertTrue(any("requirements.txt 不应包含 torch" in p
+            self.assertTrue(any("壳层组不应包含 torch" in p
                                 for p in problems))
+
+
+class RcnnContainerStructureTest(unittest.TestCase):
+    """R-CNN 加速容器结构开关契约：slim_head / anchor_base 随头权重封入容器，
+    加载侧按源权重同口径重建头（轻量头模型导出后可加载）。"""
+
+    def test_export_payload_carries_structure_flags(self):
+        import io
+        from types import SimpleNamespace
+
+        import torch
+
+        from xccv.engine import model_export
+        from xccv.engine.dataset.base import TaskType
+
+        class _Net:
+            transform = staticmethod(
+                lambda images, targets: (SimpleNamespace(tensors=images[0]), targets))
+
+            def backbone(self, x):
+                return {"0": x, "pool": x}
+
+            def state_dict(self):
+                return {"backbone.w": torch.zeros(1),
+                        "rpn.conv.weight": torch.zeros(1),
+                        "roi_heads.box_head.fc6.weight": torch.zeros(1)}
+
+            def cpu(self):
+                return self
+
+            def eval(self):
+                return self
+
+        model = SimpleNamespace(
+            _min_size=64, arch="maskrcnn18", task=TaskType.SEGMENTATION,
+            classes=["a"], industrial=False, mask_head_light=True, net=_Net())
+        *_, heads_blob = model_export._rcnn_export_payload(
+            model, {"slim_head": True, "anchor_base": 8.0})
+        heads = torch.load(io.BytesIO(heads_blob))
+        self.assertEqual(heads["format"], "xcve-heads-v2")
+        self.assertEqual(sorted(heads["state_dict"]),
+                         ["roi_heads.box_head.fc6.weight", "rpn.conv.weight"])
+        self.assertEqual((heads["industrial_opt"], heads["mask_head_light"]),
+                         (False, True))
+        self.assertEqual((heads["slim_head"], heads["anchor_base"]), (True, 8.0))
+
+    def test_structure_flags_read_from_source(self):
+        import tempfile
+
+        import torch
+
+        from xccv.engine.model_export import _rcnn_structure_flags
+
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "best.pt"
+            torch.save({"arch": "maskrcnn18", "slim_head": True,
+                        "anchor_base": 8.0, "mask_head_light": True,
+                        "industrial_opt": False, "state_dict": {}}, src)
+            self.assertEqual(
+                _rcnn_structure_flags(src),
+                {"industrial_opt": False, "mask_head_light": True,
+                 "slim_head": True, "anchor_base": 8.0})
+            torch.save([1, 2, 3], src)  # 非字典权重形态
+            self.assertEqual(_rcnn_structure_flags(src), {})
+        self.assertEqual(_rcnn_structure_flags(Path(td) / "missing.pt"), {})
+
+    def test_load_heads_rebuilds_with_slim_head(self):
+        import io
+        from types import SimpleNamespace
+        from unittest import mock
+
+        import torch
+
+        from xccv.engine import trt_runtime
+
+        built = {}
+
+        class _Net(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.transform = SimpleNamespace()
+
+            def load_state_dict(self, state_dict, strict=True):
+                return SimpleNamespace(unexpected_keys=[])
+
+        class _RcnnStub:
+            def __init__(self, arch, task, num_classes, device="auto",
+                         use_pretrained=True, industrial=False,
+                         mask_head_light=False):
+                self.arch, self.num_classes, self._min_size = arch, num_classes, 640
+                self.net = _Net()
+                built["init"] = {"industrial": industrial,
+                                 "mask_head_light": mask_head_light}
+
+            def _build(self, arch, num_classes, min_size, use_pretrained,
+                       industrial=False, mask_head_light=False, slim_head=False,
+                       anchor_base=None, **kw):
+                built["build"] = {"industrial": industrial,
+                                  "mask_head_light": mask_head_light,
+                                  "slim_head": slim_head,
+                                  "anchor_base": anchor_base}
+                return _Net()
+
+        def _heads_blob(**flags):
+            buf = io.BytesIO()
+            torch.save({"format": "xcve-heads-v2",
+                        "state_dict": {"rpn.conv.weight": torch.zeros(1)},
+                        **flags}, buf)
+            return buf.getvalue()
+
+        model = trt_runtime.TrtRcnnModel(
+            {"arch": "maskrcnn18", "task": "segmentation", "classes": ["a"],
+             "min_size": 128, "max_size": 213}, device="cpu")
+        with mock.patch("xccv.engine.models.rcnn.RCNNModel", _RcnnStub):
+            model._load_heads(_heads_blob(
+                industrial_opt=True, mask_head_light=True,
+                slim_head=True, anchor_base=8.0))
+            self.assertEqual(built["build"],
+                             {"industrial": True, "mask_head_light": True,
+                              "slim_head": True, "anchor_base": 8.0})
+            self.assertEqual((model._heads.transform.min_size,
+                              model._heads.transform.max_size), ((128,), 213))
+
+            built.clear()  # 旧容器（无 slim/anchor 开关）按默认结构重建
+            model._load_heads(_heads_blob(mask_head_light=True))
+            self.assertEqual(built, {"init": {"industrial": False,
+                                              "mask_head_light": True}})
 
 
 class OvExportContractTest(unittest.TestCase):
@@ -1539,11 +1683,11 @@ class OvExportContractTest(unittest.TestCase):
         self.assertIn("openvino", str(ctx.exception))
 
     def test_ov_dynamic_batch_ir_loads_and_space_dim_rejected(self):
-        """回归：真实动态 IR 的分级口径（openvino 在位才跑）。
+        """真实动态 IR 的分级口径（openvino 在位才跑）。
 
         OpenVINO 档以 dynamic_batch=True 导出——IR 首维为动态（-1）。
         曾因先 int(动态维) 抛 "to_shape was called on a dynamic shape"
-        裸 RuntimeError（V0.8.6 实测）：本例以真实 torch→ONNX→IR
+        裸 RuntimeError（实测案例）：本例以真实 torch→ONNX→IR
         链路冒烟 ①动态 batch IR 正常加载且按 1 记录；②动态空间维 IR
         走中文分级拒绝（不再裸抛）。"""
         import tempfile
@@ -1574,7 +1718,8 @@ class OvExportContractTest(unittest.TestCase):
                     input_names=["input"], output_names=["out"],
                     dynamic_axes={"input": dynamic_axes,
                                   "out": {k: v for k, v in dynamic_axes.items()}},
-                    opset_version=15)
+                    opset_version=15,
+                    dynamo=False)
                 m = ov.convert_model(str(onnx_path))
                 xml = Path(td) / "m.xml"
                 ov.serialize(m, str(xml), str(xml.with_suffix(".bin")))
@@ -1770,7 +1915,7 @@ class PrunedRebuildContractTest(unittest.TestCase):
                         "重建网络前向输出与原剪后网络不一致")
 
 
-# == V0.8.6：TRT 链路口径统一 ==
+# == TRT 链路口径统一 ==
 import inspect
 
 

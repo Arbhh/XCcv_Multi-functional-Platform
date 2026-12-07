@@ -21,6 +21,7 @@ import sys
 import time
 import zipfile
 from pathlib import Path
+from typing import cast
 
 import torch
 
@@ -141,8 +142,9 @@ def tensorrt_available() -> bool:
 def _require_tensorrt():
     if not tensorrt_available():
         raise RuntimeError(
-            "未检测到 TensorRT 运行库。请安装与 CUDA 版本匹配的 TensorRT"
-            "（pip install tensorrt，或设置 TENSORRT_DIR 指向含 nvinfer_10.dll 的目录）")
+            "未检测到 TensorRT 运行库。请在当前环境安装与 CUDA 版本匹配的"
+            " TensorRT（pip install tensorrt），或设置 TENSORRT_DIR 指向含"
+            f" nvinfer_10.dll 的目录（当前环境：{sys.executable}）")
 
 
 def _resolve_gpu_device(device: str) -> str:
@@ -206,10 +208,14 @@ def export_ov_model(src, dst, imgsz: int | tuple[int, int] | None = None,
     返回 {"dst": 路径, "seconds": 耗时, "kind": yolo/torch}。
     progress: 可选回调 (frac, text)；frac<0 表示忙碌指示。
     """
-    from .ov_runtime import _OV_UNAVAILABLE_MSG, openvino_available
+    from .ov_runtime import (
+        _OV_EXPORT_UNAVAILABLE_MSG,
+        openvino_available,
+        with_current_env,
+    )
 
     if not openvino_available():
-        raise RuntimeError(_OV_UNAVAILABLE_MSG)
+        raise RuntimeError(with_current_env(_OV_EXPORT_UNAVAILABLE_MSG))
     src, dst = Path(src), Path(dst)
     if dst.suffix != OVIR_SUFFIX:
         dst = dst.with_suffix(OVIR_SUFFIX)
@@ -244,7 +250,7 @@ def export_ov_model(src, dst, imgsz: int | tuple[int, int] | None = None,
         kind = "torch"
         log.info("R-CNN 特征提取段导出（OpenVINO）: arch=%s", model.arch)
         seg_net, seg_shape, out_names, seg_meta, heads_blob = \
-            _rcnn_export_payload(model)
+            _rcnn_export_payload(model, _rcnn_structure_flags(src))
         _torch_to_ov(seg_net, seg_shape, dst, batched=True,
                      output_names=out_names, meta=seg_meta, extra=heads_blob,
                      progress=progress)
@@ -349,9 +355,37 @@ class _FpnFeatures(torch.nn.Module):
         return self.g.backbone(images.tensors)
 
 
-def _rcnn_export_payload(model):
+# 随头权重封入容器的 R-CNN 结构开关（加载侧按同口径重建 RPN/RoI 头）
+_RCNN_STRUCTURE_KEYS = ("industrial_opt", "mask_head_light", "slim_head",
+                        "anchor_base")
+
+
+def _rcnn_structure_flags(src) -> dict:
+    """源权重里的 R-CNN 结构开关。
+
+    模型对象加载后只保留 industrial / mask_head_light 两个属性；slim_head
+    （FPN64 + 256 维 FC 头）与 anchor_base（小目标锚框）只存在于权重文件，
+    不随容器携带时加载侧按默认头重建，必然 shape mismatch。读不到（非标准
+    权重形态）返回空字典，按默认结构导出。
+    """
+    try:
+        from .ckpt_safe import load_ckpt
+
+        ckpt = load_ckpt(src)
+    except Exception:  # noqa: BLE001  开关读取失败不阻断导出
+        log.debug("R-CNN 结构开关读取失败（按默认结构导出）")
+        return {}
+    if not isinstance(ckpt, dict):
+        return {}
+    return {k: ckpt[k] for k in _RCNN_STRUCTURE_KEYS if k in ckpt}
+
+
+def _rcnn_export_payload(model, structure: dict | None = None):
     """R-CNN 加速导出公共段（TensorRT / OpenVINO 共用）：
-    返回 (特征段网络, 输入形状, 输出名, 容器元数据, 头权重 blob)。"""
+    返回 (特征段网络, 输入形状, 输出名, 容器元数据, 头权重 blob)。
+
+    structure: 源权重的结构开关（_rcnn_structure_flags），随头权重封入容器。
+    """
     min_size = int(model._min_size)
     max_size = int(min_size * 1333 / 800)
     net = model.net.cpu().eval()
@@ -361,10 +395,11 @@ def _rcnn_export_payload(model):
     # 体积接近"特征段+整模型"之和，比源权重还大
     heads = {k: v for k, v in net.state_dict().items()
              if k.startswith(("rpn.", "roi_heads."))}
+    flags = {"industrial_opt": model.industrial,
+             "mask_head_light": getattr(model, "mask_head_light", False)}
+    flags.update(structure or {})
     heads_buf = io.BytesIO()
-    torch.save({"format": "xcve-heads-v2", "state_dict": heads,
-                "industrial_opt": model.industrial,
-                "mask_head_light": getattr(model, "mask_head_light", False)},
+    torch.save({"format": "xcve-heads-v2", "state_dict": heads, **flags},
                heads_buf)
     meta = {"kind": "rcnn", "arch": model.arch,
             "task": model.task.value, "classes": model.classes,
@@ -430,7 +465,7 @@ def export_engine(src, dst, imgsz: int | tuple[int, int] | None = None,
         log.info("R-CNN 特征提取段导出: 输入 %dx%d, arch=%s, %s",
                  max_size, min_size, model.arch, "FP16 半精度" if half else "FP32")
         seg_net, seg_shape, out_names, seg_meta, heads_blob = \
-            _rcnn_export_payload(model)
+            _rcnn_export_payload(model, _rcnn_structure_flags(src))
         _torch_to_engine(seg_net, seg_shape, dst,
                          batched=True, half=half,
                          output_names=out_names, meta=seg_meta,
@@ -614,12 +649,18 @@ def _torch_to_onnx_bytes(net: torch.nn.Module, input_shape: tuple,
     set_dcn_export_mode(True)
     buf = io.BytesIO()
     try:
+        # torch.onnx.export 第三参类型 stub 只收 str/PathLike，BytesIO 为
+        # 官方支持的 file-like 目标（运行时行为）——cast 适配 stub。
+        # dynamo=False：torch 2.9 起默认改走新导出器（依赖 onnxscript，
+        # 图语义与既有 TensorRT/OpenVINO 验证基线不同）——显式钉回
+        # TorchScript 导出器，产线 IR 与历史版本行为一致。
         torch.onnx.export(
-            net, args, buf, opset_version=17,
+            net, args, cast("os.PathLike", buf), opset_version=17,
             input_names=names[:1],
             output_names=output_names or names[1:],
             dynamic_axes=dyn,
             do_constant_folding=True,
+            dynamo=False,
         )
     finally:
         set_dcn_export_mode(False)

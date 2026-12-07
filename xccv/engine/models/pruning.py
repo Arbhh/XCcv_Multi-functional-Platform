@@ -207,7 +207,7 @@ def _load_ckpt(src: Path):
     路径的加载方扩展）。
     信任边界：剪枝输入=用户显式选择的本机权重，含旧格式剪枝产物
     （内嵌整网对象，无法 weights_only）——本入口保持明文加载，改由
-    「结构描述+state_dict」剪枝产物 v2 逐步收口（SECURITY.md 口径）。
+    「结构描述+state_dict」新格式产出后逐步收口（SECURITY.md 口径）。
     """
     return torch.load(src, map_location="cpu", weights_only=False), None
 
@@ -413,7 +413,7 @@ def _prune_rcnn_ckpt(ckpt: dict, dst: Path, ratio: float,
                      progress=None) -> dict:
     from .rcnn import RCNNModel
 
-    # 第二层（2026-12-03 实证）：工业优化 R-CNN（DCN 可变形卷积
+    # 实测：工业优化 R-CNN（DCN 可变形卷积
     # + CBAM）剪枝 = DepGraph 组合爆炸——DCN 的 unwrapped 参数与 CBAM
     # gate 使依赖分组递归失控，内存可达 45GB+（与 YOLO DepGraph 同源，
     # torch-pruning 对 unwrapped/多分支结构不可用）。受控停用：默认快速

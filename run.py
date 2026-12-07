@@ -3,15 +3,19 @@
 用法：python run.py <平台名> [平台参数...]
 平台名：main / annotation / training / testing / deploy / flow /
         modeltools / service / defectgen
+testing_qt 为测试平台 Qt 版回退入口（降级冻结，不对外暴露）
 
 解释器探测（与历史 bat 同序，候选须可 import PyQt5.QtWebEngineWidgets）：
-XCCV_PY 环境变量 → python_path.txt → python → py -3 → venv → .venv。
+XCCV_PY 环境变量 → python_path.txt → python → py -3 → venv-shell → venv → .venv。
 本脚本只用标准库（任何可用 Python 均可拉起），选中解释器后以子进程
 拉起平台模块并透传退出码。--dry-run 打印最终命令行后退出。
+探测失败时指引同步落盘 platform_data/logs/launcher_last_error.log——
+双击场景控制台随 bat 退出立即关闭，落盘是唯一留痕。
 """
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -24,7 +28,10 @@ PLATFORMS = {
     "flow": "xccv.flow_platform",
     "modeltools": "xccv.modeltools.modeltools_window",
     "service": "xccv.service.main",
-    "testing": "xccv.testing.testing_window",
+    # 测试平台入口 = Web 承载窗口（QtWebEngine 内嵌 Web 版）
+    "testing": "xccv.testing.testing_web_window",
+    # 测试平台 Qt 版降级冻结：仅作回退入口保留，不对外暴露
+    "testing_qt": "xccv.testing.testing_window",
     "training": "xccv.training.training_window",
 }
 
@@ -51,6 +58,7 @@ def probe_interpreter() -> tuple[str, list[str]] | None:
         (cfg, []),
         ("python", []),
         ("py", ["-3"]),
+        (str(ROOT / "venv-shell" / "Scripts" / "python.exe"), []),
         (str(ROOT / "venv" / "Scripts" / "python.exe"), []),
         (str(ROOT / ".venv" / "Scripts" / "python.exe"), []),
     ]
@@ -72,11 +80,24 @@ def main(argv: list[str]) -> int:
     platform, rest = args[0], args[1:]
     found = probe_interpreter()
     if found is None:
-        print("[XCcv] 未找到可用解释器（需能 import PyQt5.QtWebEngineWidgets）。")
-        print("  修复任选其一：")
-        print("  1) 先运行 install.bat 一键装环境；")
-        print("  2) 在仓库根创建 python_path.txt（一行完整 python.exe 路径）；")
-        print("  3) set XCCV_PY=<python.exe 完整路径> 后重试。")
+        lines = [
+            "[XCcv] 未找到可用解释器（需能 import PyQt5.QtWebEngineWidgets）。",
+            "  修复任选其一：",
+            "  1) 先运行 install.bat 一键装环境；",
+            "  2) 在仓库根创建 python_path.txt（一行完整 python.exe 路径）；",
+            "  3) set XCCV_PY=<python.exe 完整路径> 后重试。",
+        ]
+        for line in lines:
+            print(line)
+        try:
+            log_dir = ROOT / "platform_data" / "logs"
+            log_dir.mkdir(parents=True, exist_ok=True)
+            stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+            with open(log_dir / "launcher_last_error.log", "a",
+                      encoding="utf-8") as fh:
+                fh.write(f"{stamp} {platform} " + " | ".join(lines) + "\n")
+        except OSError:
+            pass
         return 1
     exe, pre = found
     cmd = [exe, *pre, "-m", PLATFORMS[platform], *rest]

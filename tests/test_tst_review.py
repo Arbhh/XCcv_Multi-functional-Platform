@@ -8,7 +8,7 @@
 
 
 # == 来源模块：test_v07_review_split ==
-"""V0.7 重构：测试平台 标准/项目复盘 拆分回归锁。
+"""测试平台 标准/项目复盘 拆分回归锁。
 
 - review_logic：三分组（过检>漏检>正确）、阈值复用现算、OK 图口径、未评估；
 - batch_match：per_image 增逐检出 dets 记录（列序与 review_logic 对齐）；
@@ -383,7 +383,7 @@ class TestingWindowStructureTest(unittest.TestCase):
         w._switch_mode(0)
 
 # == 来源模块：test_v07_o1_per_class ==
-"""V0.7 O1：逐类精确率/召回率表回归锁。
+"""逐类精确率/召回率表回归锁。
 
 聚合逻辑（engine.metrics.per_class）+ 两家族评估器的逐类 AP@50 提取 +
 训练窗口三处调用点接线（源码锁）。不跑真训练——AP 提取用假数组/桩。
@@ -512,7 +512,7 @@ class TrainingWindowWiringTest(unittest.TestCase):
         self.assertEqual(empty["per_class_ap50"], [])
 
 # == 来源模块：test_v07_o21_ab ==
-"""V0.7 O21：模型 A/B 批量比对回归锁（纯逻辑 + 对话框冒烟）。"""
+"""模型 A/B 批量比对回归锁（纯逻辑 + 对话框冒烟）。"""
 
 import json
 import tempfile

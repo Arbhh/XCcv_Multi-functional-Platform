@@ -59,7 +59,7 @@ class ThemeTokenTest(unittest.TestCase):
     def test_version_bumped(self):
         import xccv
 
-        self.assertEqual(xccv.__version__, "0.8.6")
+        self.assertEqual(xccv.__version__, "0.8.7")
 
     def test_launcher_has_deploy_family(self):
         from xccv.launcher import PLATFORMS
@@ -498,7 +498,7 @@ class HomeWindowShellTest(unittest.TestCase):
         self.assertIn("斑点", island.models_label.text())
 
     def test_hover_expands_and_leave_collapses(self):
-        """交互修正：悬停自动展开，移走自动收起。"""
+        """交互修正回归：悬停自动展开，移走自动收起。"""
         from PyQt5.QtCore import QEvent
 
         poller = self._poller()
@@ -512,7 +512,7 @@ class HomeWindowShellTest(unittest.TestCase):
         self.assertFalse(island.panel.isVisibleTo(island))
 
     def test_button_texts_shortened(self):
-        """「打开部署平台」显示不全 → 缩短为「部署平台」。"""
+        """按钮文案：「打开部署平台」显示不全 → 缩短为「部署平台」。"""
         poller = self._poller()
         island = self._island(poller)
         self.assertEqual(island.btn_open.text(), "部署平台")
@@ -671,7 +671,7 @@ class QuickParamPanelTest(_TrainEnv):
     def test_preset_values_registered(self):
         pw = self._window()
         self.assertEqual(set(pw._preset_values), {"fast", "balanced", "quality"})
-        # V0.7.4 一.1：免训练快速模式新增 k_shot/aug_count 徽章行
+        # 免训练快速模式 k_shot/aug_count 徽章行
         self.assertEqual(set(pw._rec_badges),
                          {"epochs", "batch", "lr", "size",
                           "k_shot", "aug_count"})

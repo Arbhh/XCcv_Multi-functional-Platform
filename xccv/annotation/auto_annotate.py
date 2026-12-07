@@ -9,9 +9,12 @@
 """
 
 import json
+import logging
 from pathlib import Path
 
 import numpy as np
+
+log = logging.getLogger(__name__)
 
 IMG_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp")
 
@@ -102,16 +105,18 @@ def write_labelme_json(path: Path, image_path: Path, shapes: list) -> None:
 def annotate_folder(model_path: str, folder: str, conf: float = 0.25,
                     iou: float = 0.20, device: str = "auto",
                     skip_annotated: bool = True, eps_ratio: float = 0.002,
-                    progress_cb=None, cancel=None) -> dict:
+                    progress_cb=None, cancel=None, model=None) -> dict:
     """批量预标注主流程（窗口线程调用）。progress_cb(done, total, name)；
-    cancel: callable() 返回 True 时中止。返回摘要 dict。"""
+    cancel: callable() 返回 True 时中止。返回摘要 dict。
+    model：已加载模型（引擎子进程 worker 传入缓存模型，免重复加载）。"""
     images = list_images(folder)
     total = len(images)
     if total == 0:
         raise ValueError("文件夹里没有可标注的图片")
-    from ..engine.models.registry import load_model
+    if model is None:
+        from ..engine.models.registry import load_model
 
-    model = load_model(model_path, device=device)
+        model = load_model(model_path, device=device)
     classes = list(getattr(model, "classes", None) or [])
     task = getattr(getattr(model, "task", None), "value", "")
     if task not in ("detection", "segmentation"):
@@ -150,5 +155,79 @@ def annotate_folder(model_path: str, folder: str, conf: float = 0.25,
             "cancelled": bool(cancel is not None and cancel()),
             "failed": sum(1 for r in per_image if r["error"]),
             "images": per_image}
+
+
+def annotate_runner():
+    """按 ML 承载选择批量预标注入口。
+
+    torch 可导入（引擎进程/自带 torch 的冻结态）→ 进程内 annotate_folder；
+    无 torch 的壳层 → annotate_folder_worker（引擎子进程，jobs 托管）。
+    """
+    import importlib.util
+
+    if importlib.util.find_spec("torch") is not None:
+        return annotate_folder
+    return annotate_folder_worker
+
+
+def annotate_folder_worker(model_path: str, folder: str, conf: float = 0.25,
+                           iou: float = 0.20, device: str = "auto",
+                           skip_annotated: bool = True,
+                           eps_ratio: float = 0.002,
+                           progress_cb=None, cancel=None) -> dict:
+    """批量预标注 worker 路由：模型加载与逐图推理在引擎子进程执行
+    （jobs 托管 anno_worker），本进程零 torch。签名与 annotate_folder
+    完全一致（窗口线程无感切换）；批量结束回收引擎子进程。"""
+    import threading
+
+    from ..jobs import JobRejected
+    from ..sessions.infer import SessionError
+    from .anno_session import anno_session
+
+    images = list_images(folder)
+    if not images:
+        raise ValueError("文件夹里没有可标注的图片")
+    ses = anno_session()
+    box: dict = {}
+    done = threading.Event()
+
+    def _on_done(data, error):
+        box["data"], box["error"] = data, error
+        done.set()
+
+    ses.send("annotate", model_path=model_path, folder=folder,
+             conf=float(conf), iou=float(iou), device=device,
+             skip_annotated=bool(skip_annotated), eps_ratio=float(eps_ratio),
+             on_done=_on_done,
+             on_progress=lambda d, t, text, frac: (
+                 progress_cb(d, t, text) if progress_cb is not None else None))
+
+    def _watch_cancel():
+        # 客户端取消 → jobs stop 行 → worker 当前图完成后中止并退出
+        while not done.is_set():
+            if cancel is not None and cancel():
+                try:
+                    ses.stop(graceful=True, grace_sec=60.0)
+                except Exception:  # 取消失败由等待与超时兜底
+                    log.debug("批量预标注取消信号发送失败", exc_info=True)
+                return
+            done.wait(0.4)
+
+    threading.Thread(target=_watch_cancel, daemon=True,
+                     name="anno-cancel-watch").start()
+    try:
+        if not done.wait(timeout=6 * 3600.0):
+            raise SessionError("批量预标注超时", code="timeout")
+        if box.get("error") is not None:
+            raise box["error"]
+        return box.get("data") or {}
+    except JobRejected as e:
+        raise SessionError(str(e), code="busy") from e
+    finally:
+        # 批量结束回收引擎子进程（空闲零引擎进程纪律）；取消路径同
+        try:
+            ses.stop(graceful=True, grace_sec=5.0)
+        except Exception:
+            log.debug("批量预标注引擎子进程回收失败", exc_info=True)
 
 

@@ -77,7 +77,7 @@ def prepare_training(project: Project, run_dir) -> tuple:
 
         model = load_model(resume_path, device=project.device)
         model.resume_weights = True
-        # 异常检测/OCR 模型的 classes 恒为内置占位，
+        # A1/异常检测/OCR 模型的 classes 恒为内置占位，
         # 不做数据集类别一致性校验（记忆库/字符集与类别无关）
         if task not in (TaskType.ANOMALY, TaskType.OCR) and \
                 list(model.classes or []) != list(stats.classes):

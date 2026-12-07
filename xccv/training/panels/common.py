@@ -13,21 +13,31 @@
 
 import re
 from pathlib import Path
+
 import pyqtgraph as pg
 from PyQt5.QtCore import QPointF, Qt, QThread, pyqtSignal
 from PyQt5.QtGui import QColor, QFont, QPainter, QPixmap
 from PyQt5.QtWidgets import (
-    QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel, QPushButton, QSpinBox, QVBoxLayout,
+    QComboBox,
+    QDoubleSpinBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
 )
+
 from ...engine.dataset.base import TaskType
 from ...engine.dataset.reader import scan_classification_dataset, scan_labelme_dataset
 from ...i18n import tr
-from ..data_health import LEVEL_WARN, run_health_check
+from ...ui_style import icon_path, token
+from ...ui_widgets import HoverCard, relative_time
+from ..data_health import run_health_check
 from ..dev_options import load_options
-from ..preflight import dataset_facts, param_findings, recommend_settings
-from ..project import (Project, create_project, delete_project, list_projects, load_project, save_project)
-from ...ui_style import bind_style, icon_path, token
-from ...ui_widgets import Badge, HoverCard, load_prefs, relative_time, save_prefs, toast
+from ..preflight import dataset_facts, param_findings
+from ..project import (
+    Project,
+)
 
 pg.setConfigOptions(antialias=True, background=token("panel", "#ffffff"),
                     foreground=token("text_2", "#3a4656"))
@@ -97,8 +107,8 @@ _TASK_BADGES = {
     TaskType.CLASSIFICATION: ("badge", "图像分类"),
     TaskType.DETECTION: ("badgeDet", "目标检测"),
     TaskType.SEGMENTATION: ("badgeSeg", "实例分割"),
-    TaskType.ANOMALY: ("badge", "无监督异常检测"),  # A1（V0.7）
-    TaskType.OCR: ("badge", "OCR 字符识别"),        # A2（V0.7）
+    TaskType.ANOMALY: ("badge", "无监督异常检测"),
+    TaskType.OCR: ("badge", "OCR 字符识别"),
 }
 _ILLEGAL_NAME_CHARS = re.compile(r'[\\/:*?"<>|]')
 def _safe_run_tag(model_name: str) -> str:
@@ -132,8 +142,8 @@ _PRESET_DEFS = [
      {"epochs": 300, "freeze_backbone": False, "use_amp": True,
       "tf32": True, "patience": 20}, "#1d8a53"),
 ]
-# 免训练范式（free）预设卡（V0.7.4 bug-优化项一.1）：轮次语义对免训练
-# 模型是歧义——按支持集张数/增强样本数给档位（k_shot 上限 12 既定约束）
+# 免训练范式（free）预设卡：训练轮数对免训练模型是歧义——
+# 按支持集张数/增强样本数给档位（k_shot 上限 12 既定约束）
 _PRESET_DEFS_FREE = [
     ("fast", "快速建库", "2 张支持集 · 小增强\n最少样本快速出结果",
      {"k_shot": 2, "aug_count": 6}, "#b45309"),
@@ -444,7 +454,7 @@ class _PreflightWorker(QThread):
             issues = list(report.issues)
             # 缩放后实例像素尺寸校验（YOLO=letterbox、R-CNN=stretch）
             if task in (TaskType.DETECTION, TaskType.SEGMENTATION):
-                from ..data_health import HealthIssue, LEVEL_WARN
+                from ..data_health import LEVEL_WARN, HealthIssue
                 from ..scale_guard import scale_issue, scale_issue_text
 
                 resize = (p.augment_ops or {}).get("resize") or {}
@@ -465,11 +475,12 @@ class _PreflightWorker(QThread):
                                       _cuda_available())
             self.done.emit({"issues": issues, "findings": findings,
                             "n_images": report.n_images, "classes": report.classes})
-        except Exception as e:  # 预检失败不阻塞训练（训练线程另有校验兜底）
+        except Exception as e:  # noqa: BLE001  预检失败不阻塞训练（训练线程另有校验兜底）
             self.failed.emit(f"{type(e).__name__}: {e}")
 
 # ---- Cython 编译态槽包装（拆分前 training_window 模块级调用，随迁到此）----
-from xccv.qt_slots import apply_auto_slot_module  # noqa: E402
+from xccv.qt_slots import apply_auto_slot_module
+
 apply_auto_slot_module(globals())
 
 

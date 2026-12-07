@@ -318,7 +318,7 @@ class WeightEntry:
 def sam_entries() -> list:
     """SAM 族条目（AI 智能标注，落 WEIGHTS_DIR/sam/，与 ai_assist 对齐）。
 
-    sha256 为官方资产指纹（官方来源产物实测，torchvision 条目与
+    sha256 为官方资产指纹（本机官方来源产物实测，torchvision 条目与
     官方文件名前缀自洽互证）——下载完成后强校验防镜像替换。
     """
     pts = (("sam2.1_t.pt", "SAM2.1-T：均衡（默认档）",

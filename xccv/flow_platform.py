@@ -26,11 +26,23 @@ import time
 from pathlib import Path
 
 from PyQt5.QtCore import QFileSystemWatcher, Qt, QThread, QTimer, pyqtSignal
-from PyQt5.QtGui import QIcon, QImage, QPixmap
+from PyQt5.QtGui import QImage, QPixmap
 from PyQt5.QtWidgets import (
-    QComboBox, QDialog, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-    QMessageBox, QPushButton, QScrollArea, QSplitter, QTreeWidget, QTreeWidgetItem,
-    QVBoxLayout, QWidget,
+    QComboBox,
+    QDialog,
+    QFileDialog,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QSplitter,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
 )
 
 from .engine import detection_flow as df
@@ -39,10 +51,13 @@ from .engine.flow.ir import ImageData
 from .engine.io_utils import imread_unicode
 from .gui_utils import auto_cleanup_thread
 from .i18n import localize_widget_tree, tr  # 英文替换层
-from .ui_style import APP_QSS, apply_app_theme, bind_style, icon_path, token  # noqa: F401
 from .modeltools.flow_shared import (
-    _EMPTY_FLOW, _materialize_xvap, _write_flow_json,
+    _EMPTY_FLOW,
+    _materialize_xvap,
+    _write_flow_json,
 )
+from .ui_style import APP_QSS, apply_app_theme, bind_style, icon_path, token  # noqa: F401
+from .ui_widgets import window_icon
 
 log = logging.getLogger(__name__)
 
@@ -132,8 +147,12 @@ class _FlowBatchThread(QThread):
                     out_img.parent.mkdir(parents=True, exist_ok=True)
                     import cv2
 
-                    cv2.imwrite(str(out_img.with_suffix(".jpg")), rendered,
-                                [cv2.IMWRITE_JPEG_QUALITY, 92])
+                    # 中文路径下 cv2.imwrite 静默乱码/失败，走 imencode+tofile
+                    _ok, _buf = cv2.imencode(
+                        ".jpg", rendered,
+                        [int(cv2.IMWRITE_JPEG_QUALITY), 92])
+                    if _ok:
+                        _buf.tofile(str(out_img.with_suffix(".jpg")))
                     results.append({"image": str(rel),
                                     "count_check": info.get("count_check") or "",
                                     "detections": n_det})
@@ -189,12 +208,15 @@ class _XcvBatchThread(QThread):
 
     def run(self):
         try:
-            from .engine.flow.snapshot import overlay_result
             from .engine.flow.ir import ImageData as _Img
-            from .engine.result_json import (build_flow_result_json,
-                                             classification_topk,
-                                             detection_rows, save_result_json,
-                                             verdict_from_node_results)
+            from .engine.flow.snapshot import overlay_result
+            from .engine.result_json import (
+                build_flow_result_json,
+                classification_topk,
+                detection_rows,
+                save_result_json,
+                verdict_from_node_results,
+            )
             from .modeltools.flow_session import FlowSession
 
             json_dir = self._out_dir / "检出结果"
@@ -285,8 +307,14 @@ class _XcvBatchThread(QThread):
                         out_img.parent.mkdir(parents=True, exist_ok=True)
                         import cv2
 
-                        cv2.imwrite(str(out_img.with_suffix(".jpg")), rendered,
-                                    [cv2.IMWRITE_JPEG_QUALITY, self._jpg_quality])
+                        # 中文路径下 cv2.imwrite 静默乱码/失败（UTF-8 字节
+                        # 被 ANSI 代码页重释），走 imencode + tofile
+                        ok, _buf = cv2.imencode(
+                            ".jpg", rendered,
+                            [int(cv2.IMWRITE_JPEG_QUALITY),
+                             int(self._jpg_quality)])
+                        if ok:
+                            _buf.tofile(str(out_img.with_suffix(".jpg")))
                     results.append({"image": str(rel), "detections": len(det_list)})
                 except Exception as e:  # 单张失败不中断批量
                     log.error("批量运行失败 %s: %s", rel, e, exc_info=True)
@@ -750,7 +778,7 @@ class FlowPage(QWidget):
         self._sync_canvas_path()
 
     def open_flow_file(self, path, open_canvas: bool = False) -> bool:
-        """外部跳转入口：载入指定流程文件并选中（V0.7.5 复盘页跳转）。
+        """外部跳转入口：载入指定流程文件并选中（复盘页跳转）。
 
         模板所在目录写入模型目录框并刷新下拉；下拉无该项（模板目录与
         当前不同）时直接设 current_flow_path。open_canvas=True 时打开
@@ -999,8 +1027,7 @@ class FlowPage(QWidget):
         flow = self._read_flow()
         if flow is None:
             return
-        from .modeltools.flow_shared import _show_pack_problems, \
-            validate_flow_for_pack
+        from .modeltools.flow_shared import _show_pack_problems, validate_flow_for_pack
 
         problems = validate_flow_for_pack(flow)
         if problems:  # 打包前校验（To3.3）：不产出坏包
@@ -1146,7 +1173,7 @@ def _wrap_window(open_file: str | None = None):
         def __init__(self):
             super().__init__()
             self.setWindowTitle(tr("XCcv 流程图平台"))
-            self.setWindowIcon(QIcon(str(icon_path("flow.png"))))   # v0.5.5追加 独立图标
+            self.setWindowIcon(window_icon("flow.png"))   # v0.5.5追加 独立图标
             self.resize(1280, 780)
             apply_app_theme(self)
             self._page = FlowPage()
@@ -1174,7 +1201,7 @@ if __name__ == "__main__":
 
 
 # ---- Cython 编译态槽包装（信号槽参数裁剪修复，见 xccv/qt_slots.py）----
-from xccv.qt_slots import apply_auto_slot_module  # noqa: E402
+from xccv.qt_slots import apply_auto_slot_module
 
 apply_auto_slot_module(globals())
 

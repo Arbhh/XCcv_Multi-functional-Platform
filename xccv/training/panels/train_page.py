@@ -9,22 +9,45 @@ import os
 import time
 from datetime import datetime
 from pathlib import Path
+
 from PyQt5.QtWidgets import (
-    QAbstractItemView, QDialog, QFormLayout, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QListWidget, QMessageBox, QProgressBar, QPushButton, QScrollArea, QTableWidget, QVBoxLayout, QWidget,
-)
-from ...gui_utils import auto_cleanup_thread
-from ...i18n import tr
-from ..charts import ConfusionMatrixCanvas, DistributionCanvas, SplitDonutCanvas
-from ..data_health import LEVEL_WARN, run_health_check
-from ..dialogs import CollapsibleSection, DevOptionsDialog, HealthReportDialog, ReportRow
-from ..dev_options import load_options
-from ...ui_style import bind_style, icon_path, token
-from ..train_proc import TrainProc
-from ..train_lock import acquire as acquire_train_lock
-from .common import (
-    _safe_run_tag, _IntAxis, _PagePlot, _style_plot, _add_legend, _PlotHover, _PreflightWorker,
+    QAbstractItemView,
+    QDialog,
+    QFormLayout,
+    QFrame,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QListWidget,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QScrollArea,
+    QTableWidget,
+    QVBoxLayout,
+    QWidget,
 )
 
+from ...gui_utils import auto_cleanup_thread
+from ...i18n import tr
+from ...ui_style import bind_style, token
+from ..charts import ConfusionMatrixCanvas
+from ..data_health import LEVEL_WARN
+from ..dev_options import load_options
+from ..dialogs import HealthReportDialog, ReportRow
+from ..train_lock import acquire as acquire_train_lock
+from ..train_proc import TrainProc
+from .common import (
+    _add_legend,
+    _IntAxis,
+    _PagePlot,
+    _PlotHover,
+    _PreflightWorker,
+    _safe_run_tag,
+    _style_plot,
+)
 
 # ============================================================
 # 页面方法（自 training_window.py 逐行搬运，语义不变）
@@ -484,7 +507,7 @@ class TrainPageMixin:
 
 # ---- Cython 编译态槽包装：mixin 方法经继承进入窗口类，编译态同样需要
 # 参数裁剪包装（见 xccv/qt_slots.py；幂等）----
-from xccv.qt_slots import apply_auto_slot_class  # noqa: E402
+from xccv.qt_slots import apply_auto_slot_class
 
 apply_auto_slot_class(TrainPageMixin)
 

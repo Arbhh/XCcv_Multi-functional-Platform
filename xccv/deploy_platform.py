@@ -38,9 +38,9 @@ from PyQt5.QtWidgets import (
     QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 from . import launcher  # noqa: E402  部署页卡片拉起独立进程
-from .app_paths import app_root
+from .app_paths import app_root, engine_python
 from .gui_utils import auto_cleanup_thread, ensure_console_streams
-from .i18n import tr  # noqa: E402  V0.7.2 i18n（动态状态文案）
+from .i18n import tr  # i18n 动态状态文案
 from .win_chrome import ChromeMainWindow
 
 
@@ -69,7 +69,7 @@ _CREATE_NO_WINDOW = 0x08000000  # Windows CREATE_NO_WINDOW
 
 
 class _HttpMixin:
-    """QNetworkAccessManager 回调的安全封装（闪退根治）。
+    """QNetworkAccessManager 回调的安全封装（A8 闪退根治）。
 
     禁止 `reply.finished.connect(lambda: cb(reply))` 这类持引用写法——
     连接失败/超时时 C++ 侧会立即回收 reply，lambda 访问悬空包装即
@@ -466,7 +466,7 @@ class ModelServiceWindow(ChromeMainWindow, _HttpMixin):
 
     def _refresh_models(self):
         running, _info = self.service_state()
-        self.btn_load.setEnabled(running)   # 未运行禁用加载（防御）
+        self.btn_load.setEnabled(running)   # 未运行禁用加载（A8 防御）
         if running:
             self.status_label.setText(
                 f"{tr('● 推理服务运行中：')}{self.base_url()}"
@@ -563,7 +563,7 @@ class ServicePanel(QWidget, _HttpMixin):
             self._health_timer.start()
             self._poll_health()
         if self._poller is not None:
-            # 灵动岛（独立桌面悬浮窗）；开关状态取 ui_prefs
+            # 灵动岛（首选形态：独立桌面悬浮窗）；开关状态取 ui_prefs
             from .ui_widgets import load_prefs
 
             self.island_check.setChecked(
@@ -837,7 +837,7 @@ class ServicePanel(QWidget, _HttpMixin):
         self._track(reply, self._on_health)
 
     def _on_health(self, status, body):
-        # 无条件刷新（此前只在状态翻转时刷新，失败→失败会永久停在
+        # 无条件刷新（A7：此前只在状态翻转时刷新，失败→失败会永久停在
         # 「检测中」）；status 为 None = 连接失败
         self._apply_poll(status == 200, status is None)
 
@@ -1011,15 +1011,18 @@ class ServicePanel(QWidget, _HttpMixin):
         if exe is not None:
             cmd = [str(exe), "--host", host, "--port", str(self._cfg.port)]
         else:
-            # 编译安装态 xccv 是 .pyd，不能用 -m（"No code object"秒退）；importlib 直调 main()（argv 透传 argparse）
+            # 服务承载模型推理（torch 全家）：壳层去 torch 后由引擎 venv
+            # 解释器拉起（fastapi/uvicorn 已随引擎依赖组安装）。
+            # 编译安装态 xccv 是 .pyd，不能用 -m（"No code object"秒退）；
+            # importlib 直调 main()（argv 透传 argparse）
             code = ("import importlib; "
                     "importlib.import_module('xccv.service.main').main()")
-            cmd = [sys.executable, "-c", code,
+            cmd = [engine_python(), "-c", code,
                    "--host", host, "--port", str(self._cfg.port)]
         try:
             flags = _CREATE_NO_WINDOW if os.name == "nt" else 0
             # 显式重定向 stdio 到 service.log：主界面是 GUI 进程（无控制台），
-            # 子进程继承到的 stdio 句柄无效，写即异常退出（根因）——
+            # 子进程继承到的 stdio 句柄无效，写即异常退出（A2 根因）——
             # 文件句柄同样解决，且启动早期（导入期）崩溃也一定留痕
             #（此前 DEVNULL 吞掉全部输出，服务秒死无任何日志）
             log_dir = app_root() / "platform_data" / "logs"
@@ -1056,7 +1059,7 @@ class ServicePanel(QWidget, _HttpMixin):
         # GPU 状态条随服务运行启动（10s 低频轮询）
         self._refresh_gpu_line()
         self._gpu_timer.start()
-        # 启动看门狗（进程退出/端口占用时给出可见失败原因，不再"无反应"）
+        # 启动看门狗（A2：进程退出/端口占用时给出可见失败原因，不再"无反应"）
         self._watchdog_left = self._WATCHDOG_TICKS
         self._watchdog()
 

@@ -1,7 +1,10 @@
 # requirements 口径说明：
-# - 本文件 = 运行依赖（生产安装的最小集合）；开发/门禁工具（ruff、black、
-#   py-spy、mypy、pip-audit 等）不在此列，按需 pip 安装（CI 在工作流内
-#   显式装对应版本，见 .github/workflows/ci.yml）；
+# - 本文件 = 壳层（UI）依赖组：主界面/四平台/缺陷合成窗口运行所需，
+#   不含 torch 全家——全部 ML（训练/推理/SAM 标注引擎/流程 AI 算子）
+#   经 jobs 任务子进程运行于引擎 venv（requirements-engine.txt +
+#   torch/torchvision，见 tools/setup_env.py 双 venv 安装）；
+# - 开发/门禁工具（ruff、black、py-spy、mypy、pip-audit 等）不在此列，
+#   按需 pip 安装（CI 在工作流内显式装对应版本，见 .github/workflows/ci.yml）；
 # - 图标等资产再生成脚本在 tools/icons/（开发态运行，不随包分发）。
 #
 # UI 框架（GPL v3，如需闭源分发请改用 PySide6 并自行调整 import，或购买 Riverbank 商业许可）
@@ -9,51 +12,27 @@ PyQt5==5.15.11
 PyQt5-sip==12.19.0
 PyQtWebEngine==5.15.7
 
-# 深度学习（torch/torchvision 不在本文件内，请先按官方源单独安装，版本矩阵：
-#   torch==2.9.1 + torchvision==0.24.1，与 CI / README 口径一致，
-#   见 tools/doc_reconcile.py 依赖对账。ultralytics 8.4.7 约束 torch<2.10。
-#   本地按显卡选源（示例为 CUDA 12.8）：
-#   pip install torch==2.9.1 torchvision==0.24.1 --index-url https://download.pytorch.org/whl/cu128
-#   较旧驱动可退 cu126；无 NVIDIA 显卡用 --index-url https://download.pytorch.org/whl/cpu
-#   （CI 即此 CPU 源口径）；或直接运行根目录 install.bat 自动选择）
-ultralytics==8.4.7
-onnxruntime==1.19.2
-# OpenVINO 推理后端（可选，R-CNN/分类/YOLO 加速模型 .ovir 的加载与导出）：
-#   pip install openvino==2026.4.1
-# openvino
-
 # 图像与数值
 numpy==2.4.6
 opencv-python==4.11.0.86
 Pillow==13.0.0
-scikit-image==0.26.0
 imgviz==2.1.0
 natsort==8.4.0
 PyYAML==6.0.3
 
-# 指标与可视化
+# 可视化（训练平台分布/混淆矩阵画布、测试平台阈值曲线）
 pycocotools==2.0.11
 matplotlib==3.9.2
 pyqtgraph==0.14.0
 
-# 少样本异常检测（CIF / SubspaceAD）
-timm==1.0.31
-scikit-learn==1.9.1
-anomalib==2.7.0
-transformers==5.23.0
-
-# 模型工具（结构化剪枝 / TensorRT 导出的 ONNX 中间产物）
-torch-pruning==1.6.1
-onnx==1.22.0
-
 # 部署平台（推理服务进程看门狗 / 剪枝子进程水位监视）
 psutil==7.2.2
-python-multipart==0.0.34
 
-# 缺陷样本合成（本地 Web 服务）
+# 缺陷样本合成（Qt 壳内本地 Web 服务）
 fastapi==0.165.0
 uvicorn==0.55.0
 pydantic==2.13.5
+python-multipart==0.0.34
 
 # 日志
 loguru==0.8.0

@@ -1,4 +1,4 @@
-"""预处理类算子（11 个，）。
+"""预处理类算子（17 个）。
 
 彩色/灰度行为约定（每个算子 docstring 均已写明）：
 - gaussian_blur / median_blur / bilateral_filter / morphology：灰度或彩色

@@ -55,7 +55,7 @@ class FlowManager:
     def list(self) -> list[dict]:
         with self._lock:
             items = sorted(self._entries.values(), key=lambda e: e.last_used)
-            # 路径脱敏：对外只回文件名（服务端目录结构不出网；Windows 风格反斜杠路径在 Linux 上同样取 basename）
+            # 路径脱敏：对外只回文件名（服务端目录结构不出网）
             return [{"flow_id": e.flow_id, "alias": e.alias,
                      "path": PureWindowsPath(e.path).name,
                      "loaded_at": e.loaded_at, "last_used": e.last_used}

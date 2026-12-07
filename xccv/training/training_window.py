@@ -15,35 +15,78 @@ if __name__ == "__main__":  # -m 直启先亮加载中界面，再做下方重�
 
     early_splash("training", "训练平台", heavy=True)
 
+import logging
 import sys
 import time
 from datetime import datetime
 from pathlib import Path
+
 from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QFont, QIcon
+from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import (
-    QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
+    QApplication,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
+    QFormLayout,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
 )
+
 from ..engine.dataset.base import TaskType
-from ..i18n import tr
-from .project import (Project, create_project, delete_project, list_projects, load_project, save_project)
-from ..ui_style import bind_style, icon_path, token
-from .trainer_thread import TrainThread
 from ..gui_utils import ensure_console_streams
-from ..ui_style import APP_QSS, ACCENT  # noqa: F401  兼容保留（拆分前历史导入）
+from ..i18n import tr
+from ..ui_style import ACCENT, APP_QSS, bind_style, icon_path, token  # noqa: F401  兼容保留（拆分前历史导入）
+from ..ui_widgets import window_icon
 from .panels.common import (  # noqa: F401  兼容再导出（外部/历史脚本按旧路径导入）
-    AUGMENT_ROWS, DEFAULT_LR, _CURVE_COLORS, _Combo, _DoubleSpin, _IntAxis,
-    _NoWheel, _PagePlot, _PlotHover, _PRESET_DEFS, _PRESET_DEFS_FREE,
-    _PreflightWorker, _ProjectCard, _Spin, _TASK_BADGES, _TASK_MODEL_ICON,
-    _apply_theme, _cuda_available, _make_badge, _safe_run_tag, _status_dot_icon,
-    _style_plot, _t2, _t3,
+    _CURVE_COLORS,
+    _PRESET_DEFS,
+    _PRESET_DEFS_FREE,
+    _TASK_BADGES,
+    _TASK_MODEL_ICON,
+    AUGMENT_ROWS,
+    DEFAULT_LR,
+    _apply_theme,
+    _Combo,
+    _cuda_available,
+    _DoubleSpin,
+    _IntAxis,
+    _make_badge,
+    _NoWheel,
+    _PagePlot,
+    _PlotHover,
+    _PreflightWorker,
+    _ProjectCard,
+    _safe_run_tag,
+    _Spin,
+    _status_dot_icon,
+    _style_plot,
+    _t2,
+    _t3,
 )
 from .panels.history_view import HistoryViewMixin
 from .panels.info_page import InfoPageMixin, rotate_guard_decision  # noqa: F401
 from .panels.quick_panel import QuickPanelMixin
 from .panels.train_page import TrainPageMixin
-
-import logging
+from .project import (
+    Project,
+    create_project,
+    delete_project,
+    list_projects,
+    load_project,
+)
+from .trainer_thread import TrainThread
 
 log = logging.getLogger(__name__)
 
@@ -74,8 +117,8 @@ class ProjectWindow(InfoPageMixin, TrainPageMixin, QuickPanelMixin, HistoryViewM
         from ..i18n import tr
 
         self.setWindowTitle(f"{project.name}  -  {tr('训练平台')}")
-        self.setWindowIcon(QIcon(str(icon_path(
-            _TASK_MODEL_ICON.get(project.task_type, "training.png")))))
+        self.setWindowIcon(window_icon(
+            _TASK_MODEL_ICON.get(project.task_type, "training.png")))
         self.resize(1280, 900)
         _apply_theme(self)
         self._build_ui()
@@ -264,8 +307,7 @@ class TrainingWindow(QMainWindow):
     def __init__(self, open_project: str | None = None):
         super().__init__()
         self.setWindowTitle(f"{tr('XCcv 训练平台')} - {tr('项目列表')}")
-        from PyQt5.QtGui import QIcon
-        self.setWindowIcon(QIcon(str(icon_path("training.png"))))
+        self.setWindowIcon(window_icon("training.png"))
         self.resize(1120, 720)
         _apply_theme(self)
         self._project_windows: dict[str, ProjectWindow] = {}
@@ -369,7 +411,7 @@ class TrainingWindow(QMainWindow):
             return
         # 打开项目要加载深度学习组件（渲染卡数秒）——顶部悬浮胶囊提示
         # （对齐标注平台横幅样式，单行/半透明/圆角；颜色与标注平台
-        # 的琥珀底作微差取暗暖灰；V0.7）
+        # 的琥珀底作微差取暗暖灰）
         from ..i18n import tr
 
         banner, t0 = self._show_busy_banner(
@@ -405,7 +447,7 @@ class TrainingWindow(QMainWindow):
         banner.move((self.width() - banner.width()) // 2, 12)
         banner.show()
         banner.raise_()
-        # V0.7.1 实测：重开平台后点卡片，界面常无任何等待提示——窗口空闲时
+        # 重开平台后点卡片，界面常无任何等待提示——窗口空闲时
         # 无挂起重绘，processEvents 单轮不一定派发横幅的绘制事件，横幅从未
         # 上屏就进入 torch 重载的长阻塞。repaint() 强制同步绘制一次保底。
         banner.repaint()
@@ -553,7 +595,8 @@ if __name__ == "__main__":
 
 
 # ---- Cython 编译态槽包装（信号槽参数裁剪修复，见 xccv/qt_slots.py）----
-from xccv.qt_slots import apply_auto_slot_module  # noqa: E402
+from xccv.qt_slots import apply_auto_slot_module
+
 apply_auto_slot_module(globals())
 
 

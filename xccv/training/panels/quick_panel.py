@@ -5,17 +5,22 @@
 （逐行搬运）；组合根 ProjectWindow 经 mixin 继承装配。
 """
 
+import logging
+
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
-from ...i18n import tr
-from ..preflight import dataset_facts, param_findings, recommend_settings
-from ...ui_style import bind_style, icon_path, token
-from ...ui_widgets import Badge, HoverCard, load_prefs, relative_time, save_prefs, toast
-from .common import (
-    _PRESET_DEFS, _PRESET_DEFS_FREE, _t2, _t3, _cuda_available,
-)
 
-import logging
+from ...i18n import tr
+from ...ui_style import bind_style
+from ...ui_widgets import Badge, load_prefs, save_prefs, toast
+from ..preflight import dataset_facts, recommend_settings
+from .common import (
+    _PRESET_DEFS,
+    _PRESET_DEFS_FREE,
+    _cuda_available,
+    _t2,
+    _t3,
+)
 
 log = logging.getLogger(__name__)
 
@@ -136,7 +141,7 @@ class QuickPanelMixin:
                 self._apply_preset(key)
         return _click
     def _apply_preset_cards(self, defs: list) -> None:
-        """换预设卡文案与数值（轮次 ⇄ 免训练两套语义切换，V0.7.4 一.1）。
+        """换预设卡文案与数值（按轮训练 ⇄ 免训练两套语义切换）。
 
         文案经 tr() 现译：卡在窗口构建后可能被语言重建/localize 之外的路
         径换过文案，运行时换装必须自带翻译。"""
@@ -295,7 +300,7 @@ class QuickPanelMixin:
 
 # ---- Cython 编译态槽包装：mixin 方法经继承进入窗口类，编译态同样需要
 # 参数裁剪包装（见 xccv/qt_slots.py；幂等）----
-from xccv.qt_slots import apply_auto_slot_class  # noqa: E402
+from xccv.qt_slots import apply_auto_slot_class
 
 apply_auto_slot_class(QuickPanelMixin)
 

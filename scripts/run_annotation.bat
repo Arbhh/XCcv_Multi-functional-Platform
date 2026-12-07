@@ -9,7 +9,14 @@ if not defined BOOT if exist "venv\Scripts\python.exe" set "BOOT=venv\Scripts\py
 if not defined BOOT if exist ".venv\Scripts\python.exe" set "BOOT=.venv\Scripts\python.exe"
 if not defined BOOT goto nopy
 %BOOT% run.py annotation %*
-exit /b %errorlevel%
+set "RC=%errorlevel%"
+if not "%RC%"=="0" (
+    echo.
+    echo [XCcv] Launcher exited with code %RC%. Read the guidance above;
+    echo        details are also in platform_data\logs\launcher_last_error.log
+    pause
+)
+exit /b %RC%
 
 :nopy
 echo [XCcv] No bootstrap python found to start run.py.

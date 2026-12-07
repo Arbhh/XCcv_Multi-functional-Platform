@@ -21,7 +21,7 @@ from PyQt5.QtWidgets import QApplication as _QApp
 if _QApp.instance() is None:
     _QApp.setAttribute(_Qt.AA_ShareOpenGLContexts, True)
 try:
-    import PyQt5.QtWebEngineWidgets  # noqa: F401,E402
+    import PyQt5.QtWebEngineWidgets  # noqa: F401
 except ImportError:
     # 模块导入晚于 QApplication 创建（仅测试环境会出现；真实启动路径
     # 模块先于 QApplication 导入，必走 try 分支）
@@ -29,31 +29,44 @@ except ImportError:
 
 import json
 import logging
-import os
-import subprocess
-import sys
 import time
 from pathlib import Path
 
-from PyQt5.QtCore import QObject, QProcess, Qt, QThread, QTimer, pyqtSignal
-from PyQt5.QtGui import QIcon
+from PyQt5.QtCore import QObject, Qt, QThread, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
-    QComboBox, QFileDialog, QFormLayout, QFrame, QGridLayout, QGroupBox,
-    QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar,
-    QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
+    QComboBox,
+    QFileDialog,
+    QFormLayout,
+    QFrame,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QScrollArea,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
 )
 
-from ..app_paths import app_root
+from ..app_paths import app_root, engine_python
 from ..gui_utils import auto_cleanup_thread, ensure_console_streams
 from ..i18n import tr  # 模块级：动态文案站点直接用（方法级导入保留兼容）
-from ..training.dataset_stats import collect_stats
+from ..jobs import JobRejected, job_runner
 from ..training.project import (
-    PRUNED_DIR_NAME, Project, list_projects, load_project,
+    PRUNED_DIR_NAME,
+    Project,
+    list_projects,
+    load_project,
 )
 from ..training.runs import scan_runs
-from ..ui_style import ACCENT, bind_style, icon_path, token  # noqa: F401
-from PyQt5.QtGui import QPixmap
-from ..ui_style import APP_QSS as _TOOL_QSS, apply_app_theme  # noqa: F401
+from ..ui_style import ACCENT, apply_app_theme, bind_style, icon_path, token  # noqa: F401
+from ..ui_style import APP_QSS as _TOOL_QSS  # noqa: F401
+from ..ui_widgets import window_icon
 
 ensure_console_streams()
 
@@ -104,8 +117,7 @@ class _ToolCard(QFrame):
 
         head = QHBoxLayout()
         icon_lbl = QLabel()
-        icon_lbl.setPixmap(QPixmap(str(icon_path(icon))).scaled(
-            44, 44, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        icon_lbl.setPixmap(window_icon(icon).pixmap(44, 44))
         icon_lbl.setFixedSize(44, 44)
         head.addWidget(icon_lbl)
         title_label = QLabel(title)
@@ -156,7 +168,7 @@ class WorkerThread(QThread):
         try:
             self.done.emit(self._fn())
         except Exception as e:
-            log.error("工具任务失败: %s: %s", type(e).__name__, e, exc_info=True)
+            log.exception("工具任务失败: %s: %s", type(e).__name__, e)
             self.failed.emit(f"{type(e).__name__}: {e}")
 
 
@@ -169,18 +181,21 @@ PRUNE_POLL_MS = 500          # 水位轮询周期
 class _PruneProc(QObject):
     """剪枝子进程托管：主窗口进程零剪枝内存。
 
-    QProcess 启动 `python -m xccv.engine.prune_worker`，QTimer 轮询子进程
-    RSS 与系统 RAM 水位（psutil）；超水位/硬超时自动终止；「紧急终止」=
-    taskkill /T /F 兜底 + QProcess.kill；stdout JSON 行协议解析相位与结果；
-    终止/完成后水位曲线（采样表尾段）落日志，状态经 finished(dict) 回 UI。
+    jobs 运行器（subprocess + 事件泵线程）启动
+    `python -m xccv.engine.prune_worker`；QTimer 轮询子进程树 RSS 与系统
+    RAM 水位（psutil）——水位采样曲线为本托管类特有；
+    超水位/硬超时自动树终止；「紧急终止」= cancel(graceful=False)；
+    stdout JSON 行协议经事件回调解析相位与结果；终止/完成后水位曲线
+    （采样表尾段）落日志，状态经 finished(dict) 回 UI。
     """
 
     finished = pyqtSignal(dict)   # {"status": applied|<其他result.status>|killed|error, ...}
     phase = pyqtSignal(str, str)  # (相位名, 详情)
+    _cleanupUi = pyqtSignal()     # 泵线程 → UI 线程收尾投递（QTimer 停止）
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.proc: QProcess | None = None
+        self._handle = None            # jobs.JobHandle
         self._timer: QTimer | None = None
         self._samples: list[tuple[float, float, float]] = []  # (s, rss_mb, sys_pct)
         self._peak_mb = 0.0
@@ -189,10 +204,11 @@ class _PruneProc(QObject):
         self._final: dict | None = None
         self._killed = False
         self._kill_reason = ""
+        self._cleanupUi.connect(self._stop_timer)
 
     # ---- 生命周期 ----
     def running(self) -> bool:
-        return self.proc is not None and self.proc.state() != QProcess.NotRunning
+        return self._handle is not None and not self._handle.exited.is_set()
 
     def start(self, args: list, timeout_s: float = PRUNE_HARD_TIMEOUT_S):
         self._samples = []
@@ -202,42 +218,34 @@ class _PruneProc(QObject):
         self._kill_reason = ""
         self._timeout_s = float(timeout_s)
         self._t0 = time.monotonic()
-        self.proc = QProcess(self)
-        self.proc.setProgram(sys.executable)
-        self.proc.setArguments(
-            ["-m", "xccv.engine.prune_worker", *args])
-        self.proc.setWorkingDirectory(str(app_root()))
-        self.proc.setProcessChannelMode(QProcess.SeparateChannels)
-        self.proc.readyReadStandardOutput.connect(self._drain_stdout)
-        self.proc.finished.connect(self._on_finished)
-        self.proc.errorOccurred.connect(self._on_error)
-        self.proc.start()
-        if not self.proc.waitForStarted(8000):
-            self.proc = None
-            raise RuntimeError(tr('剪枝子进程启动失败（python -m xccv.engine.prune_worker）'))
+        from ..app_paths import engine_python
+
+        try:
+            self._handle = job_runner().spawn(
+                "prune", [engine_python(), "-m", "xccv.engine.prune_worker",
+                          *args],
+                cwd=str(app_root()),
+                on_event=self._on_event, on_exit=self._on_finished,
+                name="prune")
+        except Exception as exc:  # 启动失败=原语义上抛
+            self._handle = None
+            raise RuntimeError(tr('剪枝子进程启动失败'
+                                  '（python -m xccv.engine.prune_worker）')
+                               ) from exc
         self._timer = QTimer(self)
         self._timer.setInterval(PRUNE_POLL_MS)
         self._timer.timeout.connect(self._watchdog)
         self._timer.start()
 
     def kill(self, reason: str):
-        """紧急终止：taskkill /T /F 兜底 + QProcess.kill。"""
+        """紧急终止：进程树强杀（jobs 运行器）。"""
         if not self.running():
             return
         self._killed = True
         self._kill_reason = reason
-        pid = self.proc.processId() if self.proc else 0
+        pid = self._handle.pid if self._handle else 0
         log.warning("剪枝子进程紧急终止：%s（pid=%s）", reason, pid)
-        try:
-            if pid > 0:
-                subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)],
-                               capture_output=True, timeout=10, check=False)
-        except Exception:  # noqa: BLE001
-            log.warning("taskkill 强制结束失败", exc_info=True)
-        try:
-            self.proc.kill()
-        except RuntimeError:  # noqa: BLE001  进程刚好自行退出
-            pass
+        job_runner().cancel(self._handle, graceful=False)
 
     # ---- 看门狗 ----
     def _watchdog(self):
@@ -248,11 +256,12 @@ class _PruneProc(QObject):
         try:
             import psutil
 
-            pid = self.proc.processId()
+            handle = self._handle   # _on_finished（泵线程）可能已置 None
+            pid = handle.pid if handle is not None else 0
             if pid > 0:
                 rss_mb = psutil.Process(pid).memory_info().rss / 1e6
                 sys_pct = psutil.virtual_memory().percent
-        except Exception:  # noqa: BLE001  进程刚退出/psutil 异常：本轮跳过
+        except Exception:  # noqa: BLE001
             log.debug("进程资源采样失败（本轮跳过）")
         self._samples.append(
             (round(elapsed, 1), round(rss_mb, 1), round(sys_pct, 1)))
@@ -263,40 +272,34 @@ class _PruneProc(QObject):
         if elapsed >= self._timeout_s:
             self.kill(tr('硬超时 {:.0f}s').format(self._timeout_s))
 
-    # ---- stdout JSON 行协议 ----
-    def _drain_stdout(self):
-        if self.proc is None:
-            return
-        data = bytes(self.proc.readAllStandardOutput()).decode(
-            "utf-8", "replace")
-        for line in data.splitlines():
-            line = line.strip()
-            if not line.startswith("{"):
-                continue
-            try:
-                obj = json.loads(line)
-            except ValueError:
-                continue
-            ev = obj.get("event")
-            if ev == "phase":
-                self.phase.emit(str(obj.get("name", "")),
-                                str(obj.get("detail", "")))
-            elif ev == "done":
-                result = obj.get("result", {})
-                self._final = {"status": result.get("status", "applied"),
-                               "result": result}
-            elif ev == "error":
-                self._final = {"status": "error",
-                               "message": str(obj.get("message", ""))}
+    # ---- stdout JSON 行协议（jobs 事件泵线程回调）----
+    def _on_event(self, obj: dict):
+        ev = obj.get("event")
+        if ev == "hello":
+            ver = obj.get("protocol_version")
+            if ver != 1:
+                log.warning("剪枝子进程协议版本异常: %s（期望 1）", ver)
+        elif ev == "phase":
+            self.phase.emit(str(obj.get("name", "")),
+                            str(obj.get("detail", "")))
+        elif ev == "done":
+            # 协议 v1：done.ok/message/metrics；兼容读旧 result 键
+            result = obj.get("metrics") or obj.get("result") or {}
+            self._final = {"status": result.get("status", "applied"),
+                           "result": result}
+        elif ev == "error":
+            self._final = {"status": "error",
+                           "message": str(obj.get("message", ""))}
 
-    def _on_error(self, err):
-        if err == QProcess.FailedToStart and not self._killed:
-            self._final = {"status": "error", "message": tr('剪枝子进程启动失败')}
-
-    def _on_finished(self, code, status):
+    def _stop_timer(self) -> None:
+        """UI 线程槽：停采样看门狗计时器（QTimer 禁止跨线程操作）。"""
         if self._timer is not None:
             self._timer.stop()
-        self._drain_stdout()  # 收尾排水：done/error 常滞留缓冲
+
+    def _on_finished(self, code: int):
+        # 本回调在事件泵线程执行——采样 QTimer 的停止经 _cleanupUi 信号
+        # 投递回 UI 线程（QTimer 禁止跨线程操作）。
+        self._cleanupUi.emit()
         elapsed = time.monotonic() - self._t0
         log.info("剪枝子进程退出: code=%s elapsed=%.1fs peak_rss=%.0fMB "
                  "水位尾段=%s", code, elapsed, self._peak_mb,
@@ -311,9 +314,7 @@ class _PruneProc(QObject):
             out.setdefault("elapsed_s", round(elapsed, 1))
             if not out:
                 out = {"status": "error", "message": tr('子进程退出码 {}').format(code)}
-        proc, self.proc = self.proc, None
-        if proc is not None:
-            proc.deleteLater()
+        self._handle = None
         self.finished.emit(out)
 
 
@@ -337,9 +338,10 @@ class _ToolWindow(QMainWindow):
     def __init__(self, on_closed=None):
         super().__init__()
         self.on_closed = on_closed      # (工具 key,) 窗口关闭时回调
+        self._init_job_channel()
         self.setWindowTitle(f"{self.tool_title}  -  {tr('XCcv 模型工具')}")
-        self.setWindowIcon(QIcon(str(icon_path(
-            getattr(self, "tool_icon", "tools.png")))))
+        self.setWindowIcon(window_icon(
+            getattr(self, "tool_icon", "tools.png")))
         self.resize(880, 640)
         apply_app_theme(self)
         self._project: Project | None = None
@@ -473,10 +475,10 @@ class _ToolWindow(QMainWindow):
                     app = man.get("application") or {}
                     if app.get("version"):
                         parts.append(f"app {app['version']}")
-                except Exception:
-                    pass  # V0.7 之前的训练记录无 manifest：只显示 metrics 侧
+                except Exception:  # noqa: BLE001
+                    log.debug("训练记录无 manifest（旧版记录），只显示 metrics 侧")
                 text = tr('模型档案：\u3000') + "　·　".join(parts)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 log.debug("模型 manifest 摘要构建失败（按空提示）")
                 text = ""
         self.manifest_hint.setText(text)
@@ -501,11 +503,92 @@ class _ToolWindow(QMainWindow):
         auto_cleanup_thread(self, "_worker", self._worker)
         self._worker.start()
 
+    # ---- jobs 子进程通道（任务 worker 跑引擎 venv，docs/job_protocol_v1.md）----
+    _jobFinished = pyqtSignal(bool, dict, str)   # (ok, metrics, message)
+    _jobProgress = pyqtSignal(float, str)        # (frac, text；frac<0 = 忙碌态)
+
+    def _init_job_channel(self):
+        """固定信号接线（每窗口一次；动态回调经实例属性分发）。"""
+        self._job_handle = None
+        self._job_on_done = None
+        self._job_on_progress = None
+        self._job_result = None
+        self._job_message = ""
+        self._job_ok = False
+        self._jobProgress.connect(self._on_job_progress_signal)
+        self._jobFinished.connect(self._on_job_finished_signal)
+
+    def _start_job(self, task_kind: str, cmd: list, on_done, on_progress=None):
+        from ..app_paths import app_root, engine_python
+
+        self._job_on_done = on_done
+        self._job_on_progress = on_progress
+        self._job_result = None
+        self._job_message = ""
+        self._job_ok = False
+        try:
+            self._job_handle = job_runner().spawn(
+                task_kind, cmd, cwd=str(app_root()),
+                on_event=self._on_job_event, on_exit=self._on_job_exit,
+                name=task_kind)
+        except JobRejected as exc:
+            # 并发闸满：与 TrainProc._finish_failure 同款兜底（防 UI 悬挂）
+            self._job_handle = None
+            self._on_task_failed(
+                tr("同类任务已在运行（并发互斥），请等待其结束：") + str(exc))
+            return
+        log.info("任务子进程已启动: 任务=%s 解释器=%s", task_kind,
+                 cmd[0] if cmd else "")
+
+    def _on_job_event(self, ev: dict) -> None:
+        """协议事件（jobs 泵线程）→ Qt 信号（跨线程队列投递）。"""
+        e = ev.get("event")
+        if e == "progress":
+            self._jobProgress.emit(float(ev.get("frac", 0.0)),
+                                   str(ev.get("text", "")))
+        elif e == "status":
+            frac = ev.get("frac")
+            self._jobProgress.emit(
+                -1.0 if frac is None else float(frac),
+                str(ev.get("text", "")))
+        elif e == "done":
+            self._job_ok = bool(ev.get("ok"))
+            self._job_result = dict(ev.get("metrics") or {})
+            self._job_message = str(ev.get("message") or "")
+        elif e == "error":
+            self._job_ok = False
+            self._job_result = {}
+            self._job_message = str(ev.get("message", ""))
+
+    def _on_job_exit(self, code: int) -> None:
+        if not self._job_ok:
+            self._job_message = self._job_message or (
+                f"子进程异常退出（代码 {code}）")
+        self._jobFinished.emit(self._job_ok, self._job_result or {},
+                               self._job_message)
+        self._job_handle = None
+
+    def _on_job_progress_signal(self, frac: float, text: str) -> None:
+        if self._job_on_progress is not None:
+            self._job_on_progress(frac, text)
+
+    def _on_job_finished_signal(self, ok: bool, metrics: dict,
+                                message: str) -> None:
+        on_done = self._job_on_done
+        self._job_handle = None
+        self._job_on_done = None
+        if ok:
+            if on_done is not None:
+                on_done(metrics)
+        else:
+            self._on_task_failed(message)
+
     def _set_running(self, running: bool):
         """子类实现：任务执行中禁用/恢复自己的执行按钮。"""
         raise NotImplementedError
 
     def _on_task_failed(self, message: str):
+        log.error("工具任务失败（%s）：%s", type(self).__name__, message)
         self._worker = None
         self._set_running(False)
         QMessageBox.critical(self, tr("任务失败"), message)
@@ -629,7 +712,7 @@ class PruneToolWindow(_ToolWindow):
         self.btn_kill.clicked.connect(self._kill_prune)
         self.btn_kill.setVisible(False)
         inner.addWidget(self.btn_kill)
-        self._prune_proc = None  # _PruneProc（QProcess 托管）
+        self._prune_proc = None  # _PruneProc（jobs 运行器托管）
 
         post_hint = QLabel(
             tr("剪枝结果保存为所选记录文件夹内的 best_pruned.pt（源权重不变）；\n"
@@ -701,9 +784,7 @@ class PruneToolWindow(_ToolWindow):
                 event.ignore()
                 return
             self._prune_proc.kill(tr('窗口关闭'))
-            proc = self._prune_proc.proc
-            if proc is not None:
-                proc.waitForFinished(5000)
+            # jobs 托管：树终止内已等待退出（cancel 阻塞至进程死）
         super().closeEvent(event)
 
     def _run_preprune(self):
@@ -871,7 +952,7 @@ def _suggest_imgsz(src: Path) -> int | tuple[int, int] | None:
                 if len(vals) == 2 and vals[0] != vals[1]:
                     return (vals[0], vals[1])
                 return int(min(vals))
-    except Exception:  # noqa: BLE001  识别失败不阻塞：留给用户手输
+    except Exception:  # noqa: BLE001
         return None
     return None
 
@@ -1052,31 +1133,37 @@ class AccelerateToolWindow(_ToolWindow):
                 self, tr("无法执行"),
                 tr("输入尺寸格式：640 或 高x宽（如 586x1920），范围 32~2048"))
             return
+        imgsz_text = self.imgsz_edit.text().strip()   # 原文传 worker 同口径解析
         self._set_running(True)
         self.accel_bar.setRange(0, 100)
         self.accel_bar.setValue(2)
         if target == "ovir":
             self.accel_result.setText(
                 tr("导出中…（OpenVINO 导出约需 1~5 分钟，取决于模型规模）"))
-            log.info("OpenVINO 导出任务: src=%s dst=%s imgsz=%s", src, dst, imgsz)
-            self._start_worker(
-                lambda: _export_ov(
-                    src, dst, imgsz=imgsz,
-                    progress=lambda f, t: self._worker.progress.emit(f, t)),
-                self._on_export_done, on_progress=self._on_export_progress)
+            log.info("OpenVINO 导出任务（子进程）: src=%s dst=%s imgsz=%s",
+                     src, dst, imgsz)
+            self._start_job(
+                "export",
+                [engine_python(), "-m", "xccv.jobs.workers.export_worker",
+                 "--backend", "ov", "--src", str(src), "--dst", str(dst),
+                 "--imgsz", imgsz_text],
+                on_done=self._on_export_done,
+                on_progress=self._on_export_progress)
             return
         half = self.precision_combo.currentData()
         self.accel_result.setText(tr("导出中…（构建引擎约需 1~10 分钟，取决于模型规模）"))
-        log.info("TensorRT 导出任务: src=%s dst=%s imgsz=%s half=%s",
+        log.info("TensorRT 导出任务（子进程）: src=%s dst=%s imgsz=%s half=%s",
                  src, dst, imgsz, half)
-        self._start_worker(
-            lambda: _export_engine(
-                src, dst, imgsz=imgsz, half=half,
-                progress=lambda f, t: self._worker.progress.emit(f, t)),
-            self._on_export_done, on_progress=self._on_export_progress)
+        self._start_job(
+            "export",
+            [engine_python(), "-m", "xccv.jobs.workers.export_worker",
+             "--backend", "trt", "--src", str(src), "--dst", str(dst),
+             "--imgsz", imgsz_text,
+             "--half", "0" if not half else "1"],
+            on_done=self._on_export_done,
+            on_progress=self._on_export_progress)
 
     def _on_export_done(self, result: dict):
-        self._worker = None
         self._set_running(False)
         self.accel_bar.setRange(0, 100)
         self.accel_bar.setValue(100)
@@ -1091,7 +1178,7 @@ class AccelerateToolWindow(_ToolWindow):
         super()._on_task_failed(message)
         self.accel_bar.setRange(0, 100)
         self.accel_bar.setValue(0)
-        self.accel_result.setText(tr("⚠️ 导出失败（详见平台日志 logs/tools.log）"))
+        self.accel_result.setText(tr("⚠️ 导出失败") + "：" + message)
 
 
 class ModelToolsWindow(QMainWindow):
@@ -1105,7 +1192,7 @@ class ModelToolsWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(tr('XCcv 模型工具'))
-        self.setWindowIcon(QIcon(str(icon_path("tools.png"))))
+        self.setWindowIcon(window_icon("tools.png"))
         self.resize(1180, 540)
         apply_app_theme(self)
         self._tool_windows: dict[str, _ToolWindow] = {}
@@ -1243,6 +1330,7 @@ if __name__ == "__main__":
 
 
 # ---- Cython 编译态槽包装（信号槽参数裁剪修复，见 xccv/qt_slots.py）----
-from xccv.qt_slots import apply_auto_slot_module  # noqa: E402
+from xccv.qt_slots import apply_auto_slot_module
+
 apply_auto_slot_module(globals())
 

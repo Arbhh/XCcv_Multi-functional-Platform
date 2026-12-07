@@ -15,7 +15,7 @@
 
 
 # == 来源模块：test_v07_o11_grid ==
-"""V0.7 O11：训练平台数据网格回归锁（扫描/筛选/角标/缩略/组件冒烟）。"""
+"""训练平台数据网格回归锁（扫描/筛选/角标/缩略/组件冒烟）。"""
 
 import tempfile
 import time
@@ -209,7 +209,7 @@ class WidgetSmokeTest(unittest.TestCase):
         w.shutdown()
 
 # == 来源模块：test_v07_o2_o19_batch ==
-"""V0.7 O2/O19/O20：批量 GT 匹配统计、阈值面板、复判回流回归锁。
+"""批量 GT 匹配统计、阈值面板、复判回流回归锁。
 
 纯逻辑全覆盖（batch_match / batch_review），UI 接线用源码锁；
 对话框模态交互（回流确认/目录选择）属实测验证项。
@@ -539,7 +539,7 @@ class WindowWiringTest(unittest.TestCase):
 
 
 # == 来源模块：test_v07_o2ext_dims ==
-"""V0.7 O2 扩展（追加）：多维度阈值——算子/统计/生成器/面板回归锁。"""
+"""多维度阈值扩展——算子/统计/生成器/面板回归锁。"""
 
 import json
 import tempfile
@@ -784,7 +784,7 @@ class PanelSmokeTest(unittest.TestCase):
         p = ThresholdPanel()
         p.set_stats(self._stats(), 0.25)
         # 维度下拉：score + 有数据的几何/灰度维度（long 无数据不出现；
-        # V0.7.1 前景占比按定稿从面板移除，引擎 dims 表仍保留该列）
+        # 前景占比按定稿从面板移除，引擎 dims 表仍保留该列）
         keys = [p.cmb_dim.itemData(i) for i in range(p.cmb_dim.count())]
         self.assertEqual(keys, ["score", "area", "short", "gray_diff"])
         self.assertNotIn("fg_ratio", keys)
@@ -810,7 +810,7 @@ class PanelSmokeTest(unittest.TestCase):
         self.assertEqual(vals, [0.25])
 
 # == 来源模块：test_v07_o3_o4_o5 ==
-"""V0.7 O3/O4/O5/O12：Loss 判读、缩放 8×8 校验、灰度模式、划分环形图回归锁。"""
+"""Loss 判读、缩放 8×8 校验、灰度模式、划分环形图回归锁。"""
 
 import json
 import os
@@ -1005,7 +1005,7 @@ class SplitDonutTest(unittest.TestCase):
         self.assertTrue(any("100%" in t.get_text() for t in c.ax.texts))
 
 # == 来源模块：test_v07_o6_ok ==
-"""V0.7 O6/O9：OK 负样本可见性回归锁（体检第 7 项 + 三处呈现）。"""
+"""OK 负样本可见性回归锁（体检第 7 项 + 三处呈现）。"""
 
 import json
 import tempfile
@@ -1112,7 +1112,7 @@ class OkVisibilityTest(unittest.TestCase):
         self.assertTrue(hasattr(labelme.app.MainWindow, "_mark_dir_as_ok"))
 
 # == 来源模块：test_v07_o8_ignore ==
-"""V0.7 O8：`__ignore__` 忽略区域近似语义回归锁（训练剔除 + 评估同口径）。"""
+"""`__ignore__` 忽略区域近似语义回归锁（训练剔除 + 评估同口径）。"""
 
 import json
 import tempfile

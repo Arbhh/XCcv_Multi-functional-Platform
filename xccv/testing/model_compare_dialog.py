@@ -17,12 +17,23 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from PyQt5.QtCore import QThread, Qt, pyqtSignal
+from PyQt5.QtCore import QThread, pyqtSignal
 from PyQt5.QtGui import QColor, QPainter
-from PyQt5.QtWidgets import (QDialog, QFileDialog, QFormLayout, QHBoxLayout,
-                             QHeaderView, QLabel, QMessageBox, QProgressBar,
-                             QPushButton, QTableWidget, QTableWidgetItem,
-                             QVBoxLayout, QWidget)
+from PyQt5.QtWidgets import (
+    QDialog,
+    QFileDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ..i18n import tr  # 模块级：动态文案站点直接用（漏导即 NameError）
 
@@ -58,7 +69,7 @@ class _SummaryBar(QWidget):
                         else tr("总体优劣占比"))
         self.update()
 
-    def paintEvent(self, ev):  # noqa: N802（Qt 命名）
+    def paintEvent(self, ev):  # Qt 固定命名（Qt 虚函数）
         p = QPainter(self)
         w, h = self.width(), self.height()
         total = sum(self._counts.values())
@@ -125,8 +136,8 @@ class CompareThread(QThread):
                 out[str(p)] = dets
                 self.progress.emit(i, total, p.name)
             self.done.emit(out)
-        except Exception as e:  # noqa: BLE001
-            log.error("A/B 比对复推失败: %s", e, exc_info=True)
+        except Exception as e:
+            log.exception("A/B 比对复推失败: %s", e)
             self.failed.emit(f"{type(e).__name__}: {e}")
 
 
@@ -273,8 +284,7 @@ class ModelCompareDialog(QDialog):
     def _on_done(self, predictions_b: dict):
         self.btn_run.setEnabled(True)
         self.btn_pick.setEnabled(True)
-        from .model_compare import (build_compare_payload, compare_batch,
-                                    save_compare_json)
+        from .model_compare import build_compare_payload, compare_batch, save_compare_json
 
         records = compare_batch(self._results_a, predictions_b, self._iou)
         payload = build_compare_payload(

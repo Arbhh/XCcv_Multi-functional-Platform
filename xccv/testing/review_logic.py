@@ -17,9 +17,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-# GT 匹配评估口径（常量）：precision/recall 等统计按固定 0.5 IoU 匹配真值；
-# 推理侧 NMS 滑条只影响推理输出——同数据拖滑条不改变评估结果
-EVAL_IOU = 0.5
+from ..engine.metrics.batch_match import EVAL_IOU  # noqa: F401  再导出（界面层统一入口）
+
+# GT 匹配评估口径（常量）：引擎批量匹配统计与测试平台标准页/复盘页共用
+# （定义在引擎侧，推理子进程与界面层经本模块或 batch_match 取同一值）
 
 # per_image.dets 记录列序（与 batch_match.collect_match_stats 写入一致）
 DET_SCORE, DET_MATCHED, DET_AREA, DET_SHORT, DET_LONG, DET_FG, DET_GRAY = range(7)
@@ -122,7 +123,7 @@ def classify_images(match_stats: dict, thresholds: dict) -> dict:
 
 def sweep_group_counts(match_stats: dict, dim: str, xs,
                        fixed: dict | None = None) -> dict:
-    """阈值扫描（**图口径**，V0.7.2 实测修复）：曲线读数 = 该阈值下三组的
+    """阈值扫描（**图口径**）：曲线读数 = 该阈值下三组的
     **图数**，与右侧分组/统计行完全同口径（过检 > 漏检 > 正确 优先级）。
 
     已评估范围（有 GT 图 + OK 图）；未评估生产图不进三类曲线（OK/NG
@@ -215,16 +216,187 @@ def image_score_of(pred) -> float | None:
     if pred is None:
         return None
     probs = getattr(pred, "probs", None)
-    if isinstance(pred, dict):
-        if probs is None:
-            img = pred.get("image_score")
-            if img is not None:
-                return float(img)
-            dets = pred.get("detections") or []
-            return max((float(d.get("score", 0.0)) for d in dets), default=None)
+    if isinstance(pred, dict) and probs is None:
+        img = pred.get("image_score")
+        if img is not None:
+            return float(img)
+        dets = pred.get("detections") or []
+        return max((float(d.get("score", 0.0)) for d in dets), default=None)
     if probs:
         return float(probs[0])
     scores = getattr(pred, "scores", None)
     return max((float(v) for v in (scores or [])), default=None)
+
+
+def det_record(det: dict) -> list:
+    """结果的检出 dict → 阈值过滤用的列序记录（与 batch_match 列序一致）。"""
+    dims = det.get("_dims") or {}
+    return [float(det.get("score") or 0.0), None,
+            dims.get("area"), dims.get("short"), dims.get("long"),
+            dims.get("fg_ratio"), dims.get("gray_diff")]
+
+
+def image_groups(groups: dict, scope: str = "evaluated") -> dict:
+    """分组结果 → 范围内的分组桶。
+
+    evaluated：correct / missed / over；unjudged：未评估图按有无过阈检出
+    分 NG / OK（与切换后曲线同口径）。阈值面板与复盘页共用。
+    """
+    if scope == "unjudged":
+        ok_entries, ng_entries = [], []
+        for e in groups.get("unjudged_list") or []:
+            (ng_entries if e.get("fp") else ok_entries).append(e)
+        return {"ok": ok_entries, "ng": ng_entries}
+    return {"correct": groups.get("correct") or [],
+            "missed": groups.get("missed") or [],
+            "over": groups.get("over") or []}
+
+
+# ---------------------------------------------------------------------------
+# 阈值面板坐标轴规划（纯逻辑）：标准页/复盘页的 Qt 面板与 Web 页共用。
+# 坐标轴约定（固定不随拖动变化）：y 轴=数量从 0 起、上限随曲线峰值外扩；
+# x 轴按维度——置信度固定 0~1（两位小数）；面积/短边/长边从 0 到本批最大值
+# 外扩一部分（整数刻度）；灰度差两位小数；无上界的分数语义按数据动态规划。
+# 轴规划取全量数据集（已评估+未评估一起），范围切换不重排轴。
+
+# 维度规格：key → (显示名, 小数位, 步长, 无数据时的 x 轴上限)
+DIM_SPECS = {
+    "score": ("置信度", 2, 0.05, 1.0),
+    "area": ("面积", 0, 10.0, 1000.0),
+    "short": ("短边", 0, 5.0, 200.0),
+    "long": ("长边", 0, 5.0, 400.0),
+    "gray_diff": ("灰度差", 2, 1.0, 100.0),
+}
+DIM_ORDER = ("score", "area", "short", "long", "gray_diff")
+DIM_DEFAULTS = {"area": 0.0, "short": 0.0, "long": 0.0, "gray_diff": 15.0}
+
+TICK_TARGET = 6          # x 轴主刻度目标个数
+Y_PAD = 1.15             # y 轴上限外扩系数
+X_PAD = 1.10             # 非 score 维 x 轴上限外扩系数
+N_BINS = 20              # 非 score 维目标分箱数
+
+
+def dim_label(key: str) -> str:
+    return DIM_SPECS.get(key, (key,))[0]
+
+
+def dim_decimals(key: str) -> int:
+    return int(DIM_SPECS.get(key, (None, 2))[1])
+
+
+def nice_ceil(v: float) -> float:
+    """向上取到 1/2/2.5/5×10^k 的"好看"刻度（坐标轴上限与箱宽外扩用）。"""
+    import numpy as np
+
+    if v <= 0:
+        return 0.0
+    exp = 10.0 ** np.floor(np.log10(v))
+    for m in (1.0, 2.0, 2.5, 5.0, 10.0):
+        if v <= m * exp:
+            return float(m * exp)
+    return 10.0 * float(exp)
+
+
+def axis_ticks(x_max: float, decimals: int) -> list:
+    """固定 x 轴主刻度 [(值, 文本)...]，格式随维度小数位。"""
+    import numpy as np
+
+    step = nice_ceil(x_max / TICK_TARGET) if x_max > 0 else 1.0
+    vals = np.arange(0.0, x_max + step * 0.5, step)
+    return [(round(float(v), decimals), f"{v:.{decimals}f}")
+            for v in vals if v <= x_max + 1e-9]
+
+
+def score_unbounded(stats: dict) -> bool:
+    """分数语义是否无上界（如异常分数 z）：x 轴按数据动态规划。"""
+    rng = ((stats or {}).get("score_semantics") or {}).get("range") or [0.0, 1.0]
+    return len(rng) > 1 and rng[1] is None
+
+
+def score_label(stats: dict) -> str:
+    """score 维显示名：取模型分数语义元数据，缺省「置信度」。"""
+    sem = (stats or {}).get("score_semantics") or {}
+    return str(sem.get("name") or DIM_SPECS["score"][0])
+
+
+def score_spec(stats: dict) -> tuple:
+    """score 维规格 (显示名, 小数位, 步长, 默认轴上限)，随语义切换。"""
+    if score_unbounded(stats):
+        return (score_label(stats), 2, 0.5, 10.0)
+    return DIM_SPECS["score"]
+
+
+def axis_values(stats: dict, key: str) -> list:
+    """本批数据该维度全部检出值（x 轴规划用，含未过阈值的）。
+
+    per_image 无逐检出记录时回退 dims 汇总表（旧缓存/轻量 stats 兼容）。
+    """
+    from ..engine.metrics.batch_match import DET_COL
+
+    col = DET_COL.get(key)
+    if col is None:
+        return []
+    vals = []
+    for img in ((stats or {}).get("per_image") or []):
+        for rec in img.get("dets") or []:
+            v = rec[col]
+            if v is not None:
+                vals.append(float(v))
+    if vals:
+        return vals
+    d = ((stats or {}).get("dims") or {}).get(key) or {}
+    out = []
+    for b in ("green", "red_defect", "red_ok"):
+        out.extend(float(v) for v in (d.get(b) or []))
+    return out
+
+
+def plan_axis(stats: dict, key: str) -> tuple:
+    """固定轴规划 → (x 上限, 扫描点)。
+
+    score 的 conf/prob 语义恒 [0,1] 按 0.05；z 语义与其余维度按数据动态
+    规划（约 20 档、档宽取整，轴上限=档宽×档数，边界不越轴）；无数据退
+    默认上限。
+    """
+    import numpy as np
+
+    if key == "score":
+        _name, _dec, _step, default_max = score_spec(stats)
+        if not score_unbounded(stats):
+            return 1.0, list(np.linspace(0.0, 1.0, 21))
+        vals = axis_values(stats, key)
+        if not vals:
+            return float(default_max), list(
+                np.linspace(0.0, float(default_max), N_BINS + 1))
+        raw = max(vals) * X_PAD
+        w = max(nice_ceil(raw / N_BINS), 0.5)
+        n = max(2, int(np.ceil(raw / w)))
+        x_max = w * n
+        return x_max, list(np.linspace(0.0, x_max, n + 1))
+    min_w = 1.0 if DIM_SPECS[key][1] == 0 else 0.01
+    vals = axis_values(stats, key)
+    if not vals:
+        x_max = float(DIM_SPECS[key][3])
+        return x_max, list(np.linspace(0.0, x_max, N_BINS + 1))
+    raw = max(vals) * X_PAD
+    w = max(nice_ceil(raw / N_BINS), min_w)
+    n = max(2, int(np.ceil(raw / w)))
+    x_max = w * n
+    return x_max, list(np.linspace(0.0, x_max, n + 1))
+
+
+def initial_dim_state(stats: dict, conf: float) -> dict:
+    """面板初始维度状态 {key: {"thr", "enabled"}}：score 维启用且阈值取
+    批量 conf（分数语义按互逆换算），其余维度有数据才出现、默认不参与。"""
+    stats = stats or {}
+    state = {"score": {"thr": conf_to_score(stats.get("score_semantics") or {}, conf),
+                       "enabled": True}}
+    for key in DIM_ORDER[1:]:
+        d = (stats.get("dims") or {}).get(key) or {}
+        has_dims = any(d.get(b) for b in ("green", "red_defect", "red_ok"))
+        if has_dims or axis_values(stats, key):
+            state[key] = {"thr": float(DIM_DEFAULTS.get(key, 0.0)),
+                          "enabled": False}
+    return state
 
 

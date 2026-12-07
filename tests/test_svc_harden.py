@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""V0.8.4 服务硬化契约：metrics 只读凭据 / health 分级 / WS 限帧限速 /
+"""服务硬化契约：metrics 只读凭据 / health 分级 / WS 限帧限速 /
 跨机脱敏 / config ACL / defectgen 会话令牌 / C# Demo Key 不走命令行。
 
 全部离线 CPU（假模型直插 manager 池），不依赖真实权重与 GPU。

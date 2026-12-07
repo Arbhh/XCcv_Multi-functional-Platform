@@ -38,38 +38,56 @@ XCcv 是一个面向工业视觉场景的**离线桌面端**多功能深度学�
 - Python 3.11（建议使用独立虚拟环境）
 - GPU：可选。NVIDIA 显卡可显著加速训练与推理；CPU 亦可运行（推荐配合小模型）
 - 磁盘：依赖（PyTorch 等）约需 6~8 GB 空间
-- 可选：TensorRT 运行库（模型加速 / `.engine` 推理需要；`pip install tensorrt`，  或设置环境变量 `TENSORRT_DIR` 指向含 `nvinfer_10.dll` 的目录）
-- 可选：OpenVINO 推理（`.ovir` 加速模型，CPU 即可导出与推理；`pip install openvino==2026.4.1`）
+- 可选：TensorRT 运行库（`.engine` 导出/加载需要）。导出在**引擎环境**执行，须装进该环境：
+  `venv-engine\Scripts\pip install tensorrt`（与本机 CUDA 大版本匹配），或设置环境变量
+  `TENSORRT_DIR` 指向含 `nvinfer_10.dll` 的目录
+- OpenVINO 推理库（`.ovir` 加速模型，CPU 即可导出与推理）：引擎环境默认随装（导出与
+  加载均可用）；界面环境直接加载 `.ovir` 另需 `pip install openvino==2026.4.1`
 
 ## 安装
 
 **一键安装（推荐）**：双击根目录 `install.bat`——自动探测 GPU 与驱动、
-选择 torch 安装源、创建 `venv` 虚拟环境、安装依赖并写入 `python_path.txt`，
+选择 torch 安装源、创建**双虚拟环境**（`venv-shell` UI 壳层零 ML +
+`venv-engine` 引擎环境含 torch 全家）、安装依赖并写入
+`python_path.txt` / `python_engine_path.txt`，
 最后运行环境体检给出双语结论；失败分支（无 GPU / 无网 / 代理 / 权限）有中文指引。
 
 **手动安装**（等价步骤）：
 
 ```bat
-:: 1) 创建并激活虚拟环境（Python 3.11）
-python -m venv venv
-venv\Scripts\activate
+:: 1) 壳层虚拟环境（Python 3.11；UI 壳层组零 ML——训练/推理/SAM 全部
+::    经 jobs 子进程运行于引擎环境，壳层进程不装 torch）
+python -m venv venv-shell
+venv-shell\Scripts\activate
+pip install -r requirements.txt
 
-:: 2) 安装 PyTorch（版本矩阵：torch==2.9.1 + torchvision==0.24.1，与 CI 一致；
-::    本地按显卡选源，示例为 CUDA 12.8；ultralytics 8.4.7 约束 torch<2.10，
-::    请勿安装 torch 2.10 及以上）
-pip install torch==2.9.1 torchvision==0.24.1 -c constraints.txt --index-url https://download.pytorch.org/whl/cu128
+:: 2) 引擎虚拟环境（torch 全家 + 引擎依赖组；版本矩阵 torch==2.7.1 +
+::    torchvision==0.22.1，与 CI 一致；本地按显卡选源，示例为 CUDA 12.8；
+::    ultralytics 8.4.7 约束 torch<2.10，请勿安装 torch 2.10 及以上。
+::    +cu128 本地段把变体钉死——pip 配置了 extra-index（镜像站等）时
+::    避免按字典序误选 +cpu 变体）
+python -m venv venv-engine
+venv-engine\Scripts\activate
+pip install "torch==2.7.1+cu128" "torchvision==0.22.1+cu128" -c constraints.txt --index-url https://download.pytorch.org/whl/cu128
+pip install -r requirements-engine.txt
 
-:: 3) 安装其余依赖（-c 把传递依赖锁在实测组合上）
-pip install -r requirements.txt -c constraints.txt
+:: 3) 写解释器指针（启动器与 jobs 任务子进程按此解析双环境）
+python -c "import pathlib; pathlib.Path('python_path.txt').write_text(str(pathlib.Path('venv-shell/Scripts/python.exe').resolve())+'\n', encoding='utf-8')"
+python -c "import pathlib; pathlib.Path('python_engine_path.txt').write_text(str(pathlib.Path('venv-engine/Scripts/python.exe').resolve())+'\n', encoding='utf-8')"
+
+:: 4) 环境体检（可选）
+python tools\env_check.py
 ```
 
-> **torch 源与版本矩阵口径**：版本固定为 torch==2.9.1 + torchvision==0.24.1，
-> 单一真相源 `tools/versions.json`。本地按显卡选源——较新的 NVIDIA 驱动/
+> **torch 源与版本矩阵口径**：版本固定为 torch==2.7.1 + torchvision==0.22.1
+> （torch 2.9.1 线实测 Windows DataLoader 内存泄漏与训练减速回归，回退固化，
+> 升级待上游修复后重评），单一真相源 `tools/versions.json`。本地按显卡选源——较新的 NVIDIA 驱动/
 > RTX 50 系用 `cu128`，较旧驱动可退 `cu126`；**CI 用 CPU 源**
 > （`--index-url https://download.pytorch.org/whl/cpu`），无 NVIDIA 显卡的
-> 机器同样用 CPU 源。五处口径（versions.json / requirements.txt 注释 /
-> constraints.txt / ci.yml / README 中英）由 `tools/doc_reconcile.py`
-> 依赖对账保障一致。
+> 机器同样用 CPU 源。GPU/本地源按 wheel 本地版本段钉死（`+cu128` 等），
+> 避免镜像 extra-index 干扰下解析器按字典序选错变体。五处口径
+> （versions.json / requirements-engine.txt 注释 / constraints.txt / ci.yml /
+> README 中英）由 `tools/doc_reconcile.py` 依赖对账保障一致。
 
 ## 快速开始
 
@@ -87,6 +105,13 @@ pip install -r requirements.txt -c constraints.txt
 > 全部不可用时输出英文指引，并调用 `tools\env_check.py` 打印中文诊断（列出每个候选
 > 是否可用及失败原因）。推荐在目标机器上写一行 `python_path.txt`，例如：
 > `<项目目录>\venv\Scripts\python.exe`（已加入 .gitignore）。
+>
+> **双 venv 拆分**：`install.bat` 已默认随装引擎环境（`venv-engine`，torch 全家
+> + `requirements-engine.txt`）并写入 `python_engine_path.txt`——训练/剪枝/
+> 加速导出等任务子进程（经 `app_paths.engine_python()` 解析）运行于引擎环境，
+> UI 壳层进程无需装载 torch 全家。手动安装用
+> `python tools\setup_env.py --engine-dir venv-engine --engine-only` 补建；
+> 未创建时全部任务回退 `python_path.txt` 解释器（单环境模式）。
 
 双击根目录 `run_main.bat`（或 `python -m xccv.app`）打开主界面，按卡片进入各平台：
 
@@ -168,7 +193,7 @@ XCcv-Multi-functional-Platform/
 │   │   └── flow/          #     流程图引擎（类型化端口 IR / 执行器 / 57 算子）
 │   └── assets/            #   图标资源
 ├── labelme/               # vendored labelme 5.8.1（GPLv3，修改清单见 MODIFICATIONS.md）
-├── tests/                 # 38 个领域测试模块 + tests/modules 行为锁
+├── tests/                 # 41 个领域测试模块 + tests/modules 行为锁
 ├── scripts/               # 各平台启动脚本（自动回溯仓库根）+ run_tools.py
 ├── tools/                 # 安装器 / 权重下载 / 环境体检 / 文档对账 / 测试运行器
 ├── docs/                  # 快速上手 / FAQ / 使用文档 / 配图
@@ -181,6 +206,20 @@ XCcv-Multi-functional-Platform/
 运行期数据（项目、日志、运行配置）生成于 `platform_data/`，不随仓库分发；
 引擎权重（含运行时下载的 sam/ dino/ dinov2/ 等族子目录）统一放
 `xccv/engine/weights/`（安装态为 `<安装根>/weights/`，已 gitignore）。
+
+## 双栈开发说明
+
+- **架构分层**：UI 壳层进程（PyQt5/QtWebEngine，`venv-shell`，零 ML）+
+  引擎子进程（torch 全家，`venv-engine`）。全部 ML（训练/推理/SAM 智能标注/
+  流程 AI 算子/AI 批量预标注/剪枝/加速导出）经 jobs 任务子进程（协议 v1）
+  在引擎环境执行；壳层与引擎间为 JSON 行协议（`docs/job_protocol_v1.md`）。
+- **双栈纪律**：冻结 Qt 页（`tools/frozen_pages.json` 注册，
+  当前 `testing_window.py`）只修不改——新功能一律落 Web 载体（webapp/），
+  `tools/policy_lint.py` 对冻结页顶类/顶层函数名做只减不增对账。
+- **前端门禁**：webapp 四门（typecheck/lint/build）+ Playwright E2E
+  （mock 桥，无需 Python/Qt）在 CI `web` job 一并执行；测试平台 Web 版
+  走 QtWebEngine 内嵌（桥宿主 `xccvBridge`），Qt 版经 `testing_qt` 键
+  保留为降级回退入口。
 
 ## 许可
 

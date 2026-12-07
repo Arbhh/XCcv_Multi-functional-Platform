@@ -94,7 +94,7 @@ def draw_predictions(image_bgr: np.ndarray, prediction, classes: list[str],
 
     for box, idx, score in zip(prediction.boxes, prediction.labels, prediction.scores):
         color = class_color(idx)
-        x1, y1, x2, y2 = (int(round(v)) for v in box)
+        x1, y1, x2, y2 = (round(v) for v in box)
         cv2.rectangle(out, (x1, y1), (x2, y2), color, 2)
         if show_labels:
             name = classes[idx] if idx < len(classes) else str(idx)

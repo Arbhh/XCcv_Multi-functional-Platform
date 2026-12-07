@@ -168,8 +168,9 @@ The workbench "Model Tools" card (or `scripts\run_modeltools.bat`):
   `platform_data/ui_lang.json`; a few uncovered texts fall back to Chinese;
 - **Are model weights plaintext?** Yes. All training / pruning / acceleration artifacts are
   plaintext (`best.pt`, `best_pruned.pt`, `.engine`);
-- **Which TensorRT to install**: `pip install tensorrt` matching your CUDA major version,
-  or set `TENSORRT_DIR` to a folder containing `nvinfer_10.dll`. Engines are bound to the
+- **Which TensorRT to install**: matching your CUDA major version, installed into the engine
+  environment `venv-engine\Scripts\pip install tensorrt`; or set `TENSORRT_DIR` to a folder
+  containing `nvinfer_10.dll`. Engines are bound to the
   building GPU's compute capability (an engine built on an RTX 30 card will not load on a
   20-series card);
 - **Where is the inference service API key**: `platform_data/service/config.json`

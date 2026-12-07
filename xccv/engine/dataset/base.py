@@ -20,7 +20,7 @@ _TASK_LABELS = {
 
 
 class TaskType(str, Enum):
-    """平台支持的五种任务类型（V0.7 增无监督异常检测/OCR 字符识别）。"""
+    """平台支持的五种任务类型（含无监督异常检测/OCR 字符识别）。"""
 
     CLASSIFICATION = "classification"
     DETECTION = "detection"

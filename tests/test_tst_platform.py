@@ -899,7 +899,7 @@ class ResultViewRenderTest(unittest.TestCase):
 
 
 class FlowGraphOpenFileTest(unittest.TestCase):
-    """二.3：流程图跳转管道（V0.7.5 重定向到主界面流程图页新版链路）。
+    """流程图跳转管道（重定向到主界面流程图页新版链路）。
 
     旧版独立编辑器已弃用归档；跳转 = launch_platform("main", 模板路径)
     → home_jump.handle_args → FlowPage.open_flow_file。"""

@@ -1,6 +1,6 @@
 # 实测组合固化（与 tools/versions.json 单一真相源一致）。
 # 用法：pip install -r requirements.txt -c constraints.txt
-#       pip install torch==2.9.1 torchvision==0.24.1 -c constraints.txt --index-url <源>
+#       pip install torch==2.7.1 torchvision==0.22.1 -c constraints.txt --index-url <源>
 # 作用：ultralytics 等包传递依赖 torch 时，解析器被约束在实测版本上。
-torch==2.9.1
-torchvision==0.24.1
+torch==2.7.1
+torchvision==0.22.1

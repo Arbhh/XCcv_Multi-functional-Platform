@@ -68,7 +68,7 @@ class TemplatesTest(unittest.TestCase):
         ids = {t["template"] for t in ts}
         self.assertLessEqual({"tmpl_ai_filter", "tmpl_blob_prefilter", "tmpl_circle_locate",
                               "tmpl_line_level", "tmpl_template_match",
-                              "tmpl_cascade_det_seg", "tmpl_crop_export"}, ids)  # V0.6 +2
+                              "tmpl_cascade_det_seg", "tmpl_crop_export"}, ids)  # 较首批 +2 模板
         titles = {t["title"] for t in ts}
         self.assertIn("AI 检测 + 过滤 + 数量判定", titles)
         for t in ts:

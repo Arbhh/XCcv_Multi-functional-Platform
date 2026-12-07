@@ -136,8 +136,9 @@
   偏好保存在 `platform_data/ui_lang.json`；个别未覆盖文案会回退中文；
 - **模型权重是明文的吗**：是。训练 / 剪枝 / 加速产物均为明文
   （`best.pt`、`best_pruned.pt`、`.engine`）；
-- **TensorRT 装哪种**：与本机 CUDA 大版本匹配的 `pip install tensorrt` 即可；
-  或设置环境变量 `TENSORRT_DIR` 指向含 `nvinfer_10.dll` 的目录。引擎与生成时
+- **TensorRT 装哪种**：与本机 CUDA 大版本匹配，装进引擎环境
+  `venv-engine\Scripts\pip install tensorrt`；或设置环境变量 `TENSORRT_DIR` 指向含
+  `nvinfer_10.dll` 的目录。引擎与生成时
   显卡算力绑定（如 RTX 30 系构建的引擎不能在 20 系加载）；
 - **推理服务的 API Key 在哪**：`platform_data/service/config.json`
   （首次启动自动生成；部署平台面板可一键重置）；

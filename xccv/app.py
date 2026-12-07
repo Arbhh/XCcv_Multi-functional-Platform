@@ -20,6 +20,7 @@ if __name__ == "__main__":  # -m 直启先亮加载中界面，再做下方重�
 
 # QtWebEngine 早期初始化（与 platform_entry 同理，主界面也可能派生工具流程）
 import logging
+
 log = logging.getLogger(__name__)
 
 # VC++ 运行库预载必须先于下方任何 PyQt5 导入（机理见 xccv/vc_runtime.py）
@@ -33,7 +34,7 @@ from PyQt5.QtWidgets import QApplication as _QApp
 if _QApp.instance() is None:
     _QApp.setAttribute(_Qt.AA_ShareOpenGLContexts, True)
 try:
-    import PyQt5.QtWebEngineWidgets  # noqa: F401,E402
+    import PyQt5.QtWebEngineWidgets  # noqa: F401
 except Exception:
     log.debug("QtWebEngine 不可用（Web 功能降级）")
 
@@ -48,23 +49,38 @@ from .gui_utils import ensure_console_streams, install_excepthook
 ensure_console_streams()  # pythonw 下 stdout/stderr 为 None，先兜底
 os.environ.setdefault("QT_API", "pyqt5")
 
-from PyQt5.QtCore import QEvent, QSize, Qt, QTimer, QVariantAnimation, pyqtSignal  # noqa: E402
-from PyQt5.QtGui import QIcon, QPixmap  # noqa: E402
-from PyQt5.QtWidgets import (  # noqa: E402
-    QApplication, QDialog, QFrame, QGraphicsOpacityEffect, QGridLayout,
-    QComboBox, QHBoxLayout, QLabel, QLineEdit,
-    QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPushButton,
-    QStackedWidget, QVBoxLayout, QWidget,
+from PyQt5.QtCore import QEvent, QSize, Qt, QTimer, QVariantAnimation, pyqtSignal
+from PyQt5.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QDialog,
+    QFrame,
+    QGraphicsOpacityEffect,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QPushButton,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
 )
 
-from . import __version__, launcher  # noqa: E402  版本号统一在包 __init__ 维护
-from .app_paths import app_root  # noqa: E402
-from .ui_style import C, apply_app_theme, bind_style, token  # noqa: E402
-from .ui_widgets import (  # noqa: E402
-    HoverCard, PlatformCard, StatusDot, gradient_tile, nav_icon,
+from . import __version__, launcher
+from .app_paths import app_root
+from .ui_style import C, apply_app_theme, bind_style, token
+from .ui_widgets import (
+    PlatformCard,
+    StatusDot,
+    nav_icon,
     relative_time,
+    window_icon,
 )
-from .win_chrome import ChromeMainWindow  # noqa: E402  自定义标题栏基座
+from .win_chrome import ChromeMainWindow
+
 _ASSETS = Path(__file__).resolve().parent / "assets"
 
 # 平台卡片：key / 标题 / 描述 / 图标 / 渐变底（起, 止）
@@ -194,7 +210,7 @@ class HomeWindow(ChromeMainWindow):
         # 品牌由侧栏上移至顶栏（去除顶栏重复字样，见 v0.5.5 批注）
         super().__init__(show_title=False)
         self.setWindowTitle("XCcv 视觉模型训练平台")
-        self.setWindowIcon(QIcon(str(icon_path("app.png"))))
+        self.setWindowIcon(window_icon("app.png"))
         self.resize(1280, 780)
         # 共享健康轮询先建（顶栏胶囊 + 部署平台页单一请求源），UI 建好即启
         from .service_health import ServiceHealthPoller
@@ -302,8 +318,7 @@ class HomeWindow(ChromeMainWindow):
         b_lay.setContentsMargins(20, 0, 4, 0)
         b_lay.setSpacing(14)
         b_logo = QLabel()
-        b_logo.setPixmap(QPixmap(str(icon_path("app.png"))).scaled(
-            48, 48, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        b_logo.setPixmap(window_icon("app.png").pixmap(48, 48))
         b_logo.setFixedSize(48, 48)
         b_text = QVBoxLayout()
         b_text.setContentsMargins(0, 0, 0, 0)
@@ -449,8 +464,7 @@ class HomeWindow(ChromeMainWindow):
         hero = QHBoxLayout(self.hero_row)
         hero.setSpacing(16)
         logo = QLabel()
-        logo.setPixmap(QPixmap(str(icon_path("app.png"))).scaled(
-            56, 56, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        logo.setPixmap(window_icon("app.png").pixmap(56, 56))
         logo.setFixedSize(56, 56)
         hero.addWidget(logo)
         hero_text = QVBoxLayout()
@@ -654,14 +668,14 @@ class HomeWindow(ChromeMainWindow):
 
     def _show_settings_placeholder(self):
         """设置对话框：界面主题切换**即时生效**（此前需重启）
-        + 界面语言切换（V0.7.2，保存后重启主界面生效）+ 版本信息。
+        + 界面语言切换（保存后重启主界面生效）+ 版本信息。
 
         主题：本进程 set_theme 立即重绘；写入 ui_prefs.json 后，已打开的各
         平台进程经文件监听（install_theme_watcher）同步切换。
         语言：偏好 platform_data/ui_lang.json 全平台共享——主界面重启生效，
         各平台窗口在下次打开时生效。
         """
-        from .i18n import lang, set_lang, tr
+        from .i18n import lang, tr
         from .ui_style import ACTIVE_THEME
         from .ui_widgets import load_prefs
 
@@ -747,7 +761,7 @@ class HomeWindow(ChromeMainWindow):
             doc = docs_dir / name
             if doc.is_file():
                 try:
-                    os.startfile(str(doc))  # noqa: S606  Windows 关联程序打开
+                    os.startfile(str(doc))
                     return
                 except OSError:
                     pass
@@ -772,7 +786,7 @@ def main():
     set_process_app_user_model_id("XCcv.Main")   # 任务栏独立条目（v0.5.5）
     from .win_qos import opt_out_power_throttling
 
-    opt_out_power_throttling()  # 退出 EcoQoS 节流（V0.6 实测反馈：后台推理被降频）
+    opt_out_power_throttling()  # 退出 EcoQoS 节流（实测反馈：后台推理被降频）
     setup_logging("main")
     install_excepthook("XCcv 主界面")
     if "--selftest" in sys.argv:
@@ -790,12 +804,12 @@ def main():
     from .ui_style import install_theme_watcher
 
     install_theme_watcher()  # 主题偏好文件监听（OS 通知，非轮询）
-    app.setWindowIcon(QIcon(str(icon_path("app.png"))))
+    app.setWindowIcon(window_icon("app.png"))
     # 全局"加载中"界面：主界面与其他九入口行为一致
     from .splash import LoadingSplash
 
     splash = LoadingSplash.show_splash("主界面", "正在加载…",
-                                       icon=QPixmap(str(icon_path("app.png"))))
+                                       icon=window_icon("app.png").pixmap(96, 96))
     try:
         window = HomeWindow()
     except Exception:
@@ -809,8 +823,8 @@ def main():
     splash.finish(window)
     from .home_jump import wire
 
-    wire(window)   # V0.7.5 跳转接收：on_platform_message 钩子 + argv 流程文件
-    # V0.7.2 实测修复：语言切换免重启——偏好文件变化即同进程重建主界面
+    wire(window)   # 跳转接收：on_platform_message 钩子 + argv 流程文件
+    # 语言切换免重启：偏好文件变化即同进程重建主界面
     if "--selftest" not in sys.argv:
         from .i18n import install_language_watcher, localize_widget_tree
 
@@ -845,7 +859,8 @@ if __name__ == "__main__":
 
 
 # ---- Cython 编译态槽包装（信号槽参数裁剪修复，见 xccv/qt_slots.py）----
-from xccv.qt_slots import apply_auto_slot_module  # noqa: E402
+from xccv.qt_slots import apply_auto_slot_module
+
 apply_auto_slot_module(globals())
 
 

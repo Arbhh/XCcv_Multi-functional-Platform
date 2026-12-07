@@ -20,7 +20,7 @@ from PyQt5.QtCore import QThread, pyqtSignal
 
 from .engine.io_utils import imread_unicode
 from .engine.metrics.detection import iou_matrix
-from .engine.models.base import Prediction
+from .engine.models.prediction import Prediction
 
 log = logging.getLogger(__name__)
 
@@ -31,8 +31,8 @@ SCORE_TOL = 0.02
 def _local_predict(model_path: Path, image_path: Path,
                    conf: float, iou: float) -> dict:
     """本地同权重推理（registry 唯一加载入口；.engine 需 GPU 环境）。"""
+    from .engine.dataset.base import TaskType
     from .engine.models import load_model
-    from .engine.models.base import TaskType
 
     model = load_model(model_path, device="auto")
     img = imread_unicode(str(image_path))

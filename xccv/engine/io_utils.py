@@ -34,6 +34,30 @@ def imread_unicode(path, color: bool = True) -> np.ndarray | None:
     return cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
 
 
+def list_images(root) -> list:
+    """目录下全部图片（含子目录，按路径排序）；点开头的隐藏目录内的文件跳过。
+
+    测试平台的文件树、批量推理与项目复盘共用同一扫描口径。
+    """
+    from .dataset.base import IMAGE_EXTS
+
+    root = Path(root)
+    if not root.is_dir():
+        return []
+    out = []
+    for p in sorted(root.rglob("*")):
+        try:
+            ok = p.is_file()
+        except OSError:
+            ok = False
+        if not ok or p.suffix.lower() not in IMAGE_EXTS:
+            continue
+        if any(part.startswith(".") for part in p.relative_to(root).parts[:-1]):
+            continue
+        out.append(p)
+    return out
+
+
 def imwrite_unicode(path, image: np.ndarray) -> bool:
     """cv2.imwrite 在 Windows 中文路径下会失败，这里用 imencode+tofile 代替。"""
     path = Path(path)

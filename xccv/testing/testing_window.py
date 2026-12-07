@@ -16,7 +16,6 @@ if __name__ == "__main__":  # -m 直启先亮加载中界面，再做下方重�
 
 import json
 import logging
-import sys
 import time
 from pathlib import Path
 
@@ -24,20 +23,37 @@ import cv2
 from PyQt5.QtCore import QRectF, Qt, QThread, QTimer, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor, QImage, QKeySequence, QPainter, QPixmap
 from PyQt5.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame,
-    QGraphicsScene, QGraphicsTextItem, QGraphicsView, QGridLayout, QGroupBox,
-    QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
-    QPushButton, QScrollArea, QShortcut, QSlider, QStackedWidget, QTreeWidget,
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QFileDialog,
+    QFrame,
+    QGraphicsScene,
+    QGraphicsTextItem,
+    QGraphicsView,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QShortcut,
+    QSlider,
+    QStackedWidget,
+    QTreeWidget,
     QTreeWidgetItem,
-    QVBoxLayout, QWidget,
+    QVBoxLayout,
+    QWidget,
 )
 
 from ..engine.io_utils import imread_unicode
 from ..gui_utils import auto_cleanup_thread, ensure_console_streams
 from ..i18n import tr  # 模块级：动态文案站点直接用（方法级导入保留兼容）
-from ..training.dataset_stats import collect_stats
 from ..training.project import list_projects, load_project
-from ..ui_style import APP_QSS, ACCENT, apply_app_theme, icon_path  # noqa: F401
+from ..ui_style import ACCENT, APP_QSS, apply_app_theme, icon_path  # noqa: F401
+from ..ui_widgets import window_icon
 from .review_logic import EVAL_IOU, image_score_of, is_conf_like, score_semantics_of
 
 ensure_console_streams()
@@ -144,7 +160,7 @@ class _BatchThread(QThread):
                                                 iou=self._iou)
                         log.info("批量预热完成（不计入耗时统计）: %s",
                                  self._paths[0].name)
-                except Exception:  # noqa: BLE001
+                except Exception:
                     log.warning("批量预热失败（忽略）", exc_info=True)
 
             for i, p in enumerate(self._paths, start=1):
@@ -239,14 +255,14 @@ class _BatchThread(QThread):
                     score_semantics=getattr(self._model, "score_semantics",
                                             None))
                 self.summary["eval_iou"] = EVAL_IOU
-            except Exception:  # noqa: BLE001  统计失败不影响批量结果
+            except Exception:
                 log.warning("批量 GT 匹配统计失败", exc_info=True)
             if self._save_json and self._out_dir is not None:
                 # 统计摘要随批量产物落盘（属批量任务而非 UI 职责）
                 try:
                     save_result_json(
                         self._out_dir / "检出结果" / "摘要.json", self.summary)
-                except Exception:  # noqa: BLE001  摘要失败不影响批量结果
+                except Exception:
                     log.warning("批量摘要落盘失败", exc_info=True)
             self.finished_ok.emit(results)
         except Exception as e:
@@ -319,8 +335,12 @@ class _BatchThread(QThread):
                 show_labels=True,
                 show_masks=(self._task in ("segmentation", "anomaly")))
             out = self._rel_target(path, "可视化", ".jpg")
-            cv2.imwrite(str(out), rendered,
-                        [int(cv2.IMWRITE_JPEG_QUALITY), self._jpg_quality])
+            # 中文路径下 cv2.imwrite 静默乱码/失败，走 imencode+tofile
+            _ok, _buf = cv2.imencode(
+                ".jpg", rendered,
+                [int(cv2.IMWRITE_JPEG_QUALITY), int(self._jpg_quality)])
+            if _ok:
+                _buf.tofile(str(out))
         except Exception as e:
             log.error("批量渲染图保存失败 %s: %s", path.name, e, exc_info=True)
 
@@ -381,8 +401,7 @@ class TestingWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("XCcv 测试平台")
-        from PyQt5.QtGui import QIcon
-        self.setWindowIcon(QIcon(str(icon_path("testing.png"))))
+        self.setWindowIcon(window_icon("testing.png"))
         self.resize(1520, 940)
         apply_app_theme(self)
 
@@ -426,7 +445,7 @@ class TestingWindow(QMainWindow):
         self._infer_timer.setSingleShot(True)
         self._infer_timer.setInterval(250)
         self._infer_timer.timeout.connect(self._infer_current)
-        from ..i18n import localize_widget_tree, tr  # 整体替换层
+        from ..i18n import localize_widget_tree  # 整体替换层
 
         localize_widget_tree(self)
 
@@ -688,6 +707,7 @@ class TestingWindow(QMainWindow):
 
     def _make_slider(self, layout, title: str, vmin: int, vmax: int, value: int) -> QSlider:
         from PyQt5.QtWidgets import QHBoxLayout, QLineEdit, QWidget
+
         from ..i18n import tr
 
         label = QLabel(f"{tr(title)}：{value / 100:.2f}")
@@ -754,7 +774,7 @@ class TestingWindow(QMainWindow):
             return
         try:
             project = load_project(name)
-        except Exception:
+        except Exception:  # noqa: BLE001
             log.debug("项目提示构建失败（按空提示）")
             self.project_hint.setText("")
             return
@@ -1242,7 +1262,7 @@ class TestingWindow(QMainWindow):
                     lines.append(
                         f"显存占用：{(total_b - free_b) / 1048576:.0f} MB"
                         f" / 共 {total_b / 1048576:.0f} MB")
-            except Exception:  # noqa: BLE001  无 CUDA/驱动异常不显示
+            except Exception:
                 log.debug("显存行探测失败")
             # 摘要 .json 已由批量线程落盘（检出结果/摘要.json）
         if settings is not None and settings.save_json and out_dir is not None:
@@ -1298,7 +1318,7 @@ class TestingWindow(QMainWindow):
             Path(path))
 
     def _flow_jump_dialog(self, title: str, text: str, target):
-        """V0.7.4 二.3 / V0.7.5 重定向：操作结果弹窗 + 「前往流程图界面」
+        """操作结果弹窗 + 「前往流程图界面」
         直达——落点为主界面「流程图」页（新版流程图界面；旧版独立编辑器
         已弃用归档）。模板路径经启动参数/单实例转发载入。"""
         from ..launcher import launch_platform
@@ -1437,7 +1457,7 @@ class TestingWindow(QMainWindow):
         if old is not None:
             try:
                 old.close()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 log.warning("旧复盘窗关闭失败", exc_info=True)
         self._review_dialog = BatchReviewDialog(
             results, getattr(self, "_last_match_stats", None), review_path,
@@ -1470,7 +1490,7 @@ class TestingWindow(QMainWindow):
         if old is not None:
             try:
                 old.close()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 log.warning("旧结果窗关闭失败", exc_info=True)
         w = getattr(self, "_loaded_weights_path", None)
         # 比对结果缓存（同模型/参数/B 权重重开免重推）
@@ -1593,7 +1613,7 @@ class TestingWindow(QMainWindow):
         masks = None
         if prediction.masks is not None:
             masks = [prediction.masks[i] for i in keep]
-        from ..engine.models.base import Prediction
+        from ..engine.models.prediction import Prediction
         return Prediction(
             labels=[prediction.labels[i] for i in keep],
             scores=[prediction.scores[i] for i in keep],
@@ -1624,8 +1644,8 @@ class TestingWindow(QMainWindow):
             return
         import json as _json
 
-        from ..engine.flow.snapshot import overlay_result
         from ..engine.flow.ir import ImageData as _Img
+        from ..engine.flow.snapshot import overlay_result
 
         norm = _json.loads(_json.dumps(self._xcv_flow))
         has_loader = False
@@ -1697,7 +1717,6 @@ class TestingWindow(QMainWindow):
         self.result_stats.setText(note)
 
     def _show_result(self, name: str, image, raw_prediction):
-        from ..engine.models.base import Prediction
         from .render import draw_predictions
 
         prediction = (self._filter_prediction(raw_prediction, self.class_filter.currentData())
@@ -1822,7 +1841,8 @@ if __name__ == "__main__":
 
 
 # ---- Cython 编译态槽包装（信号槽参数裁剪修复，见 xccv/qt_slots.py）----
-from xccv.qt_slots import apply_auto_slot_module  # noqa: E402
+from xccv.qt_slots import apply_auto_slot_module
+
 apply_auto_slot_module(globals())
 
 

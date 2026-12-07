@@ -23,7 +23,7 @@ from ..registry import register_node
 
 
 def _subset(det, idx: list):
-    from ...models.base import Prediction  # 惰性：torch 链路
+    from ...models.prediction import Prediction  # 纯数据契约（torch-free）
 
     labels = [] if det.labels is None else list(det.labels)
     scores = [] if det.scores is None else list(det.scores)

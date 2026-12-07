@@ -2,7 +2,7 @@
 # 运行环境以 requirements.txt 为准（含 torch 安装源说明），本文件不参与 pip 安装。
 [project]
 name = "xccv-multi-functional-platform"
-version = "0.8.6"
+version = "0.8.7"
 description = "XCcv Multi-functional Platform：离线工业视觉平台（标注 / 训练 / 测试 / 部署服务 / 模型工具 / 流程图 / 缺陷样本合成）"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -24,7 +24,7 @@ Changelog = "https://github.com/Arbhh/XCcv_Multi-functional-Platform/blob/master
 
 [tool.ruff]
 line-length = 99
-extend-exclude = ["labelme", "runs", "_tools_diff", "_backup", "platform_data",
+extend-exclude = ["labelme", "runs", "_tools_diff", "_backup", "_sync", "platform_data",
                   "docs", "xccv/service/csharp"]
 
 [tool.ruff.lint]

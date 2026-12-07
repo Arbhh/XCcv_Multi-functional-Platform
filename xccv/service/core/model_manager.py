@@ -102,7 +102,7 @@ def _restore_prediction(pred, orig, scaled):
         masks = [cv2.resize(np.asarray(m, np.uint8), (ow, oh),
                             interpolation=cv2.INTER_NEAREST) > 0
                  for m in masks]
-    from ...engine.models.base import Prediction
+    from ...engine.models.prediction import Prediction
 
     return Prediction(labels=list(pred.labels), scores=list(pred.scores),
                       boxes=boxes or [], masks=masks,
@@ -126,7 +126,7 @@ class ModelManager:
             return [{
                 "model_id": e.model_id, "alias": e.alias, "task": e.task,
                 "device": e.device,
-                # 路径脱敏：对外只回文件名（服务端目录结构不出网；Windows 风格反斜杠路径在 Linux 上同样取 basename）
+                # 路径脱敏：对外只回文件名（服务端目录结构不出网）
                 "path": PureWindowsPath(e.path).name, "params_mb": e.params_mb,
                 "loaded_at": e.loaded_at, "last_used": e.last_used,
                 # 对外分数语义随模型状态透出（追加契约键）

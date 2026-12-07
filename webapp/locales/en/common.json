@@ -1,0 +1,64 @@
+{
+  "app": {
+    "title": "XCcv Multi-functional Vision Platform",
+    "subtitle": "Web frontend · domains open up as the migration progresses"
+  },
+  "domain": {
+    "enter": "Open",
+    "locked": "Opens with migration",
+    "allCards": "domain cards"
+  },
+  "domainMeta": {
+    "dashboard": { "title": "Home", "description": "Domain navigation and global status overview" },
+    "annotate": { "title": "Annotation", "description": "Web annotation canvas with AI assist (rect / polygon / SAM / pre-labeling)" },
+    "training": { "title": "Training Platform", "description": "Projects / training config / live curves / run history" },
+    "testing": { "title": "Testing Platform", "description": "Standard-page inference walkthrough and project review (thresholds / OK-NG / A-B compare)" },
+    "deploy": { "title": "Deployment Platform", "description": "Inference service console / model loading / C# test / consistency check" },
+    "modeltools": { "title": "Model Tools", "description": "Structured pruning / export (TensorRT · OpenVINO) / consistency / data tools" },
+    "flow": { "title": "Flow Canvas", "description": "Visual flow editing and batch runs (Web-native canvas route under evaluation)" },
+    "defectgen": { "title": "Defect Synthesis", "description": "Defect sample synthesis workbench (this domain already has a local web backend)" },
+    "settings": { "title": "Settings", "description": "Language / preferences / environment check" }
+  },
+  "phase": {
+    "测试平台批": "Testing batch",
+    "训练与工具批": "Training & tools batch",
+    "标注批": "Annotation batch",
+    "壳集成批": "Shell integration batch"
+  },
+  "bridge": {
+    "ready": "Local app connected",
+    "connecting": "Connecting to the local app…",
+    "error": "Local bridge not reachable: run pnpm dev in the webapp folder to start the dev bridge",
+    "unavailable": "No local bridge is available on this page (browsers outside the desktop shell must go through the dev server)",
+    "mock": "Simulated data (not connected to the local app)"
+  },
+  "splash": {
+    "loading": "Loading…",
+    "patience": "Still loading — you can keep waiting or check the logs folder"
+  },
+  "lang": {
+    "label": "UI language",
+    "zh": "中文",
+    "en": "English"
+  },
+  "theme": {
+    "label": "Theme",
+    "light": "Light",
+    "dark": "Dark"
+  },
+  "action": {
+    "back": "Back",
+    "ok": "OK",
+    "cancel": "Cancel",
+    "close": "Close",
+    "retry": "Retry",
+    "refresh": "Refresh"
+  },
+  "unit": {
+    "ms": "{{n}} ms",
+    "sec": "{{n}} s"
+  },
+  "error": {
+    "title": "Operation failed"
+  }
+}

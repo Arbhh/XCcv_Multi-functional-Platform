@@ -12,6 +12,7 @@ import torch
 from ..dataset.base import TaskType
 from ..dataset.prepare import PreparedData, prepare
 from ..io_utils import save_json
+from .prediction import Prediction  # 纯数据契约在 torch-free 模块，此处再导出
 
 
 def resolve_device(device: str = "auto") -> str:
@@ -106,24 +107,6 @@ class TrainReporter:
 
     def on_finish(self, success: bool, message: str = "") -> None:
         """训练结束（无论成败）触发。"""
-
-
-@dataclass
-class Prediction:
-    """单张图预测结果。
-
-    分类任务填 labels/scores/probs；检测任务填 boxes/scores/labels；
-    分割任务再填 masks（与 boxes 一一对应的布尔掩码）。
-    OCR 任务（V0.7）填 boxes/scores + texts（与 boxes 一一对应的
-    识别文本；additive 契约，统一 JSON detections 同名透出）。
-    """
-
-    labels: list[int] = field(default_factory=list)
-    scores: list[float] = field(default_factory=list)
-    boxes: list[list[float]] = field(default_factory=list)  # xyxy 像素坐标
-    masks: list | None = None           # list[np.ndarray(H, W) bool]
-    probs: list[float] | None = None    # 分类任务：全部类别概率
-    texts: list[str] | None = None      # OCR 任务：逐框识别文本
 
 
 def _with_run_meta(metrics: dict, cfg: TrainConfig, started: datetime,

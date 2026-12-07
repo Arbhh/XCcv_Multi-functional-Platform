@@ -17,7 +17,7 @@ TABLE = {
     "剪枝结果保存为所选记录文件夹内的 best_pruned.pt（源权重不变）；\n可在测试平台直接加载该文件，与原模型对比速度与精度。": "The pruning result is saved as best_pruned.pt inside the selected record folder (source weights unchanged);\\nload it in the testing platform to compare speed and accuracy against the original model.",
     "引擎输入尺寸（YOLO 用；分类/R-CNN 按训练尺寸自动确定）；\n支持矩形（高x宽），与训练尺寸一致时矩形模型效果最佳": "Engine input size (YOLO; classifier/R-CNN derive it from the training size automatically);\\nrectangular (height x width) is supported — matching the training size gives the best results for rectangular models",
     "FP16：引擎体积约减半、推理更快，检出分数可能有小数级漂移；\nFP32：与 torch 权重推理数值最接近，体积较大": "FP16: roughly half the engine size and faster inference; detection scores may drift slightly;\\nFP32: numerically closest to torch weight inference, larger file",
-    "⚠️ 导出失败（详见平台日志 logs/tools.log）": "⚠️ Export failed (see platform log logs/tools.log)",
+    "⚠️ 导出失败": "⚠️ Export failed",
     "未能从源权重识别输入尺寸，可手动设置": "Input size not recognized from the source weights — set it manually",
     "正在读取源权重的训练输入尺寸…": "Reading the training input size of the source weights…",
     "▶ 导出 TensorRT 引擎": "▼ Export TensorRT engine",
@@ -104,6 +104,10 @@ TABLE = {
     "OK误检 ": "OK-FP ",
     # ---- 测试平台 ----
     "XCcv 测试平台": "XCcv Testing Platform",
+    "流程文件": "Flow file",
+    "模型与流程包": "Model / flow packages",
+    "同类任务已在运行（并发互斥），请等待其结束：":
+        "A same-kind task is already running (concurrency guard); wait for it to finish: ",
     "标准": "Standard",
     "项目复盘": "Project Review",
     "未加载模型": "No model loaded",
@@ -580,8 +584,7 @@ TABLE = {
     "读取失败": "Read failed",
     "运行流程图": "Run Flow",
     # 模型工具
-    "⚠️ 导出失败（详见平台日志 logs/tools.log）":
-        "⚠️ Export failed (see logs/tools.log)",
+    "⚠️ 导出失败": "⚠️ Export failed",
     "任务失败": "Task failed",
     "任务进行中": "Task in progress",
     "剪枝子进程正在执行（可点「紧急终止剪枝」取消）":
@@ -2160,7 +2163,7 @@ TABLE = {
         "(negative slope over the last {n} epochs); consider more epochs",
     "训练收敛正常（损失与验证指标形态无异常）":
         "Training converged normally (no anomalies in loss or validation metric)",
-    # ---- additions13（V0.7.4 二.2/二.3 双击渲染 + 流程图跳转） ----
+    # ---- additions13：双击渲染 + 流程图跳转 ----
     "检测结果": "Detection Result",
     "过阈": "above threshold",
     "绿=过阈检出，红=被阈值过滤的检出；渲染取自复盘保存的结果，不重新推理":
@@ -2354,7 +2357,7 @@ TABLE = {
     "可直接输入数值后回车": "Type a value and press Enter",
     "图像分数阈值": "Image score threshold",
     "阈值范围 0~50，拖动滑条或直接输入数值皆可": "Range 0~50 - drag the slider or type a value",
-    # ---- 训练互斥闸 / 评估口径（V0.8.6） ----
+    # ---- 训练互斥闸 / 评估口径 ----
     "已有训练任务在运行": "A training task is already running",
     "项目「{name}」的训练正在进行（开始于 {started}）。\n请等待其完成，或先停止该训练，再开始新的训练。": "Training for project \"{name}\" is running (started at {started}).\nWait for it to finish, or stop it first, before starting a new training.",
     "⚠ 自评估口径：训练/验证划分重叠（验证集为训练集子集），指标只反映记忆、不反映泛化能力": "⚠ Self-evaluation: train/val split overlaps (val is a subset of train); metrics reflect memorization, not generalization",

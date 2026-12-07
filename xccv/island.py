@@ -12,7 +12,7 @@
 API Key），以及 打开部署平台 / 复制 API Key / 停止服务 三个动作。
 HTTP 回调用 sender() 模式（禁 lambda 持 reply）。
 
-V0.7.2 i18n：文案走 tr()；胶囊与面板宽度按 QFontMetrics 自适应
+文案走 tr()；胶囊与面板宽度按 QFontMetrics 自适应
 （英文文本比中文长，固定宽会截断——实测）。
 
 本模块保持轻量：禁 torch；不依赖 deploy_platform（后者反向引用本模块）。

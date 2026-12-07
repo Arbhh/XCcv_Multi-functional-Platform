@@ -863,7 +863,7 @@ if __name__ == '__main__':
 
 # == 来源模块：test_v081_hotfix ==
 # -*- coding: utf-8 -*-
-"""V0.8.1 止血批契约测试：鉴权 / 配置字段白名单 / 上传限额 / conf-iou 回显 /
+"""止血批契约测试：鉴权 / 配置字段白名单 / 上传限额 / conf-iou 回显 /
 params_mb / 降采样 OCR texts / 模型池并发 / 评估 NMS 口径 / defectgen 目录白名单。
 
 口径：不启动真实服务器（TestClient 进程内）、不依赖 GPU 与真实权重、
@@ -1358,7 +1358,7 @@ class DefectgenWhitelistTest(unittest.TestCase):
             self.assertNotIn(jid, self.dg._JOBS, "超 TTL 已完成作业应被清理")
 
 
-# == V0.8.6：反代信任链 / 路径脱敏 / 下载哈希 / 容器护栏 ==
+# == 反代信任链 / 路径脱敏 / 哈希校验 / 容器护栏 ==
 from unittest.mock import MagicMock   # noqa: E402
 
 
@@ -1573,7 +1573,7 @@ class BlobGuardTest(unittest.TestCase):
         self.assertEqual(model_refs(node), [(MODEL_PARAM_KEYS[0], r"D:\a\b.pt")])
 
 
-# == V0.8.6：并发治理 / 崩溃自愈 ==
+# == 并发治理 / 崩溃自愈 ==
 class LruOffLockTest(unittest.TestCase):
     """LRU 淘汰 = 锁内摘表 + 锁外重清理（池锁不再被秒级 gc 阻塞）。"""
 

@@ -7,7 +7,7 @@
 
 
 # == 来源模块：test_v071_fixes ==
-"""V0.7.1 修复回归锁。
+"""阈值面板修复回归锁。
 
 测试平台：
 - 阈值面板：固定坐标轴（score 0~1、几何维 0~max 外扩）、阈值数字输入框、
@@ -57,7 +57,7 @@ def _rect(label: str, box) -> dict:
 # ================= 测试平台：阈值面板（任务 1/2/3） =================
 
 def _panel_stats():
-    """V0.7.2 扫描曲线口径：per_image 带逐检出记录（与 dims 汇总一致）。
+    """扫描曲线口径：per_image 带逐检出记录（与 dims 汇总一致）。
 
     语义：img1 两命中（0.9/0.8）；img2 一未命中检出（0.4，GT 1 未命中）；
     img3 OK 图一误检（0.6）。gt_total=3、n_unmatched=1。"""
@@ -144,7 +144,7 @@ class AxisPlanTest(unittest.TestCase):
 
 
 class SpinInputTest(unittest.TestCase):
-    """阈值数字输入框（V0.7.1 追加）：键入与拖线同效，且相互同步。"""
+    """阈值数字输入框：键入与拖线同效，且相互同步。"""
 
     @classmethod
     def setUpClass(cls):
@@ -187,7 +187,7 @@ class SpinInputTest(unittest.TestCase):
         self.assertAlmostEqual(float(p.spin_thr.value()), 40.0)
 
     def test_score_never_negative(self):
-        """拖线拖出固定轴（负值）时钳回 0（V0.7.1 既有实测问题）。"""
+        """拖线拖出固定轴（负值）时钳回 0（既有实测问题）。"""
         from xccv.testing.threshold_panel import ThresholdPanel
 
         p = ThresholdPanel()
@@ -197,7 +197,7 @@ class SpinInputTest(unittest.TestCase):
 
 
 class SmoothLineTest(unittest.TestCase):
-    """V0.7.2 扫描曲线（重设计）：三条曲线=阈值处 正常/过检/漏检 总数。
+    """扫描曲线（重设计定稿）：三条曲线=阈值处 正常/过检/漏检 总数。
 
     score 维也有漏检线（gt_total−正常）；平滑散点直方图已被扫描曲线取代。"""
 
@@ -259,7 +259,7 @@ class SmoothLineTest(unittest.TestCase):
         self.assertEqual(names, {"正确", "过检", "漏检"})
 
     def test_score_has_missed_line_now(self):
-        """V0.7.2 重设计：score 维同样有漏检曲线（旧版仅几何维度可画）。"""
+        """score 维同样有漏检曲线（旧版仅几何维度可画）。"""
         from xccv.testing.threshold_panel import ThresholdPanel
 
         p = ThresholdPanel()
@@ -653,7 +653,7 @@ class PreviewOpsTest(unittest.TestCase):
         self.assertEqual(out.shape, (10, 20, 3))
 
 # == 来源模块：test_v072_fixes ==
-"""V0.7.2 回归锁。
+"""回归锁。
 
 测试平台：
 - ① x 轴刻度挤字根因（bottom.setWidth 钳死轴宽）——渲染级回归；
@@ -1068,7 +1068,7 @@ class I18nTest(unittest.TestCase):
         p = ThresholdPanel(compact=True)
         p.set_stats(stats, 0.25)
         p.cmb_dim.setCurrentIndex(p.cmb_dim.findData("area"))
-        p._line.setValue(5000.0)   # 轴内取值（>x_max 会被 V0.7.1 钳位逻辑拉回）
+        p._line.setValue(5000.0)   # 轴内取值（>x_max 会被钳位逻辑拉回）
         self.app.processEvents()
         x_before = p._x_max
         p.set_scope("unjudged")

@@ -378,7 +378,7 @@ class ProjectDeleteGuardTest(unittest.TestCase):
 
 # == 来源模块：test_v06_p_fixes ==
 # -*- coding: utf-8 -*-
-"""V0.6.0 安装实测缺陷修复回归。
+"""安装实测缺陷修复回归。
 
 - 剪枝 worker done 行崩溃：pretrain_prune 返回的 result 含 "ckpt"
   （整个网络对象），worker `_emit(event="done")` 的 json.dumps 崩溃 →
@@ -468,7 +468,9 @@ class PreModeEndToEndTest(unittest.TestCase):
                if l.strip().startswith("{")]
         dones = [e for e in evs if e["event"] == "done"]
         self.assertEqual(len(dones), 1)
-        res = dones[0]["result"]
+        # 协议 v1：done 标准字段 ok/message/metrics
+        self.assertIs(dones[0]["ok"], True)
+        res = dones[0]["metrics"]
         self.assertEqual(res["status"], "applied")
         self.assertNotIn("ckpt", res)  # 网络对象不得走 stdout
         self.assertTrue(dst.is_file())  # 产物落盘

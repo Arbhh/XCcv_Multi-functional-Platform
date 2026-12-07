@@ -343,9 +343,10 @@ class TrtRcnnModel(BaseModel):
 
         容器格式两代：
         - xcve-heads-v2（当前）：state_dict 只含 rpn./roi_heads. 键（骨干与 FPN
-          在引擎里，不重复封装），需携带 mask_head_light 等结构开关——漏传
-          该开关会导致轻量掩码头模型（2 层 128 通道）被按默认头（4 层 256 通道）
-          重建，加载 .engine 必然报 shape mismatch；
+          在引擎里，不重复封装），需携带结构开关（industrial_opt /
+          mask_head_light / slim_head / anchor_base）——漏传开关时头会按默认
+          结构重建，加载 .engine 必然报 shape mismatch（slim_head：FPN64 +
+          256 维 FC 头；mask_head_light：2 层 64 通道掩码头）；
         - 旧容器：整网 state_dict，按原逻辑严格加载。
         """
         import io
@@ -354,9 +355,19 @@ class TrtRcnnModel(BaseModel):
         from .models.rcnn import RCNNModel
 
         ckpt = load_ckpt(io.BytesIO(heads_ckpt))
+        industrial = ckpt.get("industrial_opt", False)
+        light = ckpt.get("mask_head_light", False)
+        slim_head = bool(ckpt.get("slim_head", False))
+        anchor_base = ckpt.get("anchor_base")
         m = RCNNModel(self.arch, self.task, self.num_classes, device="cpu",
-                      use_pretrained=False, industrial=ckpt.get("industrial_opt", False),
-                      mask_head_light=ckpt.get("mask_head_light", False))
+                      use_pretrained=False, industrial=industrial,
+                      mask_head_light=light)
+        if slim_head or anchor_base:
+            # slim_head / anchor_base 不在模型构造签名内（仅权重加载路径
+            # 使用）：按源权重同口径重建整网，随后只保留 RPN/RoI 头
+            m.net = m._build(m.arch, m.num_classes, m._min_size, False,
+                             industrial=industrial, mask_head_light=light,
+                             slim_head=slim_head, anchor_base=anchor_base)
         try:
             if ckpt.get("format") in ("xcve-heads-v2", "xcs-heads-v2"):
                 result = m.net.load_state_dict(ckpt["state_dict"], strict=False)
@@ -407,9 +418,12 @@ class TrtRcnnModel(BaseModel):
         im[:nh, :nw] = resized
         x = torch.from_numpy(im).permute(2, 0, 1).float().div_(255.0)
 
-        feats = self._engine.infer({self._engine.input_names[0]: x.numpy()}, gpu=True)
-        # FP16 引擎下输出缓冲仍为 FP32（I/O 保持 ONNX dtype），.float() 兜底无开销
-        features = {k: feats[f"feat_{k}"].float()
+        feats = self._engine.infer({self._engine.input_names[0]: x.numpy()},
+                                   gpu=self.device == "cuda")
+        # FP16 引擎下输出缓冲仍为 FP32（I/O 保持 ONNX dtype），.float() 兜底无开销。
+        # 特征统一落到模型设备：特征段是否回 GPU 张量与模型设备是两件事，
+        # 不同侧时 RPN/RoI 头直接报设备不一致
+        features = {k: torch.as_tensor(feats[f"feat_{k}"]).to(self.device).float()
                     for k in self._feat_keys if f"feat_{k}" in feats}
 
         heads = self._heads

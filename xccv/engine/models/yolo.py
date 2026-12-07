@@ -203,7 +203,7 @@ class YoloModel(BaseModel):
                  device: str = "auto", use_pretrained: bool = True):
         super().__init__(num_classes, device)
         self.size = size
-        self.task = TaskType(task)
+        self.task: TaskType = task   # 类级声明收窄（Enum 调用可 None 推断陷阱）
         self.p2 = size.endswith("-p2")  # P2 小目标头变体（stride 4 第四检测层）
         base_name = size[:-3] if self.p2 else size
         base = base_name if self.task is TaskType.DETECTION else f"{base_name}-seg"
@@ -727,8 +727,9 @@ class YoloModel(BaseModel):
         task = meta.get("task")
         if task:
             t = TaskType(task)
-            self.task = t
-            utask = "segment" if t is TaskType.SEGMENTATION else "detect"
+            self.task = t if t is not None else self.task
+            utask = ("segment" if self.task is TaskType.SEGMENTATION
+                     else "detect")
             try:
                 self.model.task = utask
             except Exception:  # noqa: BLE001

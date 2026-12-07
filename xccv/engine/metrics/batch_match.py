@@ -21,7 +21,7 @@ recall=TP/gt_total、ok_fp_per_img=OK 误检框/OK 图数。
 另收集 dims与 dims_missed（漏检 GT 框的
 面积/短边/长边）——阈值面板"漏检"曲线的数据源。
 
-V0.7.3 复盘统一口径：task="anomaly"/"classification" 走图像级口径
+复盘统一口径：task="anomaly"/"classification" 走图像级口径
 （来源目录=弱 GT；与训练平台统一）——见 collect_match_stats 与两个
 _collect_* 分支；per_image/dims 结构三口径同构（只增不改）。
 """
@@ -41,6 +41,10 @@ from .detection import iou_matrix
 
 # 阈值面板多维度（score=conf 单独走既有通道）
 _DIM_KEYS = ("area", "short", "long", "fg_ratio", "gray_diff")
+
+# GT 匹配评估口径（常量）：批量指标、复盘分组与阈值扫描都按固定 IoU 匹配
+# 真值；推理侧 NMS 滑条只影响推理输出，不改变评估结果
+EVAL_IOU = 0.5
 
 
 def _pts_bbox(points) -> tuple:
@@ -321,12 +325,12 @@ def collect_match_stats(results: list, iou_thr: float = 0.5, task=None,
     results 每项需含 "path" 与 "detections"（label/score/bbox，批量线程
     既有产出）。无任何同名 GT json 时返回 {"gt_available": False}。
 
-    V0.7.3 复盘与训练平台统一口径：
+    复盘与训练平台统一口径：
     - task="anomaly"：图像级判定（来源目录=弱 GT）→ _collect_anomaly_stats；
     - task="classification"：预测类别 vs 目录真值 → _collect_classification_stats；
     - 其余（检测/分割）：labelme json GT 框匹配（既有口径）。
 
-    O2 扩展（V0.7 追加）：同时收集多维度值表 stats["dims"]
+    多维度扩展：同时收集多维度值表 stats["dims"]
     （{dim: {green, red_defect, red_ok}}）——阈值面板各维度直方图数据源；
     fg_ratio/gray_diff 取批量线程预计算的 det["_dims"]（无图维度为空表）。
     """
@@ -482,7 +486,7 @@ def threshold_metrics(stats: dict, conf: float) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# V0.7.2（重设计）：阈值扫描曲线数据层。
+# 阈值扫描曲线数据层。
 # 曲线含义改为"阈值=x 处 正常/过检/漏检 的总数"（联合过滤口径，与复盘
 # 分组同源）：正常=阈值下命中 GT 的检出数；过检=未命中检出数（含 OK 图
 # 误检）；漏检=gt_total−正常（贪心一对一匹配下被阈值筛掉的命中 + 未命中

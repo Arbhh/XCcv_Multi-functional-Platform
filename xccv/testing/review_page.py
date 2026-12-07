@@ -21,10 +21,21 @@ from pathlib import Path
 
 from PyQt5.QtCore import QSize, Qt, QThread, QUrl, pyqtSignal
 from PyQt5.QtGui import QColor, QDesktopServices, QIcon, QPixmap
-from PyQt5.QtWidgets import (QComboBox, QDoubleSpinBox, QFileDialog,
-                             QGridLayout, QGroupBox, QHBoxLayout, QLabel,
-                             QLineEdit, QListWidget, QListWidgetItem,
-                             QPushButton, QVBoxLayout, QWidget)
+from PyQt5.QtWidgets import (
+    QComboBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ..app_paths import app_root
 from ..engine.dataset.base import IMAGE_EXTS
@@ -60,10 +71,10 @@ class ReviewThread(QThread):
 
     def run(self):
         try:
-            from ..engine.models import load_model
+            from ..engine.flow.legacy_adapter import apply_flow_safe
             from ..engine.io_utils import imread_unicode
             from ..engine.metrics.batch_match import collect_match_stats
-            from ..engine.flow.legacy_adapter import apply_flow_safe
+            from ..engine.models import load_model
 
             model = load_model(self._weights)
             classes = list(model.classes or [])
@@ -103,11 +114,12 @@ class ReviewThread(QThread):
                 wimg = imread_unicode(files[0])
                 if wimg is not None:
                     model.predict(wimg, conf=self._conf, iou=self._iou)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 log.warning("复盘预热失败（忽略）", exc_info=True)
 
-            import cv2 as _cv2
             import time as _time
+
+            import cv2 as _cv2
 
             results = []
             costs = []
@@ -162,8 +174,8 @@ class ReviewThread(QThread):
                 weak_classes=weak_classes)
             self._save_cache(stats)
             self.finished_ok.emit(results, stats, classes, str(self._weights))
-        except Exception as e:  # noqa: BLE001
-            log.error("复盘批量失败: %s", e, exc_info=True)
+        except Exception as e:
+            log.exception("复盘批量失败: %s", e)
             self.failed.emit(f"{type(e).__name__}: {e}")
 
     def _save_cache(self, stats: dict) -> None:
@@ -300,7 +312,7 @@ class ProjectReviewPage(QWidget):
         lv.addWidget(self.lbl_hint)
         root.addWidget(left)
 
-        # ---- 右侧：范围切换 + 分组缩略网格（V0.7.2 任务③解耦） ----
+        # ---- 右侧：范围切换 + 分组缩略网格（已评估/未评估解耦） ----
         right = QWidget()
         rv = QVBoxLayout(right)
         rv.setContentsMargins(0, 0, 0, 0)
@@ -348,7 +360,7 @@ class ProjectReviewPage(QWidget):
             self.grids[g] = lst
             rv.addWidget(g, stretch=1)
         self._set_scope("evaluated", initial=True)
-        # 组标题基名（V0.7.2 i18n：动态改题走 tr，不解析旧标题）
+        # 组标题基名（动态改题走 tr，不解析旧标题）
         self._group_bases = {
             self.grp_correct: "正确 ✓",
             self.grp_missed: "漏检",
@@ -497,8 +509,8 @@ class ProjectReviewPage(QWidget):
         if not run_dir:
             self.lbl_hint.setText("该项目暂无训练记录；请先在训练平台完成训练")
             return
-        from ..training.project import load_project
         from ..i18n import tr
+        from ..training.project import load_project
 
         try:
             p = load_project(self.cmb_project.currentText())
@@ -578,7 +590,7 @@ class ProjectReviewPage(QWidget):
         self._stats = stats
         self._classes = classes
         self._weights = weights
-        # V0.7.4 二.2：按路径索引结果（双击渲染直接取用，零重推理）
+        # 按路径索引结果（双击渲染直接取用，零重推理）
         self._result_by_path = {str(r.get("path")): r for r in results}
         # 按本次模型任务口径调整组名/行可见性（stats.task 为准）
         self._apply_task_mode(str(stats.get("task") or "detection"),
@@ -699,7 +711,7 @@ class ProjectReviewPage(QWidget):
 
     def _open_image(self, item):
         """双击缩略图：有复盘结果时叠加渲染检测框（绿=过阈/红=被过滤），
-        无结果（未复盘/异常）退回系统看图。V0.7.4 bug-优化项二.2。"""
+        无结果（未复盘/异常）退回系统看图。"""
         path = str(item.data(Qt.UserRole))
         entry = getattr(self, "_result_by_path", {}).get(path)
         if entry is not None:
@@ -755,7 +767,7 @@ class _ThumbWorker(QThread):
                 batch = []
 
 
-from xccv.qt_slots import apply_auto_slot_module  # noqa: E402
+from xccv.qt_slots import apply_auto_slot_module
 
 apply_auto_slot_module(globals())
 

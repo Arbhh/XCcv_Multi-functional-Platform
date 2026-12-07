@@ -157,7 +157,7 @@ class AutoAnnotateDialog(QDialog):
         except Exception:  # noqa: BLE001  记忆失败不影响运行
             log.warning("自动标注偏好保存失败", exc_info=True)
         self._thread = _AnnotateThread(dict(
-            runner=auto_annotate.annotate_folder,
+            runner=auto_annotate.annotate_runner(),
             model_path=model_path, folder=folder,
             conf=float(self.conf_spin.value()), iou=float(self.iou_spin.value()),
             skip_annotated=self.skip_check.isChecked(),

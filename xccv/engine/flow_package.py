@@ -10,7 +10,7 @@ payload 布局：
 
 import json
 import struct
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 
 _MAGIC = b"XVAP"
@@ -148,10 +148,12 @@ def unpack_to_dir(path, max_total_bytes: int | None = None) -> tuple[dict, "Path
     out_dir = Path(path).parent / "流程模型"
     out_dir.mkdir(exist_ok=True)
     for name, data in models.items():
-        (out_dir / Path(name).name).write_bytes(data)
+        (out_dir / PureWindowsPath(name).name).write_bytes(data)
     for n in flow.get("nodes", []):
         props = n.setdefault("properties", {})
         for key, name in _model_refs(n):
-            props[key] = str(out_dir / Path(name).name)
+            # name 可能来自跨机 payload（Windows 反斜杠路径）——Linux 的
+            # Path 不认反斜杠，PureWindowsPath 才能取到真实 basename
+            props[key] = str(out_dir / PureWindowsPath(name).name)
     return flow, out_dir
 

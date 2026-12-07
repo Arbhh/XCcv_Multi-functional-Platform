@@ -313,7 +313,7 @@ class BatchThreadFormatTest(unittest.TestCase):
             self.assertEqual(len(payload["detections"]), 1)
 
 # == 来源模块：test_v044_fixes ==
-"""v0.4.4 修复测试（V0.4.3 回传批注）：输出目录选文件夹、蒙版收集全图输出、
+"""标注回传批注修复测试：输出目录选文件夹、蒙版收集全图输出、
 批量设置弹窗参数生效、检出名称可设置、下拉首项自动打开、测试平台传统流程模式。"""
 
 import json
