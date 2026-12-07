@@ -1,4 +1,4 @@
-# 图标生成脚本（tools/icons/，2026-12-02 迁出 xccv/assets）
+# 图标生成脚本（tools/icons/，自 xccv/assets 迁出）
 
 
 现行生成脚本（开发态运行，不随包分发）：

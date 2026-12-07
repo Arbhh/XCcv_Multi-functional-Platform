@@ -8,14 +8,19 @@
 实现：bat 只负责"找到系统 python → 启动本脚本"（薄入口）；本脚本承载全部逻辑——
 - GPU 探测：nvidia-smi 查询 显卡名/驱动版本/算力 → CUDA 家族；
 - torch 源选择：cu128（Blackwell/新驱动）/ cu126（其余 N 卡）/ cpu（无 N 卡或
-  驱动过旧）；ultralytics 8.4.7 上界约束 torch<2.10，默认固定 torch==2.9.1
-  + torchvision==0.24.1（与 CI / README / requirements.txt 版本矩阵一致）；
-- venv 创建于仓库根 venv/（env_check.py 已把它列为兜底候选）；
+  驱动过旧）；ultralytics 8.4.7 上界约束 torch<2.10，默认固定
+  torch==2.7.1 + torchvision==0.22.1（与 CI / README / requirements.txt
+  版本矩阵一致，单一真相源 tools/versions.json；2.9.1 线实测内存泄漏
+  与减速回归已回退固化）；
+- venv 创建于仓库根 venv-shell/（壳层组零 ML；env_check.py 已把它列为
+  兜底候选）；torch 全家只在 --engine-dir 指定的引擎环境安装；
 - 失败即停（exit 1），已完成的步骤不回滚，重跑可续。
 
 使用：python tools/setup_env.py [--root DIR] [--index NAME|URL] [--offline]
       [--torch VER] [--torchvision VER] [--venv-name NAME] [--skip-check]
-"""
+      [--engine-dir NAME] [--engine-only]
+      （install.bat 默认带 --engine-dir venv-engine：常规 venv 与引擎 venv
+       双环境一次装齐；--engine-only 只补建引擎环境）"""
 
 from __future__ import annotations
 
@@ -61,6 +66,11 @@ TORCH_INDEXES = {
     "cu126": _VERSIONS["torch_index_cu126"],
     "cpu": _VERSIONS["torch_index_cpu"],
 }
+# 各安装源对应的 wheel 本地版本段（PEP 440 local version）：
+# pytorch 官方源以 +cu128/+cpu 等本地段区分变体，显式钉住本地段可避免
+# pip 配置了 extra-index（镜像站等）时解析器按本地段字典序选错变体
+# （"+cpu" 字典序高于 "+cu128"，GPU 机静默装成 CPU 版 torch）。
+TORCH_LOCAL_SEGMENTS = {"cu128": "+cu128", "cu126": "+cu126", "cpu": "+cpu"}
 # cu12x 轮子经 CUDA 次版本兼容机制要求的最低 NVIDIA 驱动（12.0 家族基线）
 MIN_DRIVER_CU = 525
 # Blackwell（RTX 50 系，算力 sm_100/sm_120）必须 cu128 源
@@ -142,15 +152,28 @@ def neutralize_stale_qt5_runtime(venv_dir: Path) -> None:
               "（.stale-<版本> 后缀，可回滚）；Qt 将使用系统新版运行库")
 
 
-def verify_runtime_chain(venv_py: Path, root: Path, runner=None) -> None:
-    """安装终验：venv 解释器真实执行 import xccv → PyQt5 → torch。
+def verify_runtime_chain(venv_py: Path, root: Path, runner=None,
+                         with_torch: bool = True,
+                         engine: bool = False) -> None:
+    """安装终验：venv 解释器真实执行导入链（按环境类型）。
 
     「装完即用」的最后一道闸——pip 静默失败 / 旧运行库冲突 / 缺依赖在此
     暴露并给可操作指引，绝不报成功却装出用不了的环境。
+    - shell 环境（默认，with_torch=False）：import xccv → PyQt5 →
+      QtWebEngine——壳层去 torch 后的导入链；
+      with_torch=True 仅为过渡期兼容保留；
+    - engine 环境（engine=True）：import xccv → torch——引擎 venv 按依赖
+      组设计不装 PyQt5/QtWebEngine，验证不得要求 Qt。
     """
     _step("安装终验（真实导入链）")
-    code = ("import xccv, PyQt5.QtWidgets, PyQt5.QtWebEngineWidgets, torch; "
-            "print('OK', torch.__version__)")
+    if engine:
+        code = "import xccv, torch; print('OK engine', torch.__version__)"
+    elif with_torch:
+        code = ("import xccv, PyQt5.QtWidgets, PyQt5.QtWebEngineWidgets, torch; "
+                "print('OK', torch.__version__)")
+    else:
+        code = ("import xccv, PyQt5.QtWidgets, PyQt5.QtWebEngineWidgets; "
+                "print('OK shell')")
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
     env["QT_QPA_PLATFORM"] = "offscreen"
@@ -166,34 +189,43 @@ def verify_runtime_chain(venv_py: Path, root: Path, runner=None) -> None:
     if proc.returncode == 0 and out.startswith("OK"):
         print(f"[完成] 导入链验证通过（{out}）")
         return
-    lines = [(f"venv 解释器执行 import xccv + PyQt5 + torch 失败"
-              f"（退出码 {proc.returncode}）")]
+    if engine:
+        lines = [(f"引擎 venv 解释器执行 import xccv + torch 失败"
+                  f"（退出码 {proc.returncode}）")]
+    else:
+        lines = [f"venv 解释器执行导入链失败（退出码 {proc.returncode}）"]
     if err:
         lines.append("错误尾部: " + err.splitlines()[-1][:160])
-    if ("1114" in err or "c10" in err or "DLL load failed" in err):
+    if "1114" in err or "c10" in err or "DLL load failed" in err:
         lines.append("症状指向 VC++ 运行库冲突或过旧：请下载安装最新版 "
                      "https://aka.ms/vs/17/release/vc_redist.x64.exe "
                      "（Microsoft VC++ 2015-2022 Redistributable x64）后重跑 install.bat")
+    elif engine:
+        lines.append("多为引擎依赖组（requirements-engine.txt）不完整：重跑 "
+                     "python tools\\setup_env.py --engine-dir venv-engine "
+                     "--engine-only 续装")
     else:
         lines.append("多为依赖不完整或网络中断：重跑 install.bat 续装")
     _fail("安装终验未通过", lines)
 
 
 OFFLINE_GUIDE = """\
-离线安装指引（内网/无网机器）：
+离线安装指引（内网/无网机器，双 venv）：
   1. 在任一可联网的 Windows x64 机器（Python 3.11）执行：
        pip download -d wheels/ -r requirements.txt
+       pip download -d wheels/ -r requirements-engine.txt
        pip download -d wheels/ torch=={torch} torchvision=={tv} \
 --index-url {index}
   2. 把整个仓库目录与 wheels/ 目录一并拷贝到离线机；
   3. 在离线机仓库根执行：
-       python -m venv venv
-       venv\\Scripts\\python.exe -m pip install --no-index --find-links wheels/ \
-torch=={torch} torchvision=={tv}
-       venv\\Scripts\\python.exe -m pip install --no-index --find-links wheels/ \
--r requirements.txt
-  4. 写一行 venv 解释器路径到本目录 python_path.txt：
-       <仓库根>\\venv\\Scripts\\python.exe
+       python -m venv venv-shell
+       venv-shell\\Scripts\\python.exe -m pip install --no-index --find-links wheels/ -r requirements.txt
+       python -m venv venv-engine
+       venv-engine\\Scripts\\python.exe -m pip install --no-index --find-links wheels/ torch=={torch} torchvision=={tv}
+       venv-engine\\Scripts\\python.exe -m pip install --no-index --find-links wheels/ -r requirements-engine.txt
+  4. 写解释器路径：
+       <仓库根>\\venv-shell\\Scripts\\python.exe  -> python_path.txt
+       <仓库根>\\venv-engine\\Scripts\\python.exe -> python_engine_path.txt
   5. 双击 run_main.bat 启动主界面（或运行 tools\\env_check.py 体检）。
   详细说明见 docs/FAQ.md 与 README「安装」一节。
 """
@@ -233,8 +265,8 @@ def check_host_python() -> None:
     if sys.version_info < (3,):
         _fail("Python 版本过旧", [
             f"当前 {sys.version.split()[0]}，XCcv 需要 Python 3.11 x64",
-            "请到 https://www.python.org/downloads/ 安装 Python 3.11，"
-            "安装时勾选 Add python.exe to PATH，然后重跑安装器",
+            ("请到 https://www.python.org/downloads/ 安装 Python 3.11，"
+             "安装时勾选 Add python.exe to PATH，然后重跑安装器"),
         ])
     if sys.maxsize <= 2 ** 32:
         _fail("Python 是 32 位", [
@@ -244,15 +276,15 @@ def check_host_python() -> None:
         # 依赖矩阵按 Python 3.11 固定：onnxruntime 等包在更新的 Python 上
         # 没有安装包（3.13/3.14 装到依赖段必失败），非 3.11 宿主直接拦截
         _fail("宿主解释器必须为 Python 3.11", [
-            f"当前 {sys.version.split()[0]}；requirements.txt 的固定版本"
-            "按 Python 3.11 打包验证，更新的 Python 缺少对应安装包"
-            "（如 onnxruntime==1.19.2 在 3.13/3.14 上无 wheel），"
-            "装到依赖段必失败",
-            "请安装官方 Python 3.11（https://www.python.org/downloads/，"
-            "勾选 Add python.exe to PATH）后重跑 install.bat",
-            "已装 3.11 但未命中：命令行执行 `py -3.11 --version` 确认；"
-            "或把 3.11 的 python.exe 完整路径写入本目录 python_path.txt，"
-            "或设置环境变量 XCCV_PY 指向它",
+            (f"当前 {sys.version.split()[0]}；requirements.txt 的固定版本"
+             "按 Python 3.11 打包验证，更新的 Python 缺少对应安装包"
+             "（如 onnxruntime==1.19.2 在 3.13/3.14 上无 wheel），"
+             "装到依赖段必失败"),
+            ("请安装官方 Python 3.11（https://www.python.org/downloads/，"
+             "勾选 Add python.exe to PATH）后重跑 install.bat"),
+            ("已装 3.11 但未命中：命令行执行 `py -3.11 --version` 确认；"
+             "或把 3.11 的 python.exe 完整路径写入本目录 python_path.txt，"
+             "或设置环境变量 XCCV_PY 指向它"),
         ])
 
 
@@ -307,9 +339,9 @@ def select_torch_index(gpu: dict | None, override: str = "",
     parts = torch_version.split(".")
     if len(parts) < 2 or (int(parts[0]), int(parts[1])) >= ULTRALYTICS_TORCH_UPPER:
         _fail("torch 版本与 ultralytics 冲突", [
-            f"请求的 torch=={torch_version} 不满足 ultralytics 8.4.7 的"
-            "上界约束 torch<2.10",
-            "请使用默认版本矩阵：torch==2.9.1 + torchvision==0.24.1",
+            (f"请求的 torch=={torch_version} 不满足 ultralytics 8.4.7 的"
+             "上界约束 torch<2.10"),
+            "请使用默认版本矩阵：torch==2.7.1 + torchvision==0.22.1",
         ])
     if override:
         name = override.strip().lower()
@@ -325,14 +357,14 @@ def select_torch_index(gpu: dict | None, override: str = "",
                 f"{gpu['name']} 算力 sm_{cap}（Blackwell），必须 CUDA 12.8 源")
     if driver is not None and driver < MIN_DRIVER_CU:
         return ("cpu", TORCH_INDEXES["cpu"],
-                f"驱动 {driver} 过旧（cu12x 轮子需 ≥ {MIN_DRIVER_CU}），"
-                "先用 CPU 源；建议升级 NVIDIA 驱动后重跑换 CUDA 源")
+                (f"驱动 {driver} 过旧（cu12x 轮子需 ≥ {MIN_DRIVER_CU}），"
+                 "先用 CPU 源；建议升级 NVIDIA 驱动后重跑换 CUDA 源"))
     if driver is not None and driver >= 570:
         return ("cu128", TORCH_INDEXES["cu128"],
                 f"{gpu['name']}（驱动 {driver}），选最新 CUDA 12.8 源")
     return ("cu126", TORCH_INDEXES["cu126"],
-            f"{gpu['name']}（驱动 {driver}，算力 "
-            f"sm_{cap if cap is not None else '?'}），选 CUDA 12.6 源")
+            (f"{gpu['name']}（驱动 {driver}，算力 "
+             f"sm_{cap if cap is not None else '?'}），选 CUDA 12.6 源"))
 
 
 def _venv_python(venv_dir: Path) -> Path:
@@ -370,11 +402,11 @@ def ensure_venv(venv_dir: Path) -> Path:
                 venv_dir.rename(backup)
             except OSError as exc:
                 _fail("已有虚拟环境版本不符", [
-                    f"{venv_dir} 是 Python {ver[0]}.{ver[1]}，依赖矩阵按 "
-                    f"{HOST_PYTHON[0]}.{HOST_PYTHON[1]} 固定——直接复用"
-                    "会在依赖段失败",
-                    f"自动改名留档失败（{type(exc).__name__}: {exc}）："
-                    f"请手动删除或改名 {venv_dir} 后重跑 install.bat",
+                    (f"{venv_dir} 是 Python {ver[0]}.{ver[1]}，依赖矩阵按 "
+                     f"{HOST_PYTHON[0]}.{HOST_PYTHON[1]} 固定——直接复用"
+                     "会在依赖段失败"),
+                    (f"自动改名留档失败（{type(exc).__name__}: {exc}）："
+                     f"请手动删除或改名 {venv_dir} 后重跑 install.bat"),
                 ])
             print(f"[重建] 已有虚拟环境是 Python {ver[0]}.{ver[1]}（与矩阵 "
                   f"{HOST_PYTHON[0]}.{HOST_PYTHON[1]} 不符，疑为此前安装"
@@ -389,12 +421,12 @@ def ensure_venv(venv_dir: Path) -> Path:
         builder = venv.EnvBuilder(with_pip=True, clear=False)
         builder.create(str(venv_dir))
     except OSError as exc:
-        _fail("虚拟环境创建失败", [
-            f"{type(exc).__name__}: {exc}",
-            f"请确认 {venv_dir.parent} 目录可写（右键 属性 取消只读；"
-            "或把仓库移到有写权限的目录，如 D:\\XCcv），"
-            "杀毒软件拦截时添加目录白名单后重试",
-        ])
+            _fail("虚拟环境创建失败", [
+                f"{type(exc).__name__}: {exc}",
+                (f"请确认 {venv_dir.parent} 目录可写（右键 属性 取消只读；"
+                 "或把仓库移到有写权限的目录，如 D:\\XCcv），"
+                 "杀毒软件拦截时添加目录白名单后重试"),
+            ])
     if not py.is_file():
         _fail("虚拟环境创建失败", [
             f"未找到 {py}（venv 模块未产出解释器）",
@@ -439,24 +471,17 @@ def _run_pip(args: list, proxy_hint: str) -> None:
     _fail("依赖安装失败", lines)
 
 
-def install_dependencies(venv_py: Path, root: Path, index_url: str,
-                         torch_version: str, torchvision_version: str) -> None:
-    """两段安装：torch（按源固定版本）→ requirements.txt（不含 torch）。"""
-    _step(f"安装 PyTorch（torch=={torch_version} torchvision=={torchvision_version}）")
+def install_dependencies(venv_py: Path, root: Path) -> None:
+    """壳层依赖安装：requirements.txt（UI 壳层组，零 ML）。
+
+    壳层去 torch：torch 全家只在引擎环境安装
+    （install_engine_dependencies / setup_engine_venv）。
+    """
+    _step("安装壳层依赖（requirements.txt，UI 壳层组零 ML）")
     _run_pip([str(venv_py), "-m", "pip", "install", "--upgrade", "pip"],
              "pip 自升级失败一般不影响后续安装，可忽略后重跑")
     _run_pip([str(venv_py), "-m", "pip", "install",
-              f"torch=={torch_version}", f"torchvision=={torchvision_version}",
-              "--index-url", index_url],
-             "torch 安装包约 2~3 GB，低速网络建议改用离线安装（--offline 查看指引）")
-    _step("安装其余依赖（requirements.txt）")
-    req_cmd = [str(venv_py), "-m", "pip", "install",
-               "-r", str(root / "requirements.txt")]
-    cons = root / "constraints.txt"
-    if (cons.is_file() and torch_version == TORCH_VERSION
-            and torchvision_version == TORCHVISION_VERSION):
-        req_cmd += ["-c", str(cons)]
-    _run_pip(req_cmd,
+              "-r", str(root / "requirements.txt")],
              "无内网 PyPI 通道的机器请用离线安装（--offline 查看指引）")
 
 
@@ -469,6 +494,64 @@ def write_python_path(venv_py: Path, root: Path) -> None:
         _fail("python_path.txt 写入失败", [f"{type(exc).__name__}: {exc}",
                                           f"请确认 {root} 可写"])
     print(f"[完成] 已写入 {cfg} -> {venv_py}")
+
+
+def write_engine_python_path(venv_py: Path, root: Path) -> None:
+    """写 python_engine_path.txt（引擎 venv 解释器，双 venv 拆分）。
+
+    jobs 域任务子进程（训练/剪枝/加速导出）经 app_paths.engine_python()
+    读取本文件，运行于引擎环境（UI 壳层无需装 torch 全家）。
+    """
+    cfg = root / "python_engine_path.txt"
+    try:
+        cfg.write_text(str(venv_py) + "\n", encoding="utf-8")
+    except OSError as exc:
+        _fail("python_engine_path.txt 写入失败",
+              [f"{type(exc).__name__}: {exc}", f"请确认 {root} 可写"])
+    print(f"[完成] 已写入 {cfg} -> {venv_py}")
+
+
+def install_engine_dependencies(venv_py: Path, root: Path, index_url: str,
+                                torch_version: str, torchvision_version: str,
+                                local_segment: str = "") -> None:
+    """引擎 venv 依赖安装：torch 全家 + requirements-engine.txt。"""
+    _step(f"引擎环境安装 PyTorch（torch=={torch_version}{local_segment} "
+          f"torchvision=={torchvision_version}{local_segment}）")
+    _run_pip([str(venv_py), "-m", "pip", "install", "--upgrade", "pip"],
+             "pip 自升级失败一般不影响后续安装，可忽略后重跑")
+    _run_pip([str(venv_py), "-m", "pip", "install",
+              f"torch=={torch_version}{local_segment}",
+              f"torchvision=={torchvision_version}{local_segment}",
+              "--index-url", index_url],
+             "torch 安装包约 2~3 GB，低速网络建议改用离线安装")
+    _step("安装引擎依赖组（requirements-engine.txt）")
+    _run_pip([str(venv_py), "-m", "pip", "install",
+              "-r", str(root / "requirements-engine.txt")],
+             "无内网 PyPI 通道的机器请用离线安装指引")
+
+
+def setup_engine_venv(root: Path, engine_dir: str, index_url: str,
+                      torch_version: str, torchvision_version: str,
+                      local_segment: str = "") -> Path:
+    """创建独立引擎 venv（双 venv 拆分）：torch 全家 + 引擎依赖组。
+
+    与 shell 环境无关（shell 流程照旧）；完成后写 python_engine_path.txt，
+    jobs 域任务子进程即运行于引擎环境（app_paths.engine_python() 解析）。
+    返回引擎 venv 解释器路径（供安装终验）。
+    """
+    print("=" * 62)
+    print("引擎环境安装（双 venv 拆分）")
+    print("=" * 62)
+    engine_py = ensure_venv(root / engine_dir.strip('"').rstrip('\\'))
+    install_engine_dependencies(engine_py, root, index_url,
+                                torch_version, torchvision_version,
+                                local_segment)
+    write_engine_python_path(engine_py, root)
+    print("")
+    print(f"引擎环境就绪：{engine_py}")
+    print("jobs 任务子进程（训练/剪枝/加速导出）将运行于本环境"
+          "（app_paths.engine_python 解析 python_engine_path.txt）。")
+    return engine_py
 
 
 def run_env_check(root: Path) -> None:
@@ -500,8 +583,9 @@ def main(argv: list | None = None) -> int:
                     "依赖安装 / 环境体检）")
     ap.add_argument("--root", default=str(ROOT_DEFAULT),
                     help="仓库根目录（默认为本脚本上级目录）")
-    ap.add_argument("--venv-name", default="venv",
-                    help="虚拟环境目录名（默认 venv，置于仓库根）")
+    ap.add_argument("--venv-name", default="venv-shell",
+                    help="壳层虚拟环境目录名（默认 venv-shell，置于仓库根；"
+                         "壳层去 torch——torch 全家在引擎环境）")
     ap.add_argument("--index", default="",
                     help="torch 安装源：cu128 / cu126 / cpu 或完整 URL"
                          "（缺省按 GPU 自动选择）")
@@ -511,6 +595,14 @@ def main(argv: list | None = None) -> int:
                     help=f"torchvision 版本（默认 {TORCHVISION_VERSION}）")
     ap.add_argument("--offline", action="store_true",
                     help="只打印离线安装指引，不做任何安装动作")
+    ap.add_argument("--engine-dir", default="",
+                    help="创建独立引擎 venv（双 venv 拆分，install.bat 默认"
+                         "随装）：目录置于仓库根，装 torch 全家 + "
+                         "requirements-engine.txt，写 python_engine_path.txt；"
+                         "jobs 任务子进程（训练/剪枝/加速导出）运行于该环境")
+    ap.add_argument("--engine-only", action="store_true",
+                    help="只安装引擎环境（跳过常规 venv 安装）——为已有安装"
+                         "补建引擎环境时使用，需与 --engine-dir 同跑")
     ap.add_argument("--skip-check", action="store_true",
                     help="最后不运行 env_check.py 体检")
     args = ap.parse_args(argv)
@@ -539,6 +631,9 @@ def main(argv: list | None = None) -> int:
         print_offline_guide(index_name)
         return 0
 
+    # 双 venv 拆分：--engine-dir 默认随常规安装一并创建引擎环境（install.bat
+    # 薄入口直接带上该参数）；--engine-only 跳过常规安装，只为已有安装补建
+    # 引擎环境。jobs 任务子进程经 app_paths.engine_python() 自动运行于引擎环境。
     gpu = None
     if not args.index:
         _step("GPU 探测")
@@ -551,20 +646,30 @@ def main(argv: list | None = None) -> int:
                   f"算力 sm_{gpu.get('compute_cap')}")
     index_name, index_url, reason = select_torch_index(
         gpu, args.index, args.torch)
-    print(f"[torch 源] {index_name} -> {index_url}")
+    segment = TORCH_LOCAL_SEGMENTS.get(index_name, "")
+    print(f"[torch 源] {index_name} -> {index_url}"
+          + (f"（wheel 本地段 {segment}）" if segment else ""))
     if not args.index:
         print(f"（选择原因：{reason}）")
 
-    venv_py = ensure_venv(root / args.venv_name)
-    install_dependencies(venv_py, root, index_url,
-                         args.torch, args.torchvision)
-    _step("处置 PyQt5 自带旧版运行库")
-    neutralize_stale_qt5_runtime(root / args.venv_name)
-    write_python_path(venv_py, root)
+    engine_py: Path | None = None
+    if not args.engine_only:
+        venv_py = ensure_venv(root / args.venv_name)
+        install_dependencies(venv_py, root)
+        _step("处置 PyQt5 自带旧版运行库")
+        neutralize_stale_qt5_runtime(root / args.venv_name)
+        write_python_path(venv_py, root)
+    if args.engine_dir:
+        engine_py = setup_engine_venv(root, args.engine_dir, index_url,
+                                      args.torch, args.torchvision, segment)
     if not args.skip_check:
-        verify_runtime_chain(venv_py, root)
+        if not args.engine_only:
+            # 壳层去 torch：导入链不得要求 torch
+            verify_runtime_chain(venv_py, root, with_torch=False)
+        if engine_py is not None:
+            verify_runtime_chain(engine_py, root, engine=True)
         run_env_check(root)
-    print("")
+    print()
     print("全部完成：双击 run_main.bat 打开主界面；权重可按需运行")
     print("  python tools\\download_weights.py --list   查看并补齐。")
     return 0

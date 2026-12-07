@@ -12,6 +12,13 @@ Windows 上单进程连跑全套 Qt 测试会撞 Win32 计时器/资源表上限
 
 任一模块失败时进程退出码为 1，并在末尾汇总失败清单。
 
+双 venv 路由：模块在当前解释器失败且输出命中 ML 依赖缺失签名
+（torch/ultralytics/timm 等 ModuleNotFoundError）时，自动用引擎解释器
+（app_paths.engine_python()）重试一次——壳层 venv 无 torch（拆分后
+的新装环境）也能跑纯引擎模块。需 Qt+ML 组合的模块在两端都缺依赖时会
+失败并给出组合环境提示（CI 单组合环境与开发 venv 不受影响）；带
+skipUnless 守卫的模块在缺依赖解释器上按设计跳过（CI 组合环境真实覆盖）。
+
 残留守卫：运行前后比对 python 进程差集——新增进程逐条报告身份；新增且
 命中推理服务签名（xccv.service.main 拉起形态 / 打包态服务 exe）的先做
 孤儿判定：父进程已死才清理（测试遗留），父进程存活的视为用户侧服务仅
@@ -19,6 +26,7 @@ Windows 上单进程连跑全套 Qt 测试会撞 Win32 计时器/资源表上限
 """
 import argparse
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -27,6 +35,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TIMEOUT_S = 1800
+
+# ML 依赖缺失签名（双 venv 路由的触发条件；sklearn/scikit 系是
+# 引擎组依赖，缺失同样只在引擎环境可解）
+_ML_IMPORT_FAIL = re.compile(
+    r"No module named '(torch|torchvision|ultralytics|timm|anomalib|"
+    r"transformers|torch_pruning|onnxruntime|openvino|sklearn|skimage)'")
 
 # 子进程统一环境（本地与 CI 同一前提，随运行器自动带齐，无需手工设置）：
 # - PYTHONIOENCODING：Windows runner 控制台为 cp1252，子进程 print 中文即
@@ -199,25 +213,69 @@ def discover_modules() -> list[str]:
     return mods
 
 
-def run_one(module: str, cov: bool = False) -> tuple[bool, str]:
-    """子进程跑单个测试模块，返回 (是否通过, 输出尾部)。"""
-    cmd = [sys.executable, "-m", "unittest", module, "-v"]
-    if cov:
-        # 并行模式（-p）：每模块一份 .coverage.<host>.<pid>，末尾 combine
-        cmd = [sys.executable, "-m", "coverage", "run", "-p",
-               "-m", "unittest", module, "-v"]
+def _engine_py() -> str | None:
+    """引擎解释器（与当前解释器不同时才启用双 venv 失败重试路由）。"""
     try:
-        proc = subprocess.run(cmd, cwd=str(ROOT), capture_output=True,
+        sys.path.insert(0, str(ROOT))
+        from xccv.app_paths import engine_python
+    except Exception:  # noqa: BLE001  引擎指针解析失败即禁用重试路由
+        return None
+    py = engine_python()
+    try:
+        if py and Path(py).is_file() \
+                and Path(py).resolve() != Path(sys.executable).resolve():
+            return py
+    except OSError:
+        return None
+    return None
+
+
+def run_one(module: str, cov: bool = False,
+            exe: str | None = None) -> tuple[bool, str, bool]:
+    """子进程跑单个测试模块，返回 (是否通过, 输出尾部, 是否引擎重试)。
+
+    双 venv 路由：当前解释器失败且输出命中 ML 依赖缺失签名时，换引擎
+    解释器重试一次（引擎环境可解 torch/ultralytics 等依赖）。
+    """
+    def _run(interpreter: str) -> subprocess.CompletedProcess:
+        cmd = [interpreter, "-m", "unittest", module, "-v"]
+        if cov:
+            # 并行模式（-p）：每模块一份 .coverage.<host>.<pid>，末尾 combine
+            cmd = [interpreter, "-m", "coverage", "run", "-p",
+                   "-m", "unittest", module, "-v"]
+        return subprocess.run(cmd, cwd=str(ROOT), capture_output=True,
                               text=True, timeout=TIMEOUT_S, env=_child_env(),
                               encoding="utf-8", errors="replace")
+
+    def _tail(proc: subprocess.CompletedProcess) -> str:
+        return "\n".join((proc.stdout or "").splitlines()[-6:] +
+                         (proc.stderr or "").splitlines()[-20:])
+
+    retried = False
+    try:
+        proc = _run(exe or sys.executable)
     except subprocess.TimeoutExpired:
-        return False, f"TIMEOUT after {TIMEOUT_S}s"
+        return False, f"TIMEOUT after {TIMEOUT_S}s", retried
+    if proc.returncode != 0 and exe is None:
+        out = (proc.stdout or "") + (proc.stderr or "")
+        if _ML_IMPORT_FAIL.search(out):
+            eng = _engine_py()
+            if eng is not None:
+                retried = True
+                try:
+                    proc = _run(eng)
+                except subprocess.TimeoutExpired:
+                    return False, (f"TIMEOUT after {TIMEOUT_S}s"
+                                   "（引擎解释器重试）"), retried
+                if proc.returncode != 0 \
+                        and "No module named 'PyQt5'" in \
+                        ((proc.stdout or "") + (proc.stderr or "")):
+                    tail = _tail(proc) + \
+                        "\n      [提示] 该模块需 Qt+ML 组合环境：本地开发 venv" \
+                        "（含 torch）或 CI 组合解释器运行"
+                    return False, tail, retried
     ok = proc.returncode == 0
-    # 失败时多带一些上下文，便于不进 CI 控制台也能定位（stdout 尾 6 行 +
-    # stderr 尾 20 行）
-    tail = "\n".join((proc.stdout or "").splitlines()[-6:] +
-                     (proc.stderr or "").splitlines()[-20:])
-    return ok, tail
+    return ok, _tail(proc), retried
 
 
 def coverage_gate(fail_under: float) -> int:
@@ -271,10 +329,11 @@ def main() -> int:
     try:
         for i, m in enumerate(mods, 1):
             t0 = time.monotonic()
-            ok, tail = run_one(m, cov=args.cov)
+            ok, tail, retried = run_one(m, cov=args.cov)
             durations[m] = time.monotonic() - t0
             mark = "PASS" if ok else "FAIL"
-            print(f"[{i}/{len(mods)}] {mark}  {m} ({durations[m]:.1f}s)",
+            note = "（引擎解释器重试）" if retried else ""
+            print(f"[{i}/{len(mods)}] {mark}{note}  {m} ({durations[m]:.1f}s)",
                   flush=True)
             if not ok:
                 failed.append(m)

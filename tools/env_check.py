@@ -26,6 +26,7 @@ CANDIDATES = [
     ("python_path.txt", cfg_value, []),
     ("PATH 中的 python", shutil.which("python") or "", []),
     ("py 启动器（-3）", shutil.which("py") or "", ["-3"]),
+    ("本目录 venv-shell（可选）", str(ROOT / "venv-shell" / "Scripts" / "python.exe"), []),
     ("本目录 venv（可选）", str(ROOT / "venv" / "Scripts" / "python.exe"), []),
     ("本目录 .venv（可选）", str(ROOT / ".venv" / "Scripts" / "python.exe"), []),
 ]

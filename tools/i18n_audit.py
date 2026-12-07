@@ -101,6 +101,80 @@ def audit() -> dict:
     }
 
 
+def webapp_audit() -> dict | None:
+    """webapp 前端文案对账（report-only）：源码 t('键') 与 zh/en 资源表互查。
+
+    - A'：源码引用了 zh 资源表没有的键（页面将显示键名原文）；
+    - B'：zh/en 资源表键集不一致（英文回退中文）；
+    - en 残留中文值单列（语言名等本名除外）。
+    """
+    import re
+
+    src_dir = os.path.join(ROOT, "webapp", "src")
+    loc_dir = os.path.join(ROOT, "webapp", "locales")
+    if not os.path.isdir(src_dir) or not os.path.isdir(loc_dir):
+        return None
+    resources: dict = {}
+    for lang in ("zh", "en"):
+        d = os.path.join(loc_dir, lang)
+        if os.path.isdir(d):
+            for name in sorted(os.listdir(d)):
+                if name.endswith(".json"):
+                    with open(os.path.join(d, name), encoding="utf-8") as fh:
+                        resources[f"{lang}:{name[:-5]}"] = json.load(fh)
+
+    def lookup(table: dict, key: str):
+        cur = table
+        for part in key.split("."):
+            if not isinstance(cur, dict) or part not in cur:
+                return None
+            cur = cur[part]
+        return cur
+
+    pattern = re.compile(r"\bt\(\s*'([^'`$]+)'")
+    missing: dict = {}
+    sites = 0
+    for dp, dn, fn in os.walk(src_dir):
+        dn[:] = [d for d in dn if d not in SKIP_DIRS and d != "node_modules"]
+        for f in fn:
+            if not f.endswith((".ts", ".tsx")):
+                continue
+            rel = os.path.relpath(os.path.join(dp, f), ROOT).replace("\\", "/")
+            default_ns = "testing" if "/pages/testing/" in rel else "common"
+            with open(os.path.join(dp, f), encoding="utf-8",
+                      errors="replace") as fh:
+                text = fh.read()
+            for m in pattern.finditer(text):
+                raw = m.group(1)
+                ns, key = raw.split(":", 1) if ":" in raw else (default_ns, raw)
+                sites += 1
+                if lookup(resources.get(f"zh:{ns}"), key) is None:
+                    missing[f"{ns}:{key}"] = rel
+    parity: dict = {}
+    cjk_en: dict = {}
+    bad_brace: list = []
+    brace_re = re.compile(r"(?<!\{)\{[a-z0-9_]+\}(?!\})")
+    for ns in sorted({k.split(":", 1)[1] for k in resources if k.startswith("zh:")}):
+        zh_keys = set(resources.get(f"zh:{ns}", {}))
+        en_table = resources.get(f"en:{ns}", {})
+        only_zh = sorted(zh_keys - set(en_table))
+        only_en = sorted(set(en_table) - zh_keys)
+        if only_zh or only_en:
+            parity[ns] = {"only_zh": only_zh, "only_en": only_en}
+        for k, v in en_table.items():
+            if isinstance(v, str) and re.search(r"[\u4e00-\u9fff]", v):
+                cjk_en[f"{ns}:{k}"] = v
+        # 占位符格式防线：i18next 只认 {{x}}，单花括号运行时原样露出
+        # （教训：unit.ms 曾写成 "{n} ms"，单图推理耗时显示为 "unit.ms"）
+        for lang in ("zh", "en"):
+            table = resources.get(f"{lang}:{ns}", {})
+            for k, v in table.items():
+                if isinstance(v, str) and brace_re.search(v):
+                    bad_brace.append(f"{lang}:{ns}:{k}={v}")
+    return {"sites": sites, "missing": missing, "parity": parity,
+            "cjk_en": cjk_en, "bad_brace": bad_brace}
+
+
 def main() -> int:
     # 报告含中文；Windows 控制台默认代码页（cp1252 等）打印即
     # UnicodeEncodeError（CI 实测），统一 UTF-8 输出
@@ -151,6 +225,23 @@ def main() -> int:
     print("C 类 TABLE 未引用键:", len(r["unused_keys"]))
     for k in r["unused_keys"][:args.top]:
         print("   C", repr(k[:60]))
+
+    w = webapp_audit()
+    if w is not None:
+        print("== webapp 前端对账（webapp/src ↔ locales/zh|en）==")
+        print("t() 站点:", w["sites"])
+        print("A' 源码缺 zh 键:", len(w["missing"]))
+        for k, rel in sorted(w["missing"].items()):
+            print("   A'", k, "@", rel)
+        print("B' zh/en 键集不一致:", len(w["parity"]))
+        for ns, diff in w["parity"].items():
+            print("   B'", ns, "only_zh:", diff["only_zh"], "only_en:", diff["only_en"])
+        print("en 残留中文值:", len(w["cjk_en"]))
+        for k, v in sorted(w["cjk_en"].items()):
+            print("   en", k, "=", v[:60])
+        print("C' 单花括号占位符（i18next 只认 {{x}}）:", len(w["bad_brace"]))
+        for item in sorted(w["bad_brace"]):
+            print("   C'", item[:100])
 
     if args.out:
         with io.open(args.out, "w", encoding="utf-8") as fh:

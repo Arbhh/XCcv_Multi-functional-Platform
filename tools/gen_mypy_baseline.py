@@ -26,8 +26,13 @@ _LINE_RE = re.compile(
 
 
 def current_violations() -> Counter:
+    # mypy 存量错误 exit 1 是常态（报告制）——不能 check=True
     r = subprocess.run([sys.executable] + CMD, cwd=ROOT, capture_output=True,
-                       text=True, encoding="utf-8", errors="replace", check=True)
+                       text=True, encoding="utf-8", errors="replace",
+                       check=False)
+    if r.returncode not in (0, 1):
+        raise SystemExit(f"mypy 运行失败（exit {r.returncode}）："
+                         f"{(r.stderr or '')[-600:]}")
     counter: Counter = Counter()
     for line in (r.stdout or "").splitlines():
         m = _LINE_RE.match(line.strip())

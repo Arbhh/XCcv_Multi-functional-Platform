@@ -1,0 +1,17 @@
+{
+  "note": "双栈纪律：冻结 Qt 页顶类/顶层函数名基线（新功能禁进冻结页——落 Web 载体；只修不改、只减不增；有意扩基线跑 python tools\\policy_lint.py --update-frozen）",
+  "pages": {
+    "xccv/testing/testing_window.py": {
+      "classes": [
+        "_ModelLoadThread",
+        "_BatchThread",
+        "_ImageView",
+        "TestingWindow"
+      ],
+      "functions": [
+        "latest_weights",
+        "main"
+      ]
+    }
+  }
+}
