@@ -1,0 +1,113 @@
+"""系统命令：宿主自举、界面偏好（语言/主题）、文件选择与系统打开。"""
+
+import json
+import logging
+import os
+import sys
+from pathlib import Path
+
+from ...app_paths import app_root, engine_python
+from ..catalog import all_specs, command
+from ..errors import BridgeError
+
+log = logging.getLogger(__name__)
+
+_LANG_FILE = ("platform_data", "ui_lang.json")
+_PREFS_FILE = ("platform_data", "ui_prefs.json")
+
+
+def _read_json(*parts) -> dict:
+    try:
+        data = json.loads(app_root().joinpath(*parts).read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def read_lang() -> str:
+    """界面语言偏好（全平台共享文件；直读不缓存，其他进程的切换即时可见）。"""
+    v = _read_json(*_LANG_FILE).get("lang")
+    return v if v in ("zh", "en") else "zh"
+
+
+def read_theme() -> str:
+    """界面主题：环境变量钉死优先，其次偏好文件，缺省浅色。"""
+    env = os.environ.get("XCCV_THEME")
+    if env in ("light", "dark"):
+        return env
+    t = _read_json(*_PREFS_FILE).get("theme")
+    return t if t in ("light", "dark") else "light"
+
+
+def _write_prefs(key: str, value) -> None:
+    path = app_root().joinpath(*_PREFS_FILE)
+    merged = _read_json(*_PREFS_FILE)
+    merged[key] = value
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(merged, ensure_ascii=False, indent=2),
+                    encoding="utf-8")
+
+
+@command("system.bootstrap", desc="宿主自举：语言/主题/版本/宿主形态/命令清单")
+def system_bootstrap(be, args):
+    from ... import __version__
+
+    engine = engine_python()
+    return {
+        "lang": read_lang(),
+        "theme": read_theme(),
+        "version": __version__,
+        "host": be.host,
+        "app_root": str(app_root()),
+        "engine_python": engine,
+        "engine_ready": Path(engine).is_file(),
+        "platform": sys.platform,
+        "commands": [s.name for s in all_specs()],
+    }
+
+
+@command("system.set_lang", required=("lang",), desc="切换界面语言（全平台共享偏好）")
+def system_set_lang(be, args):
+    lang = args.get("lang")
+    if lang not in ("zh", "en"):
+        raise BridgeError("bad_args", "语言须为 zh 或 en")
+    from ...i18n import set_lang
+
+    set_lang(lang)
+    be.publish("system.language", {"lang": lang})
+    return {"lang": lang}
+
+
+@command("system.set_theme", required=("theme",), desc="切换界面主题（全平台共享偏好）")
+def system_set_theme(be, args):
+    theme = args.get("theme")
+    if theme not in ("light", "dark"):
+        raise BridgeError("bad_args", "主题须为 light 或 dark")
+    _write_prefs("theme", theme)   # 桌面端各窗口经偏好文件监听同步切换
+    be.publish("system.theme", {"theme": theme})
+    return {"theme": theme}
+
+
+@command("system.pick_dir", optional=("title", "path"), gui=True,
+         desc="选择文件夹（界面线程，由宿主提供对话框）")
+def system_pick_dir(be, args):
+    raise BridgeError("unsupported", "当前宿主不支持选择文件夹")
+
+
+@command("system.pick_file", optional=("kind", "path"), gui=True,
+         desc="选择文件：kind=weights 权重/流程包 | image 图片 | flow 流程文件")
+def system_pick_file(be, args):
+    raise BridgeError("unsupported", "当前宿主不支持选择文件")
+
+
+@command("system.open_path", required=("path",), gui=True,
+         desc="用系统默认程序打开文件/文件夹")
+def system_open_path(be, args):
+    raise BridgeError("unsupported", "当前宿主不支持该操作")
+
+
+@command("system.reveal_path", required=("path",), gui=True,
+         desc="在系统文件管理器中定位文件（打开文件所在位置）")
+def system_reveal_path(be, args):
+    raise BridgeError("unsupported", "当前宿主不支持该操作")
+
