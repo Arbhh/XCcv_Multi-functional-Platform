@@ -16,7 +16,7 @@
 
 # 深度学习框架与训练框架
 ultralytics==8.4.7
-onnxruntime==1.19.2
+onnxruntime==1.32.0
 # OpenVINO 推理后端：.ovir 加速模型的加载与导出。导出链只在本环境运行
 # （加速导出为引擎子进程），CPU 即可导出，故列为默认依赖
 openvino==2026.4.1
