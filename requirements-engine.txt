@@ -19,7 +19,7 @@ ultralytics==8.4.7
 onnxruntime==1.19.2
 # OpenVINO 推理后端：.ovir 加速模型的加载与导出。导出链只在本环境运行
 # （加速导出为引擎子进程），CPU 即可导出，故列为默认依赖
-openvino==2026.4.1
+openvino==2026.5.0
 # TensorRT 运行库（.engine 导出/加载）为可选外部依赖，不随仓库分发；需要时
 # 装进本环境：<引擎环境>\Scripts\pip install tensorrt，或设置 TENSORRT_DIR
 # 指向含 nvinfer_10.dll 的目录
