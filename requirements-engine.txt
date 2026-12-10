@@ -37,7 +37,7 @@ pycocotools==2.0.11
 # 少样本异常检测（CIF / SubspaceAD）
 timm==1.0.31
 scikit-learn==1.9.1
-anomalib==2.7.0
+anomalib==2.8.0
 transformers==5.23.0
 
 # 模型工具（结构化剪枝 / TensorRT 导出的 ONNX 中间产物）
