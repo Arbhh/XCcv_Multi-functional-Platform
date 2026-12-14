@@ -18,7 +18,7 @@ opencv-python==4.11.0.86
 Pillow==13.0.0
 imgviz==2.1.0
 natsort==8.4.0
-PyYAML==6.0.3
+PyYAML==6.0.4
 
 # 可视化（训练平台分布/混淆矩阵画布、测试平台阈值曲线）
 pycocotools==2.0.11
