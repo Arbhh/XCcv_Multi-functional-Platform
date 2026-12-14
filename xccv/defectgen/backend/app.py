@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import logging
+
 log = logging.getLogger(__name__)
 import base64
 import glob
@@ -31,14 +32,23 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
-from fastapi import Request
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .composite import (b64_to_img, encode_image, img_to_b64, jitter_instances,
-                        materialize_instances, render_scene, to_bgra)
+from ...engine import image_limits
+from ...engine.image_limits import ImageLimitError
+from .composite import (
+    b64_to_img,
+    encode_image,
+    img_to_b64,
+    jitter_instances,
+    materialize_instances,
+    render_scene,
+    to_bgr,
+    to_bgra,
+)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -59,7 +69,19 @@ except Exception:  # 包上下文异常时按源码布局回推引擎权重目�
                                "sam")
 IMG_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp")
 
+# 上传护栏（对齐推理服务口径的可配置上限；更大图集走目录模式）
+_DEFECT_MAX_FILES = int(os.environ.get("XCCV_DEFECTGEN_MAX_FILES", "1000"))
+_DEFECT_MAX_PIXELS = int(os.environ.get("XCCV_DEFECTGEN_MAX_PIXELS", "50000000"))
+_DEFECT_MAX_TOTAL_MB = int(os.environ.get("XCCV_DEFECTGEN_MAX_TOTAL_MB", "2048"))
+
 app = FastAPI(title="Defect Augment Studio", version="1.1")
+
+
+@app.exception_handler(ImageLimitError)
+async def _image_limit_handler(request: Request, exc: ImageLimitError):
+    """解码前像素/体积超限：统一 413（前端按错误提示展示）。"""
+    return JSONResponse(status_code=413,
+                        content={"ok": False, "message": str(exc)})
 
 
 @app.middleware("http")
@@ -293,6 +315,7 @@ async def api_extract(file: UploadFile = File(...),
                       shrink: int = Form(0),
                       feather: float = Form(0.0)):
     data = await file.read()
+    image_limits.check_bytes(data, max_pixels=_DEFECT_MAX_PIXELS)
     img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     if img is None:
         raise HTTPException(400, "图像解码失败")
@@ -335,6 +358,7 @@ async def api_extract(file: UploadFile = File(...),
 async def api_decode_image(request: Request):
     """浏览器解不了的格式（TIFF/16 位等）转 8 位 PNG。"""
     data = await request.body()
+    image_limits.check_bytes(data, max_pixels=_DEFECT_MAX_PIXELS)
     img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_UNCHANGED)
     if img is None:
         raise HTTPException(400, "图像解码失败")
@@ -374,9 +398,7 @@ class PoissonPreviewReq(BaseModel):
 
 @app.post("/api/poisson_preview")
 async def api_poisson_preview(req: PoissonPreviewReq):
-    target = b64_to_img(req.target_b64)
-    if target.ndim == 3 and target.shape[2] == 4:
-        target = cv2.cvtColor(target, cv2.COLOR_BGRA2BGR)
+    target = to_bgr(b64_to_img(req.target_b64))   # 灰度/16 位统一归一
     layer = to_bgra(b64_to_img(req.layer_b64))
     inst = {"blend": "poisson", "blend_flag": req.blend_flag,
             "feather_radius": req.feather_radius, "opacity": req.opacity,
@@ -384,7 +406,7 @@ async def api_poisson_preview(req: PoissonPreviewReq):
             "harmonize_ring": req.harmonize_ring,
             "_origin": [int(req.origin[0]), int(req.origin[1])]}
     notes: list = []
-    from .composite import blend_poisson, blend_direct_or_feather, harmonize_layer
+    from .composite import blend_direct_or_feather, blend_poisson, harmonize_layer
     if inst["harmonize"] != "off":
         harmonize_layer(target, layer, inst)   # 预览同样先协调后融合
     canvas = target.astype(np.float32)
@@ -514,11 +536,7 @@ async def api_instance_preview(req: InstancePreviewReq):
     exp_len = req.w * req.h * 4
     if req.w <= 0 or req.h <= 0 or exp_len != len(base64.b64decode(req.rgba_raw_b64)):
         raise HTTPException(400, "rgba 尺寸与数据不匹配")
-    target = b64_to_img(req.target_b64)
-    if target.ndim == 3 and target.shape[2] == 4:
-        target = cv2.cvtColor(target, cv2.COLOR_BGRA2BGR)
-    if target.ndim == 2:
-        target = cv2.cvtColor(target, cv2.COLOR_GRAY2BGR)
+    target = to_bgr(b64_to_img(req.target_b64))   # 灰度/16 位统一归一
     rgba = np.frombuffer(base64.b64decode(req.rgba_raw_b64), np.uint8).reshape(
         req.h, req.w, 4)[:, :, [2, 1, 0, 3]]           # RGBA → BGRA
     inst = dict(req.instance)
@@ -547,11 +565,7 @@ async def api_scene_preview(req: ScenePreviewReq):
     逐实例补丁预览只把该实例合成到原背景上，补丁矩形内会覆盖掉其它实例，
     多缺陷场景下"预览与导出不符"。整场景预览把全部实例一起合成，结果与
     导出（view 分辨率）逐像素一致。"""
-    target = b64_to_img(req.target_b64)
-    if target.ndim == 3 and target.shape[2] == 4:
-        target = cv2.cvtColor(target, cv2.COLOR_BGRA2BGR)
-    if target.ndim == 2:
-        target = cv2.cvtColor(target, cv2.COLOR_GRAY2BGR)
+    target = to_bgr(b64_to_img(req.target_b64))   # 灰度/16 位统一归一
     assets: dict = {}
     instances: list = []
     for i, it in enumerate(req.items):
@@ -583,9 +597,7 @@ async def api_placement_map(req: PlacementReq):
     参考图像合成领域的物体放置评估思想（OPA 等，见 bcmi/Awesome-Image-Composition / Libcom），
     确定性实现：Sobel 梯度能量 → 高斯平滑 → 归一化反转 → jet 热力图 + 平滑热点 top-K。
     """
-    target = b64_to_img(req.target_b64)
-    if target.ndim == 3 and target.shape[2] == 4:
-        target = cv2.cvtColor(target, cv2.COLOR_BGRA2BGR)
+    target = to_bgr(b64_to_img(req.target_b64))   # 灰度/16 位统一归一
     th, tw = target.shape[:2]
     scale = min(1.0, 256.0 / max(th, tw))
     small = cv2.resize(target, (int(tw * scale), int(th * scale)),
@@ -657,9 +669,7 @@ class CompositeReq(BaseModel):
 
 @app.post("/api/composite")
 async def api_composite(req: CompositeReq):
-    target = b64_to_img(req.target_b64)
-    if target.ndim == 3 and target.shape[2] == 4:
-        target = cv2.cvtColor(target, cv2.COLOR_BGRA2BGR)
+    target = to_bgr(b64_to_img(req.target_b64))   # 灰度/16 位统一归一
     assets = {aid: to_bgra(b64_to_img(a.rgba_b64)) for aid, a in req.assets.items()}
     notes: list = []
     out = render_scene(target, assets, [i.model_dump() for i in req.instances], notes)
@@ -852,14 +862,18 @@ def _run_batch(job_id: str, req: BatchReq):
 
             def load(idx, _paths=paths):
                 p = _paths[idx]
+                image_limits.check_file(p, max_pixels=_DEFECT_MAX_PIXELS)
                 return cv2.imdecode(np.fromfile(p, dtype=np.uint8), cv2.IMREAD_COLOR), os.path.basename(p)
         else:
-            items = [(b64_to_img(f["b64"]), _sanitize_upload_name(f.get("name")))
+            # 惰性解码——此前全部前置 b64_to_img（500 张 4K 解码态
+            # 12GB+ 常驻）；逐张解码，处理完即释放，峰值仅单图
+            items = [(f.get("b64") or "", _sanitize_upload_name(f.get("name")))
                      for f in req.background.get("files", [])]
-            paths = [b for _img, b in items]
+            paths = [b for _b64, b in items]
 
             def load(idx, _items=items):
-                return _items[idx]
+                img = b64_to_img(_items[idx][0])
+                return img, _items[idx][1]
         os.makedirs(req.output_dir, exist_ok=True)
         job["total"] = len(paths)
         base_instances = [i.model_dump() for i in req.instances]
@@ -874,6 +888,10 @@ def _run_batch(job_id: str, req: BatchReq):
                 img, bname = load(i)
                 if img is None:
                     raise ValueError("解码失败")
+                px = int(img.shape[0]) * int(img.shape[1])
+                if px > _DEFECT_MAX_PIXELS:
+                    raise ValueError(
+                        f"图像像素 {px} 超单图上限 {_DEFECT_MAX_PIXELS}")
                 if img.ndim == 3 and img.shape[2] == 4:
                     img = cv2.cvtColor(img, cv2.COLOR_BGRA2BGR)
                 insts = jitter_instances(
@@ -920,6 +938,18 @@ async def api_batch_start(req: BatchReq):
         bg["dir"] = str(_ensure_dir_allowed(str(bg.get("dir", ""))))
     elif bg.get("mode") != "files" or not bg.get("files"):
         raise HTTPException(400, "background 需为 {mode:'dir',dir} 或 {mode:'files',files:[...]}")
+    else:
+        # 上传护栏（对齐推理服务口径的可配置上限；更大图集走目录模式）
+        files = bg.get("files") or []
+        if len(files) > _DEFECT_MAX_FILES:
+            raise HTTPException(400,
+                                f"单批文件数 {len(files)} 超上限 {_DEFECT_MAX_FILES}"
+                                "——请分批或改用目录模式")
+        total_mb = sum(len(f.get("b64") or "") for f in files) / 1048576.0
+        if total_mb > _DEFECT_MAX_TOTAL_MB:
+            raise HTTPException(400,
+                                f"上传总量 {total_mb:.0f} MB 超上限 "
+                                f"{_DEFECT_MAX_TOTAL_MB} MB——请分批或改用目录模式")
     req.output_dir = str(_ensure_out_dir_allowed(req.output_dir))
     jid = uuid.uuid4().hex[:12]
     with _JOBS_LOCK:
@@ -970,7 +1000,7 @@ if os.path.isdir(os.path.join(ROOT, "testdata")):
 app.mount("/", StaticFiles(directory=os.path.join(ROOT, "web"), html=True), name="web")
 
 
-def create_app() -> "FastAPI":
+def create_app() -> FastAPI:
     """应用工厂：供 Qt 壳窗口在子线程 uvicorn 中托管；路由/挂载在 import 期
     构建，工厂返回同一实例，端口由调用方以 port=0 动态分配。"""
     return app

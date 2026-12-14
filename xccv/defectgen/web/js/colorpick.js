@@ -45,7 +45,13 @@ export function hsvToRgb(h, s, v) {
 let pop = null;   // 单例浮层
 
 export function closePicker() {
-  if (pop) { pop.root.remove(); pop = null; }
+  // 关闭时必须执行 cleanup——此前从不调用，window 监听每次打开泄漏，
+  // 残留 pointerdown 让第二次起浮层一点就关
+  if (pop) {
+    if (pop.cleanup) pop.cleanup();
+    pop.root.remove();
+    pop = null;
+  }
 }
 
 /* anchorEl：定位参照；onChange(hex) 实时回调 */
@@ -164,10 +170,16 @@ export function openPicker(anchorEl, hex, onChange) {
   });
   const onKey = (e) => { if (e.key === 'Escape') { closePicker(); } };
   window.addEventListener('keydown', onKey);
+  // 延迟一拍注册外点关闭：开浮层的 pointerdown 已冒泡，需跳过本次点击
   setTimeout(() => {
+    // 已关闭/已重开则不再注册（否则 pointerdown 监听泄漏）
+    if (!pop || pop.root !== root) return;
     const onDown = (e) => { if (!root.contains(e.target) && e.target !== anchorEl) closePicker(); };
     window.addEventListener('pointerdown', onDown);
-    pop = { root, cleanup: () => { window.removeEventListener('pointerdown', onDown); window.removeEventListener('keydown', onKey); } };
+    pop.cleanup = () => {
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
   }, 0);
   pop = { root, cleanup: () => { window.removeEventListener('keydown', onKey); } };
   apply();

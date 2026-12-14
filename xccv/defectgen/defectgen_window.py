@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """DefectAugmentStudio 缺陷生成窗口：creat_seg 移植的 Qt 壳。
 
 - 后端：`xccv/defectgen/backend/app.py`（FastAPI，create_app）经 **uvicorn 子线程**
