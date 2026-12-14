@@ -1,17 +1,27 @@
 # 依赖与工作流自动更新（供应链纵深）：
-# - pip：requirements.txt 直接依赖，周更，上限逐版（PR 报告制评审后合入）；
-# - github-actions：工作流动作周更（actions/checkout 等随 CI SHA 钉版一起升）。
+# - 审查节奏：双周——每月 1 日与 15 日各审一次（间隔 14~17 天），
+#   PR 开出自带 CI，报告制评审后合入；
+# - pip：requirements*.txt 直接依赖（主依赖组与引擎依赖组一并跟踪）；
+# - github-actions：工作流动作随 CI SHA 钉版一起升（尾注版本号随钉版同步）；
+# - torch / torchvision 暂不自动提议：版本矩阵锁定 2.7.1 / 0.22.1
+#   （2.9.1 线训练期主机内存泄漏且 R-CNN 步速回退约 4 倍，ultralytics
+#   8.4.7 亦约束 torch<2.10）；待上游修复后人工重评再放开。
 version: 2
 updates:
   - package-ecosystem: "pip"
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: "cron"
+      cronjob: "0 3 1,15 * *"
     open-pull-requests-limit: 5
     labels: ["dependencies"]
+    ignore:
+      - dependency-name: "torch"
+      - dependency-name: "torchvision"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: "cron"
+      cronjob: "0 3 1,15 * *"
     open-pull-requests-limit: 5
     labels: ["dependencies"]
