@@ -290,8 +290,6 @@ class ModelLoadInferTest(unittest.TestCase):
 
 import unittest
 
-import numpy as np
-
 from xccv.engine.metrics.classification import confusion_matrix, topk_accuracy
 from xccv.engine.metrics.detection import detection_confusion_matrix, iou_matrix
 
@@ -337,17 +335,16 @@ class DetectionMetricsTest(unittest.TestCase):
 
 import json
 import os
-import tempfile
 import unittest
 from pathlib import Path
 
-import numpy as np
-
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from xccv.engine.models.base import Prediction
 from xccv.engine.result_json import (
-    SCHEMA_VERSION, build_result_json, classification_topk, save_result_json,
+    SCHEMA_VERSION,
+    build_result_json,
+    classification_topk,
+    save_result_json,
 )
 
 
@@ -460,8 +457,12 @@ class ContractTest(unittest.TestCase):
 import unittest
 from types import SimpleNamespace
 
-from xccv.testing.review_logic import (conf_to_score, image_score_of,
-                                       is_conf_like, score_semantics_of)
+from xccv.testing.review_logic import (
+    conf_to_score,
+    image_score_of,
+    is_conf_like,
+    score_semantics_of,
+)
 
 
 class ScoreSemanticsHelpersTest(unittest.TestCase):
@@ -623,10 +624,8 @@ if __name__ == '__main__':
 - 二.3 流程图跳转：FlowGraphMainWindow(open_file=...) 启动即载入。
 """
 
-import json
 import os
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -825,7 +824,6 @@ class ResultViewRenderTest(unittest.TestCase):
     def _entry(self, task="detection"):
         img = self.np.full((120, 160, 3), 235, self.np.uint8)
         out = Path(self._tmpdir())
-        import cv2
 
         cv2.imwrite(str(out / "a.png"), img)
         return {"file": "a.png", "path": str(out / "a.png"),
@@ -880,7 +878,7 @@ class ResultViewRenderTest(unittest.TestCase):
         self.assertIsNotNone(pm)
         img = pm.toImage()
         dark = sum(1 for x in range(0, img.width(), 4)
-                   for y in range(0, min(40, img.height()))
+                   for y in range(min(40, img.height()))
                    if img.pixelColor(x, y).lightness() < 90)
         self.assertGreater(dark, 10, "异常检测无横幅显示（二.2 不能无显示）")
 
@@ -955,8 +953,6 @@ class FlowGraphOpenFileTest(unittest.TestCase):
 
 import os
 import sys
-import tempfile
-import time
 import unittest
 from pathlib import Path
 
@@ -964,7 +960,6 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt5.QtWidgets import QApplication
 
-from tests.synthetic import make_labelme_dataset
 from xccv.training import project as project_mod
 from xccv.training.project import create_project
 
@@ -994,7 +989,6 @@ class ProjectWindowTransferTest(unittest.TestCase):
         det, _ = make_labelme_dataset(Path(self._tmp.name) / "det", n_images=4)
         create_project("ui", str(det), "", "detection")
 
-        from xccv.training.training_window import TrainingWindow
 
         self._hosts = []
         self.win = self._make_host()

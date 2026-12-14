@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """一键替换标签：选目录 + 旧标签→新标签（支持正则整词匹配）。
 
 流程 = 扫描预览（后台）→ 确认 → 执行（后台）；改 JSON 前不做备份（预览
@@ -9,8 +8,14 @@
 import logging
 
 from PyQt5.QtWidgets import (
-    QCheckBox, QFormLayout, QGroupBox, QLabel, QLineEdit, QMessageBox,
-    QPushButton, QVBoxLayout,
+    QCheckBox,
+    QFormLayout,
+    QGroupBox,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QVBoxLayout,
 )
 
 from ...engine.dataops.labelops import apply_replace, plan_replace, scan_pairs
@@ -113,7 +118,8 @@ class LabelReplaceWindow(DataToolWindow):
         self.exec_btn.setEnabled(bool(self._plan))
 
     def _execute(self):
-        if not self._plan:
+        # 执行互斥——运行中重复替换会叠加改写
+        if self._busy() or not self._plan:
             return
         total = sum(len(e.hits) for e in self._plan)
         if not confirm_execute(self, tr("将替换 {n} 处标签（不做备份）。继续？").format(n=total)):

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """数据集纯逻辑工具层（无 Qt 依赖，可被工具窗口与服务端复用）。
 
 子模块：
@@ -22,20 +21,20 @@ from .tiling_export import TileOutput, export_tiles, plan_tiles
 from .video_frames import FramePlan, FrameResult, export_frames, plan_estimate
 
 __all__ = [
-    "SamplePair",
-    "iter_labels",
-    "scan_pairs",
-    "plan_replace",
-    "apply_replace",
-    "plan_delete",
-    "apply_delete",
-    "plan_move",
-    "apply_move",
-    "TileOutput",
-    "plan_tiles",
-    "export_tiles",
     "FramePlan",
     "FrameResult",
-    "plan_estimate",
+    "SamplePair",
+    "TileOutput",
+    "apply_delete",
+    "apply_move",
+    "apply_replace",
     "export_frames",
+    "export_tiles",
+    "iter_labels",
+    "plan_delete",
+    "plan_estimate",
+    "plan_move",
+    "plan_replace",
+    "plan_tiles",
+    "scan_pairs",
 ]

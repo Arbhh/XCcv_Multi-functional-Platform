@@ -7,19 +7,136 @@
 training_window.rotate_guard_decision），本模块的所有条目都不阻止训练。
 """
 
+import re
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from ..i18n import tr
 from .data_health import LEVEL_INFO, LEVEL_WARN
 
-# 各模型建议默认学习率（与训练平台 DEFAULT_LR 对齐；此处独立常量避免循环导入）
-_RECOMMEND_LR = {
+# 各模型建议默认学习率：训练表单带入学习率的单一来源（Qt 面板与桥命令
+# project.create 都从这里取，不在界面模块各留一份）
+DEFAULT_LR = {
     "resnet18": 0.001, "resnet50": 0.001, "mobilenet_v3_small": 0.001,
     "yolo11n": 0.01, "yolo11s": 0.01,
     "yolo11n-seg": 0.01, "yolo11s-seg": 0.01,
     "fasterrcnn": 0.005, "maskrcnn": 0.005, "maskrcnn18": 0.005,
+    "crnn": 0.001,
 }
+_RECOMMEND_LR = DEFAULT_LR   # 兼容旧名
 _RCNN_MODELS = {"fasterrcnn", "maskrcnn", "maskrcnn18"}
+
+
+def _is_free_model(model_name: str, task: str) -> bool:
+    """Return True when the model uses the training-free paradigm (torch-free)."""
+    if task == "anomaly":
+        return True
+    from ..engine.models.catalog import MODEL_META
+
+    return str(MODEL_META.get(model_name or "", {}).get("train_mode") or "") == "free"
+
+
+def cuda_available() -> bool:
+    """引擎环境是否具备 CUDA（零 torch 判定，预检/智能推荐用）。
+
+    壳层进程不装 torch，判定不得导入 torch：本机 nvidia-smi 可查（有
+    NVIDIA 显卡驱动）且引擎 venv 的 torch 为 CUDA 构建（torch/version.py
+    的 cuda 标记）即视为可用。构建标记读不到（引擎环境缺失/布局未知）时
+    只看显卡——预检只提示不阻断，宁可少报一条「无 GPU」提示，也不误报。
+    """
+    from ..app_paths import engine_python
+    from ..gpu_monitor import query_gpu
+
+    if query_gpu(timeout=2.0) is None:
+        return False
+    return _torch_cuda_build(Path(engine_python())) is not False
+
+
+def _torch_cuda_build(engine_py: Path) -> bool | None:
+    """引擎 venv 内 torch 是否为 CUDA 构建；读不到构建标记返回 None。"""
+    venv = Path(engine_py).parent.parent
+    candidates = [venv / "Lib" / "site-packages" / "torch" / "version.py",
+                  *venv.glob("lib*/site-packages/torch/version.py")]
+    for version_py in candidates:
+        try:
+            text = version_py.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        cuda = re.search(r"^cuda\s*=\s*['\"]([^'\"]+)['\"]", text, re.MULTILINE)
+        return cuda is not None
+    return None
+
+
+def scan_project_dataset(project) -> tuple:
+    """按项目任务扫描数据集 → (samples, classes, scan)。
+
+    scan 为 run_health_check 的 scan 入参（免二次扫描）；分类/无监督
+    异常检测按 OK/NG 子目录扫描，其余按 labelme 标注扫描。
+    """
+    from ..engine.dataset.base import TaskType
+    from ..engine.dataset.reader import (
+        scan_classification_dataset,
+        scan_labelme_dataset,
+    )
+
+    dataset = Path(project.dataset_dir)
+    if TaskType(project.task) in (TaskType.CLASSIFICATION, TaskType.ANOMALY):
+        samples, classes = scan_classification_dataset(dataset)
+        return samples, classes, (samples, classes)
+    samples, classes, _from_file = scan_labelme_dataset(dataset)
+    return samples, classes, (samples, classes, False)
+
+
+def project_health_issues(project, opt=None) -> tuple:
+    """项目数据体检（报告模式：只提示/警告不阻止训练）+ 缩放后过小实例校验。
+
+    返回 (HealthIssue 列表, 体检报告, samples)。桥命令 dataset.health 与
+    Qt 预检线程共用同一实现。
+    """
+    from ..engine.dataset.base import TaskType
+    from .data_health import LEVEL_WARN, HealthIssue, run_health_check
+    from .dev_options import load_options
+    from .scale_guard import scale_issue, scale_issue_text
+
+    samples, _classes, scan = scan_project_dataset(project)
+    task = TaskType(project.task)
+    dataset = Path(project.dataset_dir)
+    report = run_health_check(
+        task, dataset, opt or load_options(),
+        val_ratio=float(project.val_ratio), seed=42,
+        train_ratio=float(project.train_ratio) or None, scan=scan)
+    issues = list(report.issues)
+    # 无监督异常检测：数据集须含 OK/良品命名目录（记忆库只收 OK 图）；
+    # 缺失时引擎会静默回退"全部图当 OK 建库"（NG 混入误检升高）——体检期
+    # 先行提示目录命名约定
+    if task is TaskType.ANOMALY:
+        from ..engine.dataset.reader import is_negative_dir_name
+
+        if not any(is_negative_dir_name(c) for c in (_classes or [])):
+            issues.append(HealthIssue(
+                LEVEL_WARN, "anomaly_no_ok_dir",
+                tr("数据集中未发现 OK/良品目录"),
+                tr("异常检测只用 OK 目录（OK/良品/正常/合格…）中的图片建记忆库；"
+                   "未发现此类目录时将回退用全部训练图建库，缺陷图混入会显著抬高"
+                   "误检。"),
+                tr("把正常样本放入 OK 目录、缺陷样本放入 NG 等目录后重新体检")))
+    # 缩放后实例像素尺寸校验（YOLO=letterbox、R-CNN=stretch）
+    if task in (TaskType.DETECTION, TaskType.SEGMENTATION):
+        resize = (project.augment_ops or {}).get("resize") or {}
+        w = int(resize.get("width", 0) or 0)
+        h = int(resize.get("height", 0) or 0)
+        if str(project.model_name or "").startswith("yolo"):
+            mode = "letterbox"   # YOLO 忽略 resize 增强只取长边
+            w = h = (max(w, h) or 640)
+        else:
+            mode = "stretch"
+        stat = scale_issue(samples, mode, w, h)
+        txt = scale_issue_text(stat) if stat else None
+        if txt:
+            issues.append(HealthIssue(
+                LEVEL_WARN, "small_instance",
+                "缩放后过小实例占比偏高", txt[0], txt[1]))
+    return issues, report, samples
 
 
 @dataclass
@@ -73,12 +190,43 @@ def param_findings(project, facts: DatasetFacts | None = None,
                    cuda_available: bool = True) -> list:
     """参数合法性/合理性检查。返回 list[Finding]，全部为 提示/警告 两档。"""
     findings: list[Finding] = []
+    name = str(project.model_name or "")
+    task = str(getattr(project, "task", ""))
+    is_free = _is_free_model(name, task)
+    is_ocr = task == "ocr"
     epochs = int(project.epochs)
+
+    # 免训练范式（无监督异常检测）：只做对其有意义的预检（设备/验证集/支持集），
+    # 跳过所有轮次/早停/学习率/批量/切图/AMP/倍增检查
+    if is_free:
+        if float(getattr(project, "val_ratio", 0.0)) <= 0:
+            findings.append(Finding(
+                LEVEL_INFO, "val_zero", tr(
+                    "验证集比例为 0：验证集复用训练集，指标曲线可能偏乐观。")))
+        if not cuda_available and str(project.device) == "cuda":
+            findings.append(Finding(
+                LEVEL_WARN, "device_no_cuda", tr(
+                    "训练设备指定为 GPU，但未检测到 NVIDIA GPU，训练将失败"
+                    "或回退 CPU。"),
+                field="device", value="auto", apply_text=tr("改回自动")))
+        from ..engine.dataset.reader import is_negative_dir_name
+        from ..engine.models.catalog import MODEL_META
+
+        if facts is not None and MODEL_META.get(name, {}).get("support_k_shot"):
+            ok_total = sum(v for k, v in facts.class_counts.items()
+                           if is_negative_dir_name(k)) or facts.n_images
+            k_shot = int(getattr(project, "k_shot", 4) or 4)
+            if 0 < ok_total < k_shot:
+                findings.append(Finding(
+                    LEVEL_INFO, "k_shot_exceeds_ok", tr(
+                        "支持集张数（{k}）大于可用 OK 样本数（{n}），训练时将按全部可用样本建库。").format(
+                        k=k_shot, n=ok_total)))
+        return findings
 
     # 大图判据：R-CNN 家族 + 大图占比高 + 未启用切图 → 提示（不阻止）
     if (facts is not None and facts.max_dim_p90 >= 2000
             and project.model_name in _RCNN_MODELS
-            and not getattr(project, "tiling", False)):
+            and not project.tiling):
         findings.append(Finding(
             LEVEL_INFO, "tiling", tr(
                 "数据集大图占比高（P90 最长边 {n:.0f}px）：整图口径下小目标"
@@ -94,8 +242,7 @@ def param_findings(project, facts: DatasetFacts | None = None,
             field="patience", value=max(1, epochs // 3),
             apply_text=tr("设为 {n} 轮").format(n=max(1, epochs // 3))))
 
-    name = str(project.model_name or "")
-    if getattr(project, "p2_head", False):
+    if project.p2_head:
         if name.startswith("yolo"):
             findings.append(Finding(
                 LEVEL_INFO, "p2_vram", tr(
@@ -103,13 +250,13 @@ def param_findings(project, facts: DatasetFacts | None = None,
                     "普通模型的 2 倍以上（实测 1920 输入下 yolo11n-seg + P2 "
                     "batch4 约 13 GiB）——显存不足时优先减小批量或输入尺寸；"
                     "新增分支从零学，建议适当增加训练轮次。")))
-        else:
+        elif not is_ocr and task in ("detection", "segmentation"):
             findings.append(Finding(
                 LEVEL_INFO, "p2_not_yolo", tr(
                     "P2 小目标检测头仅对 YOLO 家族生效，当前模型 {name} "
                     "不受影响。").format(name=name)))
 
-    rec_lr = _RECOMMEND_LR.get(project.model_name)
+    rec_lr = DEFAULT_LR.get(project.model_name)
     if rec_lr and epochs > 0:
         lr = float(project.learning_rate)
         if lr > 0 and (lr >= rec_lr * 10 or lr <= rec_lr / 10):
@@ -126,7 +273,6 @@ def param_findings(project, facts: DatasetFacts | None = None,
             LEVEL_INFO, "val_zero", tr(
                 "验证集比例为 0：验证集复用训练集，指标曲线可能偏乐观。")))
 
-    task = str(getattr(project, "task", ""))
     if task == "classification" and project.batch_size < 8:
         findings.append(Finding(
             LEVEL_INFO, "batch_small", tr(
@@ -163,12 +309,12 @@ def param_findings(project, facts: DatasetFacts | None = None,
                     "训练设备指定为 GPU，但未检测到 NVIDIA GPU，训练将失败"
                     "或回退 CPU。"),
                 field="device", value="auto", apply_text=tr("改回自动")))
-        if getattr(project, "use_amp", True):
+        if not is_ocr and getattr(project, "use_amp", True):
             findings.append(Finding(
                 LEVEL_INFO, "amp_cpu", tr(
                     "当前无 GPU：AMP 混合精度会自动关闭（CPU 训练不受影响）。")))
 
-    if int(getattr(project, "multiply_factor", 1)) > 10:
+    if not is_ocr and int(getattr(project, "multiply_factor", 1)) > 10:
         findings.append(Finding(
             LEVEL_INFO, "multiply_high", tr(
                 "数据倍增倍数 {n} 较大：训练时间近似线性增加，小数据集建议 "
@@ -186,6 +332,13 @@ def recommend_settings(project, facts: DatasetFacts | None,
     """
     recs = []
     task = str(getattr(project, "task", ""))
+    name = str(getattr(project, "model_name", "") or "")
+    # 免训练范式（无监督异常检测）：无骨干冻结/工业损失/增强概率/轮次概念
+    if _is_free_model(name, task):
+        return recs
+    # OCR（CRNN）：无预训练骨干冻结、无工业优化模块、不消费通用增强算子
+    if task == "ocr":
+        return recs
     max_count = max((facts or DatasetFacts()).class_counts.values(), default=0)
     if 0 < max_count < 500:
         if not getattr(project, "freeze_backbone", False):
@@ -209,7 +362,7 @@ def recommend_settings(project, facts: DatasetFacts | None,
             n=max_count, cur=int(project.epochs))))
     if task in ("detection", "segmentation") \
             and project.model_name in _RCNN_MODELS \
-            and not getattr(project, "rpn_reduced", False):
+            and not project.rpn_reduced:
         recs.append(("rpn_reduced", True, tr(
             "R-CNN 家族建议削减 RPN 候选框（工业单图目标少，"
             "几乎无精度损失且更快更省显存）")))

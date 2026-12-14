@@ -171,7 +171,7 @@ def active_theme() -> str:
                           .read_text(encoding="utf-8"))
         theme = str(data.get("theme", "light"))
         return theme if theme in ("light", "dark") else "light"
-    except Exception:
+    except Exception:  # noqa: BLE001  偏好读取面：回退浅色主题
         _LOG.debug("主题偏好读取失败（回退浅色主题）")
         return "light"
 
@@ -597,7 +597,8 @@ APP_QSS = build_qss()
 #   主界面设置里切换 → 已打开的各平台进程同步变色。
 import weakref as _weakref
 
-from PyQt5.QtCore import QObject as _QObject, pyqtSignal as _pyqtSignal
+from PyQt5.QtCore import QObject as _QObject
+from PyQt5.QtCore import pyqtSignal as _pyqtSignal
 
 _THEMED = _weakref.WeakSet()
 _BUS = None
@@ -715,7 +716,7 @@ def _on_theme_changed(_name: str) -> None:
 
         app = QApplication.instance()
         widgets = app.allWidgets() if app is not None else []
-    except Exception:
+    except Exception:  # noqa: BLE001  收集面：无 QApplication 时跳过
         _LOG.debug("主题刷新目标收集失败（跳过本轮刷新）")
         widgets = []
     for w in widgets:
@@ -723,7 +724,7 @@ def _on_theme_changed(_name: str) -> None:
         if callable(fn):
             try:
                 fn()
-            except Exception:   # 单个部件刷新失败不影响其余（留痕便于排查）
+            except Exception:   # noqa: BLE001  单个部件刷新失败不影响其余（留痕便于排查）
                 _LOG.warning("部件 %s 主题刷新失败", type(w).__name__, exc_info=True)
         else:
             try:
@@ -743,7 +744,7 @@ def _prefs_theme():
         data = json.loads(_prefs_path().read_text(encoding="utf-8"))
         theme = str(data.get("theme", "light"))
         return theme if theme in ("light", "dark") else None
-    except Exception:
+    except Exception:  # noqa: BLE001  监听辅助面：跨进程同步跳过
         _LOG.debug("主题监听路径收集失败（跨进程同步跳过）")
         return None
 
@@ -791,7 +792,7 @@ def install_theme_watcher() -> bool:
         _WATCHER.directoryChanged.connect(_on_prefs_changed)
         _watch_paths()
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001  安装失败不影响使用，仅跨进程同步失效
         _LOG.warning("主题文件监听安装失败（不影响使用，仅跨进程同步失效）", exc_info=True)
         return False
 

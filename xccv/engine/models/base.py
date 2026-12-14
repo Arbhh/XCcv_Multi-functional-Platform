@@ -22,9 +22,52 @@ def resolve_device(device: str = "auto") -> str:
     return device
 
 
+# ---- 家族专属参数（TrainConfig 瘦身收纳）----
+# 语义属特定模型家族/切图流程的参数不再占用主配置字段，统一收进
+# model_params；缺省值集中此处——Web/Qt 训练表单 spec 与训练装配共用
+# 同一口径。属性访问经 TrainConfig.__getattr__ 兼容旧消费点，语义不变。
+FAMILY_PARAM_DEFAULTS: dict = {
+    # R-CNN 家族
+    "rpn_reduced": False,         # 削减 RPN 候选框（2000→256）
+    "anchor_small": False,        # 小目标锚框自适应：底径=入网短边/80
+    "rcnn_optimizer": "adamw",    # 优化器（adamw|sgd）
+    "rcnn_learning_rate": 0.0,    # 0=自动（AdamW→1e-4；sgd→learning_rate）
+    "rcnn_weight_decay": 0.05,    # AdamW 权重衰减（sgd 走 weight_decay）
+    "train_input": 0,             # 两段式缩放：0=跟随画布；显式设 32 的倍数
+                                  # 且<画布短边时入网前 keep_ratio 缩到该尺寸
+    # Mask R-CNN / maskrcnn18
+    "mask_head_light": False,     # 轻量掩码头（4 层 256 → 2 层 128）
+    "slim_head": False,           # slim 头（仅 maskrcnn18）：FPN64+两层256FC
+    # YOLO 家族
+    "p2_head": False,             # P2 小目标检测头（stride 4 第四检测层）
+    # 切图训练（R-CNN 家族 opt-in；验证集始终整图评估）
+    "tiling": False,              # 需配合推理侧分块 tiled_infer
+    "tile_size": 640,             # tile 边长（像素）
+    "tile_overlap": 0.2,          # 相邻 tile 重叠比例
+    "bg_tile_keep": 0.15,         # 无目标 tile 保留率（负样本防刷屏）
+    "min_visibility": 0.3,        # 裁剪后可见面积比低于此值的目标丢弃
+    "mix_full_view": 0.1,         # 整图混入比例（防"只见局部"分布偏移）
+    # 划分口径
+    "group_split": False,         # 按原图分组划分（外部切图数据集防同图泄漏）
+}
+
+
+def family_params_view(model_params: dict | None) -> dict:
+    """model_params → 家族参数完整视图（缺省补齐；表单 spec/快照展示用）。"""
+    out = dict(FAMILY_PARAM_DEFAULTS)
+    out.update({k: v for k, v in (model_params or {}).items()
+                if k in FAMILY_PARAM_DEFAULTS})
+    return out
+
+
 @dataclass
 class TrainConfig:
-    """一次训练的全部设置（训练平台各表单的落点）。"""
+    """一次训练的通用设置（训练平台各表单的落点）。
+
+    TrainConfig 瘦身：家族专属参数（R-CNN/Mask/maskrcnn18/YOLO/
+    切图）收进 model_params，主配置只留通用项；旧属性访问
+    （cfg.rpn_reduced 等）经 __getattr__ 兼容，引擎消费点语义不变。
+    """
 
     task: TaskType
     dataset_dir: Path
@@ -43,9 +86,6 @@ class TrainConfig:
     image_size: int = 0         # 0 表示用模型默认值（方形）；被宽高指定覆盖
     image_width: int = 0        # 训练输入宽（>0 且高>0 时生效，与增强 resize 统一）
     image_height: int = 0       # 训练输入高
-    train_input: int = 0        # 两段式缩放（R-CNN 家族 opt-in）：0=跟随
-    # 画布（默认现状）；显式设 32 的倍数且<画布短边时，画布增强保持画布口径，
-    # 入网前由 GeneralizedRCNNTransform keep_ratio 缩到该尺寸
     device: str = "auto"
     seed: int = 42
     use_pretrained: bool = True
@@ -54,37 +94,30 @@ class TrainConfig:
     patience: int = 10           # 早停耐心：连续 N 次验证无提升则停止（0 关闭）
     # ---- 训练加速（默认全关，GPU 工控机上按需开启）----
     freeze_backbone: bool = False  # 冻结预训练骨干，仅训练头部/工业模块（快速迁移）
-    rpn_reduced: bool = False      # R-CNN 系列：削减 RPN 候选框（2000→256），其他家族忽略
     use_amp: bool = True           # AMP 混合精度（仅 GPU 生效，CPU 自动关闭）
-    mask_head_light: bool = False  # Mask R-CNN：轻量掩码头（4 层 256 → 2 层 128），其他家族忽略
-    slim_head: bool = False        # slim 头（仅 maskrcnn18）：FPN64+两层256FC+4×64 掩码
-    anchor_small: bool = False     # 小目标锚框自适应（R-CNN 家族 opt-in）：底径=入网短边/80
-    # ---- R-CNN 优化器（默认 AdamW 1e-4，可回退 SGD）----
-    rcnn_optimizer: str = "adamw"    # R-CNN 家族优化器（adamw|sgd），其他家族忽略
-    rcnn_learning_rate: float = 0.0  # 0=自动（AdamW→1e-4；sgd→learning_rate 字段）
-    rcnn_weight_decay: float = 0.05  # AdamW 权重衰减（sgd 走 weight_decay 字段）
     tf32: bool = True              # GPU 提速：TF32 + cuDNN 自动调优（Ampere+ 显卡，CPU 无影响）
     save_epoch_weights: bool = True  # 每轮保存权重到共用 epoch_weights 文件夹（覆盖式）
     resume_from_pruned: bool = False  # 从项目自有的剪枝预训练模型开始训练（不重建网络）
-    # ---- 切图训练（opt-in，R-CNN 家族；验证集始终整图评估）----
-    tiling: bool = False          # 启用切图训练（需配合推理侧分块 tiled_infer）
-    tile_size: int = 640          # tile 边长（像素）
-    tile_overlap: float = 0.2     # 相邻 tile 重叠比例
-    bg_tile_keep: float = 0.15    # 无目标 tile 的保留率（负样本防刷屏）
-    min_visibility: float = 0.3   # 裁剪后可见面积比低于此值的目标丢弃
-    mix_full_view: float = 0.1    # 整图混入比例（防"只见局部"分布偏移）
-    # ---- 划分口径 ----
-    group_split: bool = False     # 按原图分组划分（外部切图数据集防同图泄漏）
     # ---- 负样本（检测/分割全家族）----
     use_negatives: bool = True    # 负样本文件夹（OK/良品/负样本/背景…）内未标注图作背景训练
-    # ---- 范式自有参数（0.7.3 起）：免训练范式的支持集张数/增强样本数等 ----
-    model_params: dict = field(default_factory=dict)  # {"k_shot": 4, "aug_count": 30, ...}
-    # ---- YOLO 家族 ----
-    p2_head: bool = False         # P2 小目标检测头（stride 4 第四检测层；其他家族忽略）
+    # ---- 范式自有参数（0.7.3 起）与家族专属参数（瘦身收纳）----
+    model_params: dict = field(default_factory=dict)  # {"k_shot": 4, ...；家族键见 FAMILY_PARAM_DEFAULTS}
     # ---- 颜色模式 ----
     color_mode: str = "color"     # "color"=彩色（现状）；"gray"=训练读图转灰再复制 3 通道
     # ---- 确定性训练 ----
     deterministic: bool = False   # opt-in：种子全集+确定性算法开关（同机同种子结果可复现）
+
+    def __getattr__(self, name: str):
+        """家族参数属性访问兼容：字段已收进 model_params（瘦身收纳），
+        引擎侧 cfg.rpn_reduced 等旧访问点语义不变；未收录名照常抛
+        AttributeError（hasattr/复制/序列化协议不受影响）。"""
+        try:
+            mp = object.__getattribute__(self, "__dict__").get("model_params")
+        except AttributeError:
+            raise AttributeError(name) from None
+        if mp is not None and name in FAMILY_PARAM_DEFAULTS:
+            return mp.get(name, FAMILY_PARAM_DEFAULTS[name])
+        raise AttributeError(f"{type(self).__name__} 无属性 {name!r}")
 
 
 class TrainReporter:
@@ -123,8 +156,10 @@ def _with_run_meta(metrics: dict, cfg: TrainConfig, started: datetime,
         from ..dataset.prepare import dataset_fingerprint
 
         metrics["dataset_fingerprint"] = dataset_fingerprint(cfg.dataset_dir)
-    except Exception:
-        pass
+    except Exception:  # 指纹辅助面：失败不阻塞训练收尾
+        logging.getLogger(__name__).debug(
+            "dataset fingerprint failed (history record lacks fingerprint)",
+            exc_info=True)
     metrics["config"] = {
         "model_name": cfg.model_name, "epochs": cfg.epochs,
         "batch_size": cfg.batch_size, "learning_rate": cfg.learning_rate,
@@ -139,16 +174,16 @@ def _with_run_meta(metrics: dict, cfg: TrainConfig, started: datetime,
         "freeze_backbone": cfg.freeze_backbone, "rpn_reduced": cfg.rpn_reduced,
         "use_amp": cfg.use_amp, "mask_head_light": cfg.mask_head_light,
         "slim_head": cfg.slim_head,
-        "anchor_small": getattr(cfg, "anchor_small", False),
+        "anchor_small": cfg.anchor_small,
         "rcnn_optimizer": cfg.rcnn_optimizer,
         "rcnn_learning_rate": cfg.rcnn_learning_rate,
         "rcnn_weight_decay": cfg.rcnn_weight_decay,
         "tf32": cfg.tf32, "save_epoch_weights": cfg.save_epoch_weights,
-        "use_negatives": bool(getattr(cfg, "use_negatives", True)),
-        "p2_head": bool(getattr(cfg, "p2_head", False)),
-        "color_mode": str(getattr(cfg, "color_mode", "color")),
-        "deterministic": bool(getattr(cfg, "deterministic", False)),
-        "model_params": dict(getattr(cfg, "model_params", None) or {}),
+        "use_negatives": bool(cfg.use_negatives),
+        "p2_head": bool(cfg.p2_head),
+        "color_mode": str(cfg.color_mode),
+        "deterministic": bool(cfg.deterministic),
+        "model_params": dict(cfg.model_params or {}),
     }
     if error:
         metrics["error"] = error
@@ -236,8 +271,8 @@ class BaseModel(ABC):
                 multiply_factor=cfg.multiply_factor,
                 augment_ops=cfg.augment_ops,
                 augment_probs=cfg.augment_probs,
-                use_negatives=bool(getattr(cfg, "use_negatives", True)),
-                group_split=bool(getattr(cfg, "group_split", False)),
+                use_negatives=cfg.use_negatives,
+                group_split=bool(cfg.group_split),
             )
             # 轮次权重存档：共用文件夹（output_dir 的上级 = 模型储存路径），
             # 数据准备成功后清空旧训练内容，本次训练逐轮覆盖写入
@@ -254,7 +289,7 @@ class BaseModel(ABC):
             import random as _random
 
             _random.seed(cfg.seed)
-            if getattr(cfg, "deterministic", False):
+            if cfg.deterministic:
                 # 确定性训练：种子全集 + 确定性算法开关。
                 # warn_only=True：个别算子不支持确定性实现时降级告警而非中断
                 # （厂商 FAQ"个别算子不支持"口径）；性能有损失，默认关。
@@ -282,8 +317,9 @@ class BaseModel(ABC):
                 _with_run_meta(failed, cfg, started, datetime.now(),
                                status="failed", error=f"{type(e).__name__}: {e}")
                 save_json(cfg.output_dir / "metrics.json", failed)
-            except Exception:
-                pass
+            except Exception:  # 失败留档失败不二次打断：原异常照常上抛
+                logging.getLogger(__name__).debug(
+                    "failed-run metrics.json write failed", exc_info=True)
             reporter.on_finish(False, f"{type(e).__name__}: {e}")
             raise
 

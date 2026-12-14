@@ -1,10 +1,15 @@
 """通用小工具：JSON 读写、中文路径安全的图片读写。"""
 
 import json
+import logging
 from pathlib import Path
 
 import cv2
 import numpy as np
+
+from . import image_limits
+
+log = logging.getLogger(__name__)
 
 
 def save_json(path, obj) -> None:
@@ -17,12 +22,20 @@ def read_json(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
-def imread_unicode(path, color: bool = True) -> np.ndarray | None:
+def imread_unicode(path, color: bool = True,
+                   max_pixels: int | None = None) -> np.ndarray | None:
     """cv2.imread 在 Windows 中文路径下会失败，这里用 fromfile+imdecode 代替。
 
+    解码前经 image_limits 读文件头做像素/体积检查（防解压炸弹）；超限
+    按不可读返回 None（与 cv2.imread 失败同口径，调用方现有坏图分支生效）。
     color=False（灰度训练）：IMREAD_GRAYSCALE 解码后复制回 3 通道
     ——灰度信息保留、下游张量化/增强/骨干零改动（"灰度复制 3 通道"口径）。
     """
+    try:
+        image_limits.check_file(path, max_pixels=max_pixels)
+    except image_limits.ImageLimitError as e:
+        log.warning("图片超限跳过：%s（%s）", path, e)
+        return None
     data = np.fromfile(str(path), dtype=np.uint8)
     if data.size == 0:
         return None

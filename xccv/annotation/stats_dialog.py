@@ -1,10 +1,10 @@
-# -*- coding: utf-8 -*-
 """标注平台数量统计面板（批注F8）。
 
 当前图每类计数（实时） + 数据集目录每类计数（后台线程扫描 labelme json）。
 """
 
 import logging
+
 log = logging.getLogger(__name__)
 import json
 import os
@@ -12,9 +12,16 @@ import threading
 from pathlib import Path
 
 from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtWidgets import (QDialog, QDialogButtonBox, QHeaderView,
-                             QLabel, QProgressDialog, QTableWidget,
-                             QTableWidgetItem, QVBoxLayout)
+from PyQt5.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QHeaderView,
+    QLabel,
+    QProgressDialog,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+)
 
 
 class StatsDialog(QDialog):
@@ -24,7 +31,7 @@ class StatsDialog(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        from ..i18n import localize_widget_tree, tr
+        from ..i18n import tr
 
         self.setWindowTitle(tr("数量统计"))
         self.resize(420, 360)

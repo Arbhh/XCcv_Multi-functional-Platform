@@ -22,7 +22,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import torch
-import torch.nn as nn
+from torch import nn
 
 from ..dataset.base import TaskType
 from ..io_utils import imread_unicode

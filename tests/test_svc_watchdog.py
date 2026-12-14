@@ -51,9 +51,9 @@ def _pump(ms: int):
 
 def _pump_until(cond, timeout_ms: int = 15000, step_ms: int = 20):
     """泵事件循环直到条件成立或超时（负载鲁棒：固定 pump 时长在重载套件下不稳）。"""
-    from PyQt5.QtCore import QEventLoop, QTimer
-
     import time as _t
+
+    from PyQt5.QtCore import QEventLoop, QTimer
 
     deadline = _t.monotonic() + timeout_ms / 1000.0
     while _t.monotonic() < deadline:
@@ -236,13 +236,12 @@ class AutoCleanupThreadTest(unittest.TestCase):
 import os
 import sys
 import unittest
-from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PyQt5 import QtWidgets
-from PyQt5.QtNetwork import QLocalServer, QLocalSocket
+from PyQt5.QtNetwork import QLocalServer
 
 _APP__v06_batch4_fixes = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
@@ -460,8 +459,8 @@ class OfflineWeightsTest(unittest.TestCase):
     def test_setup_redirects_torch_home(self):
         """随包 torch 权重目录存在时才重定向 TORCH_HOME（无权重仓库不指向空目录）。"""
         setup_offline_weights()
-        expected = str((Path(__file__).resolve().parents[1]
-                        / "xccv" / "engine" / "weights" / "torch"))
+        expected = str(Path(__file__).resolve().parents[1]
+                        / "xccv" / "engine" / "weights" / "torch")
         if Path(expected).is_dir():
             self.assertEqual(os.environ.get("TORCH_HOME"), expected)
         else:
@@ -499,8 +498,8 @@ if __name__ == '__main__':
 
 # == 来源模块：test_trn_service_misc（拆并） ==
 import sys
-
 from unittest import mock
+
 
 class WinQosTest(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "win32", "仅 Windows")
@@ -554,9 +553,8 @@ class WinQosTest(unittest.TestCase):
                 mock.patch("xccv.logsetup.setup_logging"), \
                 mock.patch("xccv.app.install_excepthook"), \
                 mock.patch("xccv.single_instance.already_running",
-                           return_value=True):
-            with self.assertRaises(SystemExit):
-                app_mod.main()
+                           return_value=True), self.assertRaises(SystemExit):
+            app_mod.main()
         m_app.assert_called_once()
 
         cfg = ServiceConfig(api_key="unit-test-key",

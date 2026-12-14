@@ -3,7 +3,8 @@
 - 算子数：流程引擎内置 ops 子模块 @register_node 装饰类数（AST 静态解析，
   不 import 模型/引擎层——纯文档改动也无需安装 torch 即可对账）；
 - 节点数：内置 ops + 旧链兼容委托节点的总和（前端画布展示口径）；
-- 模型数：models/registry.py 的 MODEL_SPECS 字面量键数；
+- 模型数：models/catalog.py 的 MODEL_CATALOG 字面量键数（模型清单的
+  单一事实源；registry 在其上挂创建工厂）；
 - SECURITY.md 支持版本表须含当前支持线（0.8.x）；
 - 版本矩阵：torch/torchvision 安装口径在 README（中英）/ requirements.txt
   注释 / ci.yml 三方一致（requirements.txt 本身不含 torch——对账的是
@@ -17,7 +18,6 @@ import argparse
 import ast
 import json
 import re
-import sys
 from pathlib import Path
 
 BUILTIN_OPS_MODULES = ("ai_bridge", "crop", "det_filters", "external_ops",
@@ -78,15 +78,19 @@ def all_nodes_count(root: Path) -> int:
 
 
 def builtin_models_count(root: Path) -> int:
-    """MODEL_SPECS 字面量键数（AST 静态）。"""
-    path = root / "xccv" / "engine" / "models" / "registry.py"
+    """MODEL_CATALOG 字面量键数（AST 静态）。
+
+    模型清单的单一事实源在 models/catalog.py（零 torch）；registry 在
+    目录之上挂创建工厂，不另存名称表。
+    """
+    path = root / "xccv" / "engine" / "models" / "catalog.py"
     tree = ast.parse(path.read_text(encoding="utf-8"))
     for node in tree.body:
         if isinstance(node, ast.AnnAssign) \
-                and getattr(node.target, "id", "") == "MODEL_SPECS" \
+                and getattr(node.target, "id", "") == "MODEL_CATALOG" \
                 and isinstance(node.value, ast.Dict):
             return len(node.value.keys)
-    raise RuntimeError("MODEL_SPECS 字典字面量未找到")
+    raise RuntimeError("MODEL_CATALOG 字典字面量未找到")
 
 
 def check_dependency_matrix(root: Path, problems: list) -> None:

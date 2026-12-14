@@ -267,7 +267,7 @@ class _PruneProc(QObject):
             (round(elapsed, 1), round(rss_mb, 1), round(sys_pct, 1)))
         self._peak_mb = max(self._peak_mb, rss_mb)
         if sys_pct >= PRUNE_RAM_LIMIT_PCT:
-            self.kill(tr('系统内存水位 {:.0f}% ≥ {}%（子进程 RSS {:.0f} MB）').format(sys_pct, PRUNE_RAM_LIMIT_PCT, rss_mb))
+            self.kill(tr('系统内存水位 {pct:.0f}% ≥ {cap}%（子进程 RSS {rss:.0f} MB）').format(pct=sys_pct, cap=PRUNE_RAM_LIMIT_PCT, rss=rss_mb))
             return
         if elapsed >= self._timeout_s:
             self.kill(tr('硬超时 {:.0f}s').format(self._timeout_s))
@@ -313,7 +313,7 @@ class _PruneProc(QObject):
             out.setdefault("peak_rss_mb", self._peak_mb)
             out.setdefault("elapsed_s", round(elapsed, 1))
             if not out:
-                out = {"status": "error", "message": tr('子进程退出码 {}').format(code)}
+                out = {"status": "error", "message": tr('子进程退出码 {code}').format(code=code)}
         self._handle = None
         self.finished.emit(out)
 
@@ -454,12 +454,12 @@ class _ToolWindow(QMainWindow):
             try:
                 m = json.loads((rd / "metrics.json").read_text(encoding="utf-8"))
                 neg = m.get("neg_train_images") or 0
-                parts = [tr('类别 {} 个').format(len(m.get('classes') or []))]
+                parts = [tr('类别 {n} 个').format(n=len(m.get('classes') or []))]
                 fp = m.get("dataset_fingerprint")
                 if fp:
-                    parts.append(tr('数据指纹 {}…').format(str(fp)[:10]))
+                    parts.append(tr('数据指纹 {fp}…').format(fp=str(fp)[:10]))
                 if neg:
-                    parts.append(tr('OK 负样本 {} 张').format(neg))
+                    parts.append(tr('OK 负样本 {n} 张').format(n=neg))
                 try:
                     man = json.loads((rd / "run_manifest.json").read_text(
                         encoding="utf-8"))
@@ -469,7 +469,7 @@ class _ToolWindow(QMainWindow):
                     if env.get("gpu"):
                         parts.append(str(env["gpu"]))
                     if man.get("lock_sha1"):
-                        parts.append(tr('依赖锁 {}…').format(str(man['lock_sha1'])[:10]))
+                        parts.append(tr('依赖锁 {sha}…').format(sha=str(man['lock_sha1'])[:10]))
                     if man.get("deterministic"):
                         parts.append(tr('确定性训练'))
                     app = man.get("application") or {}
@@ -519,7 +519,7 @@ class _ToolWindow(QMainWindow):
         self._jobFinished.connect(self._on_job_finished_signal)
 
     def _start_job(self, task_kind: str, cmd: list, on_done, on_progress=None):
-        from ..app_paths import app_root, engine_python
+        from ..app_paths import app_root
 
         self._job_on_done = on_done
         self._job_on_progress = on_progress
@@ -591,6 +591,13 @@ class _ToolWindow(QMainWindow):
         log.error("工具任务失败（%s）：%s", type(self).__name__, message)
         self._worker = None
         self._set_running(False)
+        # 失败即失效旧计划——文件可能已被部分改写，仍按旧索引执行
+        # （重试/确认）有二次破坏风险；执行按钮一并复位
+        if getattr(self, "_plan", None):
+            self._plan = []
+            btn = getattr(self, "exec_btn", None)
+            if btn is not None:
+                btn.setEnabled(False)
         QMessageBox.critical(self, tr("任务失败"), message)
 
     def _refresh_after_task(self):
@@ -739,7 +746,7 @@ class PruneToolWindow(_ToolWindow):
         resize = (getattr(self, "_project", None) and self._project.augment_ops or {}).get("resize")
         if resize and resize.get("width") and resize.get("height"):
             self.pre_size_hint.setText(
-                tr('{} × {}（随项目增强策略 resize）').format(int(resize['width']), int(resize['height'])))
+                tr('{w} × {h}（随项目增强策略 resize）').format(w=int(resize['width']), h=int(resize['height'])))
         else:
             self.pre_size_hint.setText(tr("模型默认"))
 
@@ -830,7 +837,7 @@ class PruneToolWindow(_ToolWindow):
                 "--height", str(int(resize.get("height", 0) or 0)),
                 "--ratio", repr(ratio), "--dst", str(dst)]
         self._start_prune(
-            args, tr('生成中…（{}，独立子进程执行，视模型规模数秒到数分钟；可随时紧急终止）').format(model_name))
+            args, tr('生成中…（{stage}，独立子进程执行，视模型规模数秒到数分钟；可随时紧急终止）').format(stage=model_name))
 
     # ---- 剪枝子进程（主窗口零剪枝内存，超水位/超时自动终止）----
     def _start_prune(self, args: list, busy_text: str):
@@ -869,19 +876,19 @@ class PruneToolWindow(_ToolWindow):
             result = outcome.get("result", {})
             if result.get("dst"):
                 self.prune_result.setText(
-                    tr('✅ 剪枝模型已生成：{}\n{}\n在训练平台的模型下拉中选择它即可开始迁移学习。').format(Path(result['dst']).name, result.get('detail', '')))
+                    tr('✅ 剪枝模型已生成：{name}\n{detail}\n在训练平台的模型下拉中选择它即可开始迁移学习。').format(name=Path(result['dst']).name, detail=result.get('detail', '')))
             else:
                 self.prune_result.setText(
-                    tr('✅ 剪枝完成：{}\n参数量 {:,} → {:,}；输出：best_pruned.pt（子进程峰值 RSS {:.0f} MB）').format(result.get('detail', ''), result.get('params_before', 0), result.get('params_after', 0), outcome.get('peak_rss_mb', 0)))
+                    tr('✅ 剪枝完成：{detail}\n参数量 {before:,} → {after:,}；输出：best_pruned.pt（子进程峰值 RSS {rss:.0f} MB）').format(detail=result.get('detail', ''), before=result.get('params_before', 0), after=result.get('params_after', 0), rss=outcome.get('peak_rss_mb', 0)))
         elif status == "killed":
             reason = outcome.get("reason", "")
-            toast(self, tr('剪枝已终止：{}').format(reason), "warn")
+            toast(self, tr('剪枝已终止：{reason}').format(reason=reason), "warn")
             self.prune_result.setText(
-                tr('🛑 剪枝已终止：{}\n（子进程峰值 RSS {:.0f} MB；源权重不受影响，半截输出不会落盘）').format(reason, outcome.get('peak_rss_mb', 0)))
+                tr('🛑 剪枝已终止：{reason}\n（子进程峰值 RSS {rss:.0f} MB；源权重不受影响，半截输出不会落盘）').format(reason=reason, rss=outcome.get('peak_rss_mb', 0)))
         elif status == "error":
             toast(self, tr('剪枝失败，详见结果区'), "error")
             self.prune_result.setText(
-                tr('❌ 剪枝失败：{}').format(outcome.get('message', '')))
+                tr('❌ 剪枝失败：{reason}').format(reason=outcome.get('message', '')))
         else:
             self.prune_result.setText(f"⚠️ {tr('未执行剪枝：')}{status}")
         self._refresh_after_task()
@@ -1092,13 +1099,13 @@ class AccelerateToolWindow(_ToolWindow):
         if isinstance(v, tuple):
             self.imgsz_edit.setText(_imgsz_text(v))
             self.accel_result.setText(
-                tr('已按源权重自动填入输入尺寸 {}x{}（矩形，可手动修改）').format(v[0], v[1]))
+                tr('已按源权重自动填入输入尺寸 {w}x{h}（矩形，可手动修改）').format(w=v[0], h=v[1]))
             return
         v = int(v or 0)
         if v >= 32:
             self.imgsz_edit.setText(str(v))
             self.accel_result.setText(
-                tr('已按源权重自动填入输入尺寸 {}（可手动修改）').format(v))
+                tr('已按源权重自动填入输入尺寸 {n}（可手动修改）').format(n=v))
         else:
             self.accel_result.setText(tr("未能从源权重识别输入尺寸，可手动设置"))
 

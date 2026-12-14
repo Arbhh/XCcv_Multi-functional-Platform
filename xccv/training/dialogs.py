@@ -8,14 +8,24 @@ HealthReportDialog 同时服务两个入口（设计规则：少弹窗、两级�
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
-    QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
-    QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSpinBox,
-    QVBoxLayout, QWidget,
+    QCheckBox,
+    QDialog,
+    QDialogButtonBox,
+    QDoubleSpinBox,
+    QFormLayout,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
 )
 
 from ..i18n import tr
 from ..ui_style import ACCENT, FG
-from .data_health import HealthIssue, LEVEL_WARN
+from .data_health import LEVEL_WARN, HealthIssue
 from .dev_options import DevOptions, load_options, save_options
 from .preflight import Finding
 
@@ -385,7 +395,7 @@ def rows_from_issues(issues) -> list:
 
 
 # ---- Cython 编译态槽包装（信号槽参数裁剪修复，见 xccv/qt_slots.py）----
-from xccv.qt_slots import apply_auto_slot_module  # noqa: E402
+from xccv.qt_slots import apply_auto_slot_module
 
 apply_auto_slot_module(globals())
 

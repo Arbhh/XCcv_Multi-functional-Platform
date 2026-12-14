@@ -32,6 +32,10 @@ class FlowNotFound(Exception):
     """flow_id 不存在（→ 404）。"""
 
 
+class FlowBusy(RuntimeError):
+    """同流程 GPU 串行锁等待超时（→ 429 + Retry-After）。"""
+
+
 @dataclass
 class FlowEntry:
     flow_id: str
@@ -45,8 +49,9 @@ class FlowEntry:
 
 
 class FlowManager:
-    def __init__(self, max_loaded: int = 3):
+    def __init__(self, max_loaded: int = 3, lock_wait_s: float = 30.0):
         self._max = max(1, int(max_loaded))
+        self._lock_wait = max(0.0, float(lock_wait_s))
         self._lock = threading.RLock()
         self._entries: dict[str, FlowEntry] = {}
         self._seq = itertools.count(1)
@@ -134,11 +139,16 @@ class FlowManager:
         from ..api.routes_flow import run_flow_payload
 
         entry = self.get(flow_id)
-        with entry.lock:
+        # GPU 准入（与请求准入分离）：同流程串行锁有界等待，超时 429。
+        if not entry.lock.acquire(timeout=self._lock_wait):
+            raise FlowBusy(f"流程 {flow_id} 正在运行，请稍后重试")
+        try:
             payload, session, base = run_flow_payload(
                 entry.flow, flow_name or entry.alias, image_path, source_name,
                 session=entry.session, show_paths=show_paths)
             entry.last_used = time.time()   # 锁内更新（与 LRU 淘汰互斥）
+        finally:
+            entry.lock.release()
         return payload, session, base
 
     def unload(self, flow_id: str) -> bool:

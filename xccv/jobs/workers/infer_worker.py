@@ -102,9 +102,12 @@ class _Session:
                  path.name, task_v, len(classes), getattr(model, "device", ""),
                  "有" if flow else "无", time.perf_counter() - t0)
         build_cc = getattr(model, "_meta_cc_build", None)
+        model_arch = str(getattr(model, "arch", "")
+                         or getattr(model, "name", "") or "")
         return {
             "path": str(path),
             "name": path.name,
+            "model_name": model_arch,
             "task": task_v,
             "task_label": task.label if task is not None else "",
             "classes": classes,
@@ -206,6 +209,7 @@ class _Session:
                         np.packbits(arr, bitorder="big").tobytes()
                     ).decode("ascii")})
         probs = getattr(pred, "probs", None)
+        texts = getattr(pred, "texts", None)
         return {
             "task": self.task,
             "classes": list(self.classes or []),
@@ -213,6 +217,8 @@ class _Session:
             "scores": [float(s) for s in (pred.scores or [])],
             "labels": [int(v) for v in (pred.labels or [])],
             "probs": ([float(p) for p in probs] if probs is not None else None),
+            # OCR 逐框识别文本（additive；远程模型链路同进程内链路同构）
+            "texts": ([str(v) for v in texts] if texts is not None else None),
             "masks": packed,
         }
 
@@ -221,7 +227,14 @@ class _Session:
             raise RuntimeError("未加载模型")
 
     def _run_model(self, image, conf: float, iou: float, tiled: bool):
-        if tiled and self.task != "classification":
+        # 分块推理仅检测模型可用：分割掩码/异常图像分与掩码/OCR 文本无法
+        # 跨块合并（tiled_predict 只回框），此前分割/异常挂分块会静默丢失
+        # 掩码与图像分——非检测任务一律整图推理
+        if tiled and self.task != "detection":
+            log.info("tiled inference is detection-only (task=%s); "
+                     "falling back to whole-image inference", self.task or "?")
+            tiled = False
+        if tiled:
             from ...engine.tiled_infer import tiled_predict
 
             return tiled_predict(self.model, image, conf=conf, iou=iou)
@@ -306,6 +319,7 @@ class _Session:
         total = len(paths)
         self._warm_up(paths[0], conf, iou, tiled)
         results, costs, coco_payloads = [], [], []
+        unreadable = []
         stopped = False
         for i, p in enumerate(paths, start=1):
             if self.stop_event.is_set():
@@ -314,11 +328,17 @@ class _Session:
             _t0 = time.perf_counter()
             img = imread_unicode(p)
             if img is None:
+                # 坏图显式化——不再静默跳过（此前 results 无条目，
+                # 产出数与输入数对不上且用户无感知）
+                unreadable.append({"file": p.name, "path": str(p),
+                                   "note": "解码失败（损坏或非图像）"})
+                emit(event="progress", id=rid, frac=i / total, text=p.name)
                 continue
             h, w = img.shape[:2]
             pred = self._run_model(img, conf, iou, tiled)
             flow_info = None
-            if self.flow:
+            # 分类任务跳过过滤链（与单图 predict 同口径：检出为空，过滤无意义）
+            if self.flow and self.task != "classification":
                 from ...engine.flow.legacy_adapter import apply_flow_safe
 
                 pred, flow_info = apply_flow_safe(
@@ -341,6 +361,10 @@ class _Session:
         if save_json and out_dir is not None and json_format == "coco":
             self._save_coco(coco_payloads, out_dir)
         summary = batch_summary(results, costs)
+        if unreadable:
+            # 摘要单列坏图计数与清单（不混入指标统计）
+            summary["unreadable"] = {"count": len(unreadable),
+                                     "files": unreadable}
         try:
             summary["match_stats"] = collect_match_stats(
                 results, iou_thr=_eval_iou(), task=self.task,
@@ -353,7 +377,18 @@ class _Session:
             from ...engine.result_json import save_result_json
 
             save_result_json(out_dir / "检出结果" / "摘要.json", summary)
-        return {"results": results, "summary": summary,
+        # 回传瘦身：results 无消费方；match_stats 只留摘要字段（per_image/
+        # dims/green 等逐检出数组是单行 JSON 的主要体积，页面只用 per_class）。
+        wire_summary = dict(summary)
+        ms = wire_summary.get("match_stats")
+        if isinstance(ms, dict):
+            wire_summary["match_stats"] = {
+                k: ms.get(k) for k in (
+                    "task", "gt_available", "gt_total", "n_gt_images",
+                    "n_ok_images", "gt_skipped_shapes", "score_semantics",
+                    "gt_unreadable", "eval_iou") if k in ms}
+        results.clear()
+        return {"summary": wire_summary,
                 "out_dir": str(out_dir) if out_dir is not None else "",
                 "stopped": stopped}
 
@@ -581,27 +616,53 @@ def run_review(weights: Path, dataset: Path, project_dir: Path,
     session.score_semantics = dict(getattr(model, "score_semantics", None) or {})
     session._warm_up(files[0], conf, iou, False)
     results, costs = [], []
+    unreadable = []
     total = len(files)
     for i, p in enumerate(files, start=1):
         t0 = time.perf_counter()
         img = imread_unicode(p)
         if img is None:
+            # 坏图显式化（复盘批量同口径）
+            unreadable.append({"file": p.name, "path": str(p),
+                               "note": "解码失败（损坏或非图像）"})
+            emit(event="progress", frac=i / total, text=p.name, done=i, total=total)
             continue
         h, w = img.shape[:2]
         pred = model.predict(img, conf=conf, iou=iou)
-        if flow:
+        # 分类任务跳过过滤链（与批量/单图同口径）
+        if flow and task_v != "classification":
             pred, _info = apply_flow_safe(pred, (w, h), flow,
                                           classes=classes or None)
-        results.append(session.image_result(p, img, pred, w, h))
+        entry = session.image_result(p, img, pred, w, h)
+        results.append(entry)
+        # 逐图流式回传（bridge 侧累积）：避免 done 单行 JSON 整包序列化，
+        # 大集下 dict+str+行缓冲+json.loads 的数倍内存峰值。
+        emit(event="review_image", data=entry)
         costs.append(round((time.perf_counter() - t0) * 1000, 1))
         emit(event="progress", frac=i / total, text=p.name, done=i, total=total)
     stats = collect_match_stats(
         results, iou_thr=_eval_iou(), task=task,
         score_semantics=getattr(model, "score_semantics", None),
         weak_classes=weak_classes)
-    return {"results": results, "stats": stats, "classes": classes,
-            "weights": str(weights), "conf": conf, "iou": iou,
-            "eval_iou": _eval_iou()}
+    results.clear()   # 统计已算完：释放整批明细，只留逐图事件/统计行
+    per_image = stats.get("per_image") or []
+    has_dets = any(row.get("dets") for row in per_image)
+    for row in per_image:
+        # 逐图统计行（含 dets 记录）：bridge 拼回 stats["per_image"]
+        emit(event="review_stats_row", data=row)
+    stats.pop("per_image", None)
+    if has_dets:
+        # 逐检出记录已在 per_image：dims/green/red 数组是同一批值的重复
+        # 编码（约 5 维 × 3 桶），不下发；无检出时保留空数组兼容回退口径。
+        for key in ("dims", "dims_missed", "green", "red_defect", "red_ok"):
+            stats.pop(key, None)
+    out = {"stats": stats, "classes": classes,
+           "weights": str(weights), "conf": conf, "iou": iou,
+           "eval_iou": _eval_iou()}
+    if unreadable:
+        # 坏图计数单列（不混入指标统计）
+        out["unreadable"] = {"count": len(unreadable), "files": unreadable}
+    return out
 
 
 def _eval_iou() -> float:

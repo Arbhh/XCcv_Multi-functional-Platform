@@ -1,20 +1,24 @@
-# -*- coding: utf-8 -*-
-"""i18n AST 对账审计（报告制，不阻断）。
+"""i18n AST 对账审计（含阻断门）。
 
 扫描 xccv/ 全部 Python 源码中的中文字符串字面量（AST 解析）：
 - A 类：tr() 站点键不在 i18n_en.TABLE —— 英文模式将回退中文；
 - B 类：未包 tr() 的中文裸字面量（按出现频次排序）——英文模式必然漏翻；
-- C 类：TABLE 中从未被任何站点引用的键（增量清理线索）。
+- C 类：TABLE 中从未被任何站点引用的键（增量清理线索）；
+- D 类（G2 收口）：AST 直读 i18n_en.py 的 TABLE 字面量——import 后的
+  dict 已把重复键静默合并（结构性不可见）；同键异译冲突即失败。
 
-用法：python tools/i18n_audit.py [--out FILE]
-输出摘要到 stdout；--out 时同时写明细报告。始终退出 0（报告制）。
+阻断口径：冲突键 > 0、或 未包裹中文串 / A 类总量超过冻结基线
+（tools/i18n_baseline.json）→ 退出码 1；--update-baseline 刷新基线。
+（基线尚未建立时只报告不阻断——首次采纳模式。）
+
+用法：python tools/i18n_audit.py [--out FILE] [--update-baseline]
+输出摘要到 stdout；--out 时同时写明细报告。
 """
 from __future__ import annotations
 
 import argparse
 import ast
 import collections
-import io
 import json
 import os
 import re
@@ -56,7 +60,7 @@ def audit() -> dict:
         is_table_self = rel.replace("/", os.sep).endswith(
             os.path.join("xccv", "i18n_en.py"))
         try:
-            with io.open(path, "r", encoding="utf-8", errors="replace") as fh:
+            with open(path, "r", encoding="utf-8", errors="replace") as fh:
                 tree = ast.parse(fh.read())
         except (OSError, SyntaxError):
             continue
@@ -101,6 +105,40 @@ def audit() -> dict:
     }
 
 
+def table_conflicts() -> dict:
+    """G2 收口：AST 直读 i18n_en.py 全部 Dict 字面量的中文字符串键。
+
+    import 后的 dict 会把重复键静默合并（后值覆盖前值），结构性不可见；
+    AST 直读可还原：同键异译 = 冲突（阻断），同键同译 = 冗余（单列）。
+    """
+    path = os.path.join(ROOT, "xccv", "i18n_en.py")
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            tree = ast.parse(fh.read())
+    except (OSError, SyntaxError) as e:
+        return {"error": str(e), "conflicts": {}, "dup_same": []}
+    seen: dict = {}
+    conflicts: dict = {}
+    dup_same: list = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Dict):
+            continue
+        for k, v in zip(node.keys, node.values):
+            if not (isinstance(k, ast.Constant) and isinstance(k.value, str)
+                    and cjk(k.value)):
+                continue
+            val = v.value if isinstance(v, ast.Constant) and isinstance(v.value, str) \
+                else "<非字面量>"
+            if k.value in seen:
+                if seen[k.value] != val:
+                    conflicts.setdefault(k.value, [seen[k.value]]).append(val)
+                else:
+                    dup_same.append(k.value)
+            else:
+                seen[k.value] = val
+    return {"conflicts": conflicts, "dup_same": sorted(set(dup_same))}
+
+
 def webapp_audit() -> dict | None:
     """webapp 前端文案对账（report-only）：源码 t('键') 与 zh/en 资源表互查。
 
@@ -110,8 +148,8 @@ def webapp_audit() -> dict | None:
     """
     import re
 
-    src_dir = os.path.join(ROOT, "webapp", "src")
-    loc_dir = os.path.join(ROOT, "webapp", "locales")
+    src_dir = os.path.join(ROOT, "xccv", "webapp", "src")
+    loc_dir = os.path.join(ROOT, "xccv", "webapp", "locales")
     if not os.path.isdir(src_dir) or not os.path.isdir(loc_dir):
         return None
     resources: dict = {}
@@ -134,13 +172,28 @@ def webapp_audit() -> dict | None:
     pattern = re.compile(r"\bt\(\s*'([^'`$]+)'")
     missing: dict = {}
     sites = 0
+    # 页面目录 → 默认 ns（页面经 useTranslation('<ns>') 绑定本域资源表，
+    # 裸键按 keySeparator 在域 ns 内嵌套解析；显式 'ns:' 前缀优先）
+    NS_BY_DIR = (
+        ("/pages/testing/", "testing"),
+        ("/pages/training/", "training"),
+        ("/pages/deploy/", "deploy"),
+        ("/pages/grid/", "grid"),
+        ("/pages/modeltools/", "modeltools"),
+        ("/pages/workbench/", "workbench"),
+        ("/pages/flow/", "flow"),
+    )
     for dp, dn, fn in os.walk(src_dir):
         dn[:] = [d for d in dn if d not in SKIP_DIRS and d != "node_modules"]
         for f in fn:
             if not f.endswith((".ts", ".tsx")):
                 continue
             rel = os.path.relpath(os.path.join(dp, f), ROOT).replace("\\", "/")
-            default_ns = "testing" if "/pages/testing/" in rel else "common"
+            default_ns = "common"
+            for marker, ns in NS_BY_DIR:
+                if marker in rel:
+                    default_ns = ns
+                    break
             with open(os.path.join(dp, f), encoding="utf-8",
                       errors="replace") as fh:
                 text = fh.read()
@@ -175,6 +228,36 @@ def webapp_audit() -> dict | None:
             "cjk_en": cjk_en, "bad_brace": bad_brace}
 
 
+def zh_scan_webapp() -> list:
+    """webapp 硬编码中文站点扫描（Node AST 级，进阻断门）。
+
+    A'/B' 对账只核对已入 t() 的键，拦不住绕过资源表的中文裸串——
+    英文化漏网的系统性根因排查面。
+    扫描器 = xccv/webapp/tools/scan_zh_literals.cjs（TypeScript 编译器
+    API 遍历 src/**；mock/ 模拟后端载荷豁免；显式白名单
+    zh_scan_allowlist.json）。零容忍：allowlist 外命中即阻断。"""
+    import subprocess
+
+    webapp = os.path.join(ROOT, "xccv", "webapp")
+    script = os.path.join(webapp, "tools", "scan_zh_literals.cjs")
+    if not os.path.isfile(script):
+        return [{"file": "<扫描脚本缺失>", "line": 0, "text": script}]
+    try:
+        r = subprocess.run(["node", script], cwd=webapp, capture_output=True,
+                           text=True, timeout=120, encoding="utf-8",
+                           check=False)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return [{"file": "<扫描执行失败>", "line": 0, "text": str(e)[:200]}]
+    if r.returncode != 0:
+        return [{"file": "<扫描器报错>", "line": 0,
+                 "text": (r.stderr or r.stdout or "")[:200]}]
+    try:
+        data = json.loads(r.stdout or "{}")
+    except ValueError:
+        return [{"file": "<扫描输出非 JSON>", "line": 0, "text": r.stdout[:120]}]
+    return data.get("hits", [])
+
+
 def main() -> int:
     # 报告含中文；Windows 控制台默认代码页（cp1252 等）打印即
     # UnicodeEncodeError（CI 实测），统一 UTF-8 输出
@@ -196,16 +279,20 @@ def main() -> int:
           % (r["entry_rate"] * 100))
     print("文案覆盖率（中文串已包 tr）: %.1f%%" % (r["wrapped_rate"] * 100))
     baseline_path = os.path.join(ROOT, "tools", "i18n_baseline.json")
+    a_total = sum(r["tr_missing"].values())
+    base = None
     if args.update_baseline:
-        with io.open(baseline_path, "w", encoding="utf-8") as fh:
+        with open(baseline_path, "w", encoding="utf-8") as fh:
             json.dump({"date": time.strftime("%Y-%m-%d"),
                        "entry_rate": round(r["entry_rate"], 4),
-                       "wrapped_rate": round(r["wrapped_rate"], 4)},
+                       "wrapped_rate": round(r["wrapped_rate"], 4),
+                       "unwrapped_total": len(r["unwrapped"]),
+                       "a_total": a_total},
                       fh, ensure_ascii=False, indent=1)
         print("baseline ->", baseline_path)
     elif os.path.isfile(baseline_path):
         try:
-            with io.open(baseline_path, "r", encoding="utf-8") as fh:
+            with open(baseline_path, "r", encoding="utf-8") as fh:
                 base = json.load(fh)
             print("基线对比: 条目 %+.1f%%  文案 %+.1f%%（基线 %s）"
                   % ((r["entry_rate"] - base["entry_rate"]) * 100,
@@ -214,7 +301,7 @@ def main() -> int:
         except (OSError, ValueError, KeyError):
             print("基线文件不可读（忽略对比）")
     else:
-        print("（尚无覆盖率基线，--update-baseline 建立）")
+        print("（尚无阻断基线，--update-baseline 建立；此前仅报告不阻断）")
     print("A 类 tr() 缺 TABLE 键（英文回退中文）:", sum(r["tr_missing"].values()))
     for k, n in r["tr_missing"].most_common(args.top):
         print("   A", n, repr(k[:60]))
@@ -228,7 +315,7 @@ def main() -> int:
 
     w = webapp_audit()
     if w is not None:
-        print("== webapp 前端对账（webapp/src ↔ locales/zh|en）==")
+        print("== webapp 前端对账（xccv/webapp/src ↔ locales/zh|en）==")
         print("t() 站点:", w["sites"])
         print("A' 源码缺 zh 键:", len(w["missing"]))
         for k, rel in sorted(w["missing"].items()):
@@ -244,7 +331,7 @@ def main() -> int:
             print("   C'", item[:100])
 
     if args.out:
-        with io.open(args.out, "w", encoding="utf-8") as fh:
+        with open(args.out, "w", encoding="utf-8") as fh:
             fh.write("# i18n AST 对账报告\n\n")
             fh.write("- tr() 站点键: %d\n- TABLE 键: %d\n" %
                      (r["tr_sites"], r["table_keys"]))
@@ -261,7 +348,44 @@ def main() -> int:
             for k in r["unused_keys"]:
                 fh.write("  - C %r\n" % k)
         print("report ->", args.out)
-    return 0          # 报告制：始终不阻断
+
+    zh_hits = zh_scan_webapp()
+    print("== webapp 硬编码中文站点扫描（Node AST；allowlist 外零容忍）==")
+    print("命中:", len(zh_hits))
+    for h in zh_hits:
+        print("   Z", h.get("file"), h.get("line"), (h.get("text") or "")[:80])
+    violations: list = []
+    if zh_hits:
+        violations.append(
+            f"webapp 硬编码中文站点 {len(zh_hits)} > 0"
+            "（白名单 = xccv/webapp/tools/zh_scan_allowlist.json）")
+
+    # ---- D 类：i18n_en.py 字面量直读 + 阻断门 ----
+    d = table_conflicts()
+    if d.get("error"):
+        print("D 类 AST 直读失败:", d["error"])
+    else:
+        print("D 类 TABLE 字面量同键异译冲突:", len(d["conflicts"]),
+              "  同键同译冗余:", len(d["dup_same"]))
+        for k, vals in sorted(d["conflicts"].items()):
+            print("   D", repr(k[:50]), "->", [v[:40] for v in vals])
+        if d["conflicts"]:
+            violations.append("D 类同键异译冲突 > 0")
+        if os.path.isfile(baseline_path) and isinstance(base, dict):
+            if len(r["unwrapped"]) > base.get("unwrapped_total", 0):
+                violations.append(
+                    f"未包裹中文串 {len(r['unwrapped'])} > 基线 "
+                    f"{base.get('unwrapped_total', 0)}（新增未入 tr 即红，存量按基线冻结）")
+            if a_total > base.get("a_total", 0):
+                violations.append(
+                    f"A 类 tr() 缺 TABLE 键 {a_total} > 基线 {base.get('a_total', 0)}")
+        if violations:
+            print("== i18n 阻断门：FAIL ==")
+            for v in violations:
+                print("   x", v)
+            return 1
+        print("== i18n 阻断门：OK ==")
+    return 0
 
 
 if __name__ == "__main__":

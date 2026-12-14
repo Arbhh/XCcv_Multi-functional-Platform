@@ -26,8 +26,14 @@ import numpy as np
 
 from xccv.engine.io_utils import imwrite_unicode
 from xccv.engine.metrics.batch_match import collect_match_stats
-from xccv.testing.review_logic import (DET_FG, DET_MATCHED, DET_SCORE,
-                                       classify_images, det_passes, stats_line)
+from xccv.testing.review_logic import (
+    DET_FG,
+    DET_MATCHED,
+    DET_SCORE,
+    classify_images,
+    det_passes,
+    stats_line,
+)
 
 
 def _write_png(path: Path):
@@ -393,8 +399,6 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-import numpy as np
-
 from xccv.engine.metrics.per_class import (
     coco_per_class_ap50,
     per_class_rows,
@@ -514,23 +518,16 @@ class TrainingWindowWiringTest(unittest.TestCase):
 # == 来源模块：test_v07_o21_ab ==
 """模型 A/B 批量比对回归锁（纯逻辑 + 对话框冒烟）。"""
 
-import json
-import tempfile
 import unittest
 from pathlib import Path
 
-import numpy as np
-
-from xccv.engine.io_utils import imwrite_unicode
-from xccv.testing.model_compare import (build_compare_payload,
-                                        compare_batch, compare_image,
-                                        compare_summary, score_dets)
-
-
-
-
-
-
+from xccv.testing.model_compare import (
+    build_compare_payload,
+    compare_batch,
+    compare_image,
+    compare_summary,
+    score_dets,
+)
 
 
 def _det__v07_o21_ab(label, score, box):

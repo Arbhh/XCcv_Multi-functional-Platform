@@ -54,7 +54,7 @@ class _Pending:
         self.error = None
         self.on_done = on_done
         self.on_progress = on_progress
-        self.timer = None
+        self.timer: threading.Timer | None = None
 
 
 class InferSession:
@@ -78,8 +78,11 @@ class InferSession:
         self._writer: queue.Queue | None = None
         self._status_listeners: list = []
         self._gen = 0             # worker 每次拉起递增（客户端据此识别重建）
-        # 最近一次加载的模型信息；进程重启（崩溃/停止）后清空
+        # 最近一次加载的模型信息；进程重启（崩溃/停止/空闲回收）后清空
         self.info: dict | None = None
+        # worker 内当前已加载的权重路径（同会话多模型实例据此判断是否
+        # 需要重载——会话同一时刻只持有一个模型，后加载者会顶掉先加载者）
+        self.loaded_path: str = ""
 
     @property
     def gen(self) -> int:
@@ -224,6 +227,7 @@ class InferSession:
                 self._handle, self._writer = handle, writer
                 self._gen += 1
                 self.info = None      # 新进程无已加载模型
+                self.loaded_path = ""
             return handle, writer
 
     @staticmethod
@@ -254,8 +258,10 @@ class InferSession:
                 pend.data = dict(obj.get("data") or {})
                 if pend.cmd == "load":
                     self.info = pend.data
+                    self.loaded_path = str(pend.data.get("path") or "")
                 elif pend.cmd == "unload":
                     self.info = None
+                    self.loaded_path = ""
             else:
                 err = obj.get("error") or {}
                 pend.error = SessionError(
@@ -290,7 +296,8 @@ class InferSession:
             handle = self._handle
             self._handle, self._writer = None, None
         self.info = None
-        tail = getattr(handle, "stderr_tail", [])[-6:] if handle else []
+        self.loaded_path = ""
+        tail: list = getattr(handle, "stderr_tail", [])[-6:] if handle else []
         if code != 0:
             log.error("推理子进程退出（代码 %s）stderr 尾部=%s", code, tail)
         for pend in pending:

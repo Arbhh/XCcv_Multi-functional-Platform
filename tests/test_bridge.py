@@ -19,7 +19,7 @@ from xccv.bridge.errors import BridgeError
 from xccv.jobs import JobRunner
 from xccv.sessions import InferSession, SessionError
 
-SNAPSHOT = REPO / "webapp" / "src" / "bridge" / "commands.json"
+SNAPSHOT = REPO / "xccv" / "webapp" / "src" / "bridge" / "commands.json"
 
 
 class _FakeSession:
@@ -81,7 +81,9 @@ class BridgeCatalogTest(unittest.TestCase):
         for spec in specs:
             self.assertIsNotNone(catalog.handler(spec.name), spec.name)
             self.assertIn(spec.name.split(".")[0],
-                          ("system", "image", "project", "testing", "review"))
+                          ("system", "home", "image", "project", "testing", "review",
+                           "training", "dataset", "augment", "recommend",
+                           "compare", "deploy", "tools", "flow"))
 
     def test_duplicate_registration_rejected(self):
         with self.assertRaises(ValueError):
@@ -552,6 +554,191 @@ class ReviewJobFinishTest(unittest.TestCase):
         self.assertFalse(be.review_alive(), "done 后作业引用应已摘除")
         self.assertIsNotNone(be.review, "复盘产物应已就位")
         self.assertIn("review.done", [n for n, _d in seen])
+
+
+class TrainingBridgeTest(unittest.TestCase):
+    """训练域桥命令：登记/模型清单/并发互斥/状态恢复/历史投影/项目保存。"""
+
+    def test_training_domain_registered(self):
+        names = {s.name for s in catalog.all_specs()}
+        for expect in ("training.start", "training.stop", "training.state",
+                       "training.history", "training.models",
+                       "project.create", "project.save"):
+            self.assertIn(expect, names, expect)
+
+    def test_models_listed_by_task(self):
+        from xccv.bridge.handlers import training as h
+
+        be = BridgeBackend()
+        try:
+            out = h.training_models(be, {"task": "detection"})
+            self.assertTrue(out["models"])
+            for m in out["models"]:
+                self.assertEqual(m["task"], "detection")
+                self.assertTrue(m["name"])
+        finally:
+            be.shutdown()
+
+    def _fake_job(self, be):
+        """在途训练作业替身（不 spawn 真子进程）。"""
+        from types import SimpleNamespace
+
+        seen = []
+        job = SimpleNamespace(
+            name="项目甲", run_dir=Path("E:/demo/runs/r1"),
+            project=SimpleNamespace(
+                name="项目甲", task="detection", dataset_dir="", model_dir="",
+                model_name="yolo11n", project_dir="E:/demo/projects/项目甲"),
+            handle=SimpleNamespace(pid=1234, exited=threading.Event()),
+            stop=lambda: seen.append("stop"),
+            epochs=[{"epoch": 1, "logs": {"train_loss": 2.0}}],
+            last_status={"text": "", "frac": 0.1},
+            cancelled=False, finished=False, _result=None, _force_timer=None,
+        )
+        be._train_job = job
+        return job, seen
+
+    def test_start_rejected_while_job_alive(self):
+        from xccv.bridge.handlers import training as h
+
+        be = BridgeBackend()
+        try:
+            self._fake_job(be)
+            with self.assertRaises(BridgeError) as ctx:
+                h.training_start(be, {"name": "任意"})
+            self.assertEqual(ctx.exception.code, "busy")
+        finally:
+            be._train_job = None
+            be.shutdown()
+
+    def test_state_and_stop_roundtrip(self):
+        from xccv.bridge.handlers import training as h
+
+        be = BridgeBackend()
+        try:
+            _job, seen = self._fake_job(be)
+            st = h.training_state(be, {})
+            self.assertTrue(st["running"])
+            self.assertEqual(st["name"], "项目甲")
+            self.assertEqual(len(st["epochs"]), 1)
+            r = h.training_stop(be, {})
+            self.assertTrue(r["stopped"])
+            self.assertIn("stop", seen)
+            be._train_job = None
+            self.assertFalse(h.training_state(be, {})["running"])
+        finally:
+            be._train_job = None
+            be.shutdown()
+
+    def test_training_job_exit_events(self):
+        """作业退出语义：done→完成事件；stop→cancelled；崩溃→failed。"""
+        from types import SimpleNamespace
+
+        from xccv.bridge.handlers.training import _TrainJob
+
+        def build(be):
+            job = object.__new__(_TrainJob)
+            job.be = be
+            job.project = SimpleNamespace(name="项目甲")
+            job.run_dir = Path("E:/demo/runs/r1")
+            job.name = "项目甲"
+            job.handle = SimpleNamespace(
+                pid=1, exited=threading.Event(), stderr_tail=[])
+            job.finished = False
+            job.cancelled = False
+            job._result = None
+            job._force_timer = None
+            job.epochs = []
+            job.last_status = {"text": "", "frac": None}
+            return job
+
+        be = BridgeBackend()
+        try:
+            seen = []
+            be.publish = lambda name, data: seen.append((name, data))
+
+            job = build(be)
+            job._result = (True, "")
+            be._train_job = job
+            job._on_exit(0)
+            self.assertIsNone(be._train_job)
+            self.assertIn("training.done", [n for n, _d in seen])
+
+            seen.clear()
+            job = build(be)
+            job.cancelled = True
+            be._train_job = job
+            job._on_exit(1)
+            self.assertIn("training.cancelled", [n for n, _d in seen])
+
+            seen.clear()
+            job = build(be)
+            be._train_job = job
+            job._on_exit(1)
+            self.assertIn("training.failed", [n for n, _d in seen])
+        finally:
+            be._train_job = None
+            be.shutdown()
+
+    def test_history_projection(self):
+        import tempfile
+
+        from xccv.bridge.handlers import training as h
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "20261208_100000_resnet18"
+            run_dir.mkdir()
+            (run_dir / "metrics.json").write_text(json.dumps({
+                "status": "completed", "config": {"epochs": 3},
+                "history": [{"epoch": 1, "train_loss": 2.0}],
+                "final": {"final_val_top1": 0.9},
+            }, ensure_ascii=False), encoding="utf-8")
+            be = BridgeBackend()
+            try:
+                out = h.training_history(be, {"run_dir": str(run_dir)})
+                self.assertEqual(out["status"], "completed")
+                self.assertEqual(out["history"][0]["train_loss"], 2.0)
+                with self.assertRaises(BridgeError):
+                    h.training_history(be, {"run_dir": str(run_dir.parent / "nope")})
+            finally:
+                be.shutdown()
+
+    def test_project_create_and_save_whitelist(self):
+        import tempfile
+        from unittest import mock
+
+        from xccv.bridge.handlers import training as h
+        from xccv.training import project as project_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            projects_dir = Path(tmp) / "projects"
+            projects_dir.mkdir()
+            with mock.patch.object(project_mod, "PROJECTS_DIR", projects_dir), \
+                    mock.patch.object(project_mod, "list_pruned_models",
+                                      lambda p: []):
+                be = BridgeBackend()
+                try:
+                    out = h.project_create(be, {
+                        "name": "项目甲", "dataset_dir": str(projects_dir),
+                        "task": "detection", "model_name": "yolo11n"})
+                    self.assertEqual(out["project"]["model_name"], "yolo11n")
+
+                    out = h.project_save(be, {"name": "项目甲", "params": {
+                        "epochs": "60", "use_amp": "false",
+                        "rpn_reduced": True, "hacker_key": 1}})
+                    self.assertIn("epochs", out["applied"])
+                    saved = json.loads(
+                        (projects_dir / "项目甲" / "project.json")
+                        .read_text(encoding="utf-8"))
+                    self.assertEqual(saved["epochs"], 60)
+                    self.assertFalse(saved["use_amp"])
+                    self.assertTrue(saved["rpn_reduced"])
+                    self.assertNotIn("hacker_key", saved)
+
+                    with self.assertRaises(BridgeError):
+                        h.project_save(be, {"name": "不存在", "params": {}})
+                finally:
+                    be.shutdown()
 
 
 if __name__ == "__main__":

@@ -52,14 +52,17 @@ class GridEntry:
         return "unlabeled"
 
 
-def scan_grid_entries(dataset_dir) -> list:
+def scan_grid_entries(dataset_dir, task: str = "") -> list:
     """扫描数据集目录 → GridEntry 列表（后台线程调用；只读盘不解码像素）。
 
     与 scan_labelme_dataset 相同的遍历规则：递归、跳过隐藏目录；json 最小化
     解析（只取 shapes 的 label），损坏 json 按"无标注"降级不中断扫描。
+    分类/无监督异常检测目录结构（子目录名即类别/OK-NG）按 task 启用目录
+    标签：一级子目录名作为 labels，不再全量误标为"未标注"。
     """
     from ..engine.dataset.ignore import IGNORE_LABEL
 
+    folder_task = str(task or "").strip() in ("classification", "anomaly")
     root = Path(dataset_dir)
     out: list = []
     for img in sorted(root.rglob("*")):
@@ -73,7 +76,10 @@ def scan_grid_entries(dataset_dir) -> list:
         n_ignore = 0
         jp = img.with_suffix(".json")
         has_json = jp.is_file()
-        if has_json:
+        if folder_task:
+            if dirs:
+                labels = [dirs[0]]
+        elif has_json:
             try:
                 data = json.loads(jp.read_text(encoding="utf-8"))
                 for sh in data.get("shapes") or []:
@@ -177,9 +183,16 @@ def get_data_grid_class():
 def _build_widget_classes():
     from PyQt5.QtCore import QSize, Qt, QThread, QUrl, pyqtSignal
     from PyQt5.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPixmap
-    from PyQt5.QtWidgets import (QCheckBox, QComboBox, QGridLayout, QHBoxLayout,
-                                 QLabel, QListWidget, QListWidgetItem,
-                                 QVBoxLayout, QWidget)
+    from PyQt5.QtWidgets import (
+        QCheckBox,
+        QComboBox,
+        QGridLayout,
+        QLabel,
+        QListWidget,
+        QListWidgetItem,
+        QVBoxLayout,
+        QWidget,
+    )
 
     def _icon_size() -> QSize:
         return QSize(_THUMB_SIZE + 8, _THUMB_SIZE + 8)

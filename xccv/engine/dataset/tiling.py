@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """切图训练纯逻辑（opt-in；R-CNN 家族）。
 
 大图小目标在整图训练口径下目标占比过小、检测头难学到；切图训练把每张
@@ -21,6 +20,7 @@
 """
 
 import logging
+
 log = logging.getLogger(__name__)
 import random
 from dataclasses import dataclass
@@ -111,7 +111,7 @@ def _boxes_of(s) -> list:
         if callable(b):  # 真实 shape.bbox() 是方法；测试桩可能是属性
             try:
                 b = b()
-            except Exception:
+            except Exception:  # noqa: BLE001  测试桩形态差异：回退 points 推导
                 log.debug("形状 bbox 读取失败（回退 points 推导）")
         if b is None and hasattr(sh, "points") and sh.points:
             xs = [p[0] for p in sh.points]

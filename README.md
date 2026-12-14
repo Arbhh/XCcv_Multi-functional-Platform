@@ -1,12 +1,24 @@
-# XCcv 多功能视觉平台（XCcv Multi-functional Platform）
+# XC视觉多功能平台（XCcv Multi-functional Platform）
 
 [![CI](https://github.com/Arbhh/XCcv_Multi-functional-Platform/actions/workflows/ci.yml/badge.svg)](https://github.com/Arbhh/XCcv_Multi-functional-Platform/actions/workflows/ci.yml)
 
 中文 | [English](README_EN.md)
 
+**XCcv Multi-functional Platform** — an offline desktop deep-learning vision
+platform for industrial scenarios, fully open source. It covers the complete
+**data annotation → model training → testing/evaluation → deployment inference
+service** pipeline, plus **model tools** (structured pruning / TensorRT
+acceleration), **visual flow orchestration** (59 built-in operators) and
+**defect sample synthesis**. Everything runs locally — data never leaves your
+intranet. The UI supports **Chinese / English** one-click switching in the
+main-window Settings. See [README_EN.md](README_EN.md) for the full English
+documentation; guides: [Quick start](docs/quickstart_EN.md) ·
+[Usage](docs/使用文档_EN.md) · [Result JSON contract](docs/result_schema_EN.md) ·
+[Security policy](SECURITY_EN.md)。
+
 XCcv 是一个面向工业视觉场景的**离线桌面端**多功能深度学习视觉平台，全量开源。
 覆盖 **数据标注 → 模型训练 → 测试评估 → 部署推理服务** 全流程，并附 **模型工具**
-（结构化剪枝 / TensorRT 加速）、**流程图编排**（57 个内置算子）与 **缺陷样本合成** 工具。
+（结构化剪枝 / TensorRT 加速）、**流程图编排**（59 个内置算子）与 **缺陷样本合成** 工具。
 零基础用户通过桌面 UI 即可完成一个视觉模型从数据到权重再到产线服务的完整落地，
 全程本地运行、数据不出内网。
 界面支持**中文 / English 一键切换**，主界面「设置」中切换后全平台生效。
@@ -25,12 +37,14 @@ XCcv 是一个面向工业视觉场景的**离线桌面端**多功能深度学�
 | 测试平台 | 单图 / 批量推理；置信度与 IOU 阈值实时调节；类别筛选；4K 大图分块推理；结果导出为统一 JSON / labelme / COCO；**标准 / 项目复盘双页**（自动对训练集批量；复盘页**已评估 / 未评估解耦**——已评估按 正确 / 漏检 / 过检 三组，未评估生产图按 OK / NG 两组）、维度阈值拖线与键入（置信度/面积/短边/长边/灰度差，扫描曲线给出阈值处各分组的图数、与右侧分组同口径，切换范围曲线随之换口径）、复判回流、模型 A/B 比对（比对结果缓存复用 + 总体优劣比例条）、推理耗时/显存统计；分数语义随模型声明（置信度 / 分类概率 / 图像分数 z） |
 | 部署平台 | **HTTP 推理服务**（FastAPI）：模型/流程加载为常驻 API、单帧与批量推理、叠加图渲染、WebSocket 二进制流推理、耗时分段打点（`X-XCcv-Timing` 响应头）；API Key 认证、并发准入、模型路径白名单、自托管离线 Swagger 文档；**模型加载**窗口与 **C# 测试** Demo（`service/csharp` 单文件 SDK + WinForms 演示，系统 csc 直接编译）；一键一致性自检（本地推理 vs 服务推理逐框比对） |
 | 模型工具 | **结构化通道剪枝**（Torch-Pruning DepGraph；训练前预剪枝供迁移学习 / 训练后剪枝，独立子进程 + 内存水位看门狗 + 紧急终止）；**TensorRT 引擎导出**（YOLO 走 ultralytics 原生路径；分类走内存 ONNX→TRT；Mask R-CNN 特征段加速，跨显卡算力预检与友好降级）；**OpenVINO 模型导出**（.ovir，CPU 即可导出与推理，与 TensorRT 档同构：分类 / YOLO / Mask R-CNN 特征段加速） |
-| 流程图 | 与 AI 平台同级的独立模块：内置 **57 个 AI 与通用算子**（模型推理 / 传统视觉算子：斑点分析、模板匹配、找线找圆、测量定位 / 检出过滤 / 裁图与合并 / 逻辑判定 / 外部算子插件后端 / 输出）；Web 画布拖拽编排，节点库分「AI 算子 / 传统算子」；支持运行预览、保存 JSON、打包 / 解包 `.xvap`、批量运行；附 9 个模板（AI 过滤、级联裁图合并、检测→分割级联、模板匹配预筛等） |
+| 流程图 | 与 AI 平台同级的独立模块：内置 **59 个 AI 与通用算子**（模型推理 / 传统视觉算子：斑点分析、模板匹配、找线找圆、测量定位 / 检出过滤 / 裁图与合并 / 逻辑判定 / 外部算子插件后端 / 输出）；Web 画布拖拽编排，节点库分「AI 算子 / 传统算子」；支持运行预览、保存 JSON、打包 / 解包 `.xvap`、批量运行；附 9 个模板（AI 过滤、级联裁图合并、检测→分割级联、模板匹配预筛等） |
 | 缺陷样本合成 | 把缺陷贴图以泊松融合自然合成到良品图上，扩充稀缺缺陷样本（独立进程，内嵌 Web 界面） |
 | 界面语言 | **中文 / English 一键切换**：主界面「设置」对话框切换后全平台自动生效；常驻界面文案与高频消息同步翻译（详见 [README_EN](README_EN.md)） |
 
-> 流程图模块支持 AI 与传统视觉算子的可视化编排（66 个节点 / 9 个模板），覆盖模型推理、
+> 流程图模块支持 AI 与传统视觉算子的可视化编排（68 个节点 / 9 个模板），覆盖模型推理、
 > 传统视觉定位测量、检出过滤、裁图合并、逻辑判定与结果输出等常用产线链路。
+> 口径注释：**59 = 注册算子数，68 = 画布节点数（含容器/输出节点）**——两口径并存且
+> 固定对账（59+9=68 的差值为容器与输出类节点），`tools/doc_reconcile.py` 每轮核对三数字。
 
 ## 环境要求
 
@@ -42,15 +56,23 @@ XCcv 是一个面向工业视觉场景的**离线桌面端**多功能深度学�
   `venv-engine\Scripts\pip install tensorrt`（与本机 CUDA 大版本匹配），或设置环境变量
   `TENSORRT_DIR` 指向含 `nvinfer_10.dll` 的目录
 - OpenVINO 推理库（`.ovir` 加速模型，CPU 即可导出与推理）：引擎环境默认随装（导出与
-  加载均可用）；界面环境直接加载 `.ovir` 另需 `pip install openvino==2026.4.1`
+  加载均可用）；界面环境直接加载 `.ovir` 另需 `pip install openvino==2026.5.1`
 
 ## 安装
 
 **一键安装（推荐）**：双击根目录 `install.bat`——自动探测 GPU 与驱动、
 选择 torch 安装源、创建**双虚拟环境**（`venv-shell` UI 壳层零 ML +
 `venv-engine` 引擎环境含 torch 全家）、安装依赖并写入
-`python_path.txt` / `python_engine_path.txt`，
-最后运行环境体检给出双语结论；失败分支（无 GPU / 无网 / 代理 / 权限）有中文指引。
+`python_path.txt` / `python_engine_path.txt`，随后**检查 Node.js 并构建
+Web 前端**（`pnpm install --frozen-lockfile` + `pnpm build` → `xccv/webapp/dist`；
+主界面/训练/测试/模型工具等 Web 平台没有该产物会在启动时直接失败），
+最后运行环境体检给出双语结论；失败分支（无 GPU / 无网 / 代理 / 权限 /
+缺 Node）有中文指引。
+
+> **前端前置**：源码克隆版需 Node.js >=18（`.nvmrc=24`）与 pnpm 10.34.9；
+> `install.bat` 会自动执行 `corepack prepare pnpm@10.34.9 --activate` 兜底。
+> 发行包若已自带 `xccv/webapp/dist`，可在无 Node 机器上运行
+> `python tools\setup_env.py --engine-dir venv-engine --skip-web`。
 
 **手动安装**（等价步骤）：
 
@@ -75,7 +97,14 @@ pip install -r requirements-engine.txt
 python -c "import pathlib; pathlib.Path('python_path.txt').write_text(str(pathlib.Path('venv-shell/Scripts/python.exe').resolve())+'\n', encoding='utf-8')"
 python -c "import pathlib; pathlib.Path('python_engine_path.txt').write_text(str(pathlib.Path('venv-engine/Scripts/python.exe').resolve())+'\n', encoding='utf-8')"
 
-:: 4) 环境体检（可选）
+:: 4) 构建 Web 前端（Node >=18；产物 xccv/webapp/dist 为 Web 平台启动前置）
+cd xccv\webapp
+corepack prepare pnpm@10.34.9 --activate
+pnpm install --frozen-lockfile
+pnpm build
+cd ..\..
+
+:: 5) 环境体检（可选）
 python tools\env_check.py
 ```
 
@@ -148,8 +177,8 @@ scripts\run_defectgen.bat    :: 缺陷样本合成
 
 详细上手文档见 [docs/quickstart.md](docs/quickstart.md)（English: [docs/quickstart_EN.md](docs/quickstart_EN.md)）。
 
-**文档索引**：项目简介见 [docs/XCcv多功能视觉平台_项目简介.docx](docs/XCcv多功能视觉平台_项目简介.docx)
-（English: [docs/XCcv多功能视觉平台_项目简介_EN.docx](docs/XCcv多功能视觉平台_项目简介_EN.docx)）；
+**文档索引**：项目简介见 [docs/XC视觉多功能平台_项目简介.docx](docs/XC视觉多功能平台_项目简介.docx)
+（English: [docs/XC视觉多功能平台_项目简介_EN.docx](docs/XC视觉多功能平台_项目简介_EN.docx)）；
 跨机部署、TLS 反向代理与监控接入见
 [docs/推理服务跨机部署指引.md](docs/推理服务跨机部署指引.md)
 （English: [docs/推理服务跨机部署指引_EN.md](docs/推理服务跨机部署指引_EN.md)）；
@@ -190,10 +219,11 @@ XCcv-Multi-functional-Platform/
 │   ├── workbench.py       #   传统算子工作台
 │   ├── engine/            #   纯逻辑引擎（数据管线 / 模型注册表 / 指标 / 结果契约）
 │   │   ├── models/        #     14 种内置模型（含剪枝 / 导出支持）
-│   │   └── flow/          #     流程图引擎（类型化端口 IR / 执行器 / 57 算子）
+│   │   └── flow/          #     流程图引擎（类型化端口 IR / 执行器 / 59 算子）
+│   ├── webapp/            #   前端源码（React + TS + Vite；产物 dist/ 由壳承载）
 │   └── assets/            #   图标资源
 ├── labelme/               # vendored labelme 5.8.1（GPLv3，修改清单见 MODIFICATIONS.md）
-├── tests/                 # 41 个领域测试模块 + tests/modules 行为锁
+├── tests/                 # 53 个领域测试模块 + tests/modules 行为锁
 ├── scripts/               # 各平台启动脚本（自动回溯仓库根）+ run_tools.py
 ├── tools/                 # 安装器 / 权重下载 / 环境体检 / 文档对账 / 测试运行器
 ├── docs/                  # 快速上手 / FAQ / 使用文档 / 配图
@@ -214,7 +244,7 @@ XCcv-Multi-functional-Platform/
   流程 AI 算子/AI 批量预标注/剪枝/加速导出）经 jobs 任务子进程（协议 v1）
   在引擎环境执行；壳层与引擎间为 JSON 行协议（`docs/job_protocol_v1.md`）。
 - **双栈纪律**：冻结 Qt 页（`tools/frozen_pages.json` 注册，
-  当前 `testing_window.py`）只修不改——新功能一律落 Web 载体（webapp/），
+  当前 `testing_window.py`）只修不改——新功能一律落 Web 载体（xccv/webapp/），
   `tools/policy_lint.py` 对冻结页顶类/顶层函数名做只减不增对账。
 - **前端门禁**：webapp 四门（typecheck/lint/build）+ Playwright E2E
   （mock 桥，无需 Python/Qt）在 CI `web` job 一并执行；测试平台 Web 版

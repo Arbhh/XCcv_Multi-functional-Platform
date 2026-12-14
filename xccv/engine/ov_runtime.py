@@ -14,13 +14,11 @@ import logging
 import sys
 import zipfile
 from io import BytesIO
-from pathlib import Path
 
 import numpy as np
 import torch
 
 from .dataset.base import TaskType
-from .models.base import BaseModel, resolve_device
 from .trt_runtime import TrtClassifierModel, TrtRcnnModel
 
 log = logging.getLogger(__name__)
@@ -96,7 +94,7 @@ class _OvFeatureEngine:
         self._compiled = core.compile_model(model, device)
         self.input_names = [t.any_name for t in model.inputs]
         self.output_names = [t.any_name for t in model.outputs]
-        # 动态维分级。注意 openvino 2026 对动态输入访问 `.shape`
+        # 动态维分级处理。注意 openvino 2026 对动态输入访问 `.shape`
         # 属性即抛 "to_shape was called on a dynamic shape"（属性 getter
         # 内部强制 to_shape）——必须走 `.partial_shape`（PartialShape 安
         # 全视图），逐维按 Dimension.is_static 提取：动态维记 -1，静态维
@@ -114,8 +112,8 @@ class _OvFeatureEngine:
                     else -1 for d in ps]
         else:
             # CR#7：仅限无 partial_shape 属性的旧版 openvino（其静态输入
-            # 场景）——旧版若遇动态输入仍会裸抛 to_shape；
-            # 当前依赖 2026.4.1 恒走上方 partial_shape 分支
+            # 场景）——旧版若遇动态输入仍会裸抛 to_shape（原症状）；
+            # 当前依赖 2026.5.x 恒走上方 partial_shape 分支
             dims = [int(d) for d in model.inputs[0].shape]
         for i, d in enumerate(dims[1:], start=1):
             if d < 0:

@@ -14,17 +14,30 @@ from __future__ import annotations
 import base64
 import logging
 import math
+import os
 
 import cv2
 import numpy as np
 
+from ...engine import image_limits
+
 log = logging.getLogger(__name__)
+
+
+def _defect_max_pixels() -> int:
+    try:
+        return int(os.environ.get("XCCV_DEFECTGEN_MAX_PIXELS", "50000000"))
+    except (TypeError, ValueError):
+        return 50_000_000
 
 
 # ---------------------------------------------------------------- 基础编解码
 
 def b64_to_img(s: str):
-    arr = np.frombuffer(base64.b64decode(s), np.uint8)
+    raw = base64.b64decode(s)
+    # 解码前拒超限（防解压炸弹；单图/资产/预览所有 b64 入口共用）
+    image_limits.check_bytes(raw, max_pixels=_defect_max_pixels())
+    arr = np.frombuffer(raw, np.uint8)
     return cv2.imdecode(arr, cv2.IMREAD_UNCHANGED)
 
 
@@ -35,9 +48,37 @@ def img_to_b64(img, ext: str = ".png") -> str:
     return base64.b64encode(buf.tobytes()).decode("ascii")
 
 
+def _to_u8(img: np.ndarray) -> np.ndarray:
+    """位深归一——16 位/浮点图此前在部分端点经 clip(0,255) 全白或
+    直接 500；统一线性缩放到 8 位。"""
+    if img.dtype == np.uint8:
+        return img
+    if np.issubdtype(img.dtype, np.floating):
+        return (np.clip(img, 0.0, 1.0) * 255.0).round().astype(np.uint8)
+    info = np.iinfo(img.dtype)
+    scale = 255.0 / float(info.max)
+    return np.clip(img.astype(np.float32) * scale, 0, 255).astype(np.uint8)
+
+
+def to_bgr(img) -> np.ndarray:
+    """任意解码产物 → 8 位 BGR（2D 灰度/BGRA/16 位统一入口；
+    此前部分端点只处理 BGRA，2D 灰度目标实测 ValueError 500）。"""
+    if img is None:
+        raise ValueError("图像解码失败")
+    img = _to_u8(img)
+    if img.ndim == 2:
+        return cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+    if img.ndim == 3 and img.shape[2] == 4:
+        return cv2.cvtColor(img, cv2.COLOR_BGRA2BGR)
+    if img.ndim == 3 and img.shape[2] == 3:
+        return img
+    raise ValueError(f"不支持的图像形态: {img.shape!r}")
+
+
 def to_bgra(img) -> np.ndarray:
     if img is None:
         raise ValueError("图像解码失败")
+    img = _to_u8(img)
     if img.ndim == 2:
         return cv2.cvtColor(img, cv2.COLOR_GRAY2BGRA)
     if img.shape[2] == 3:
@@ -130,7 +171,15 @@ def render_instance_layer(tw: int, th: int, inst: dict, rgba: np.ndarray):
         return A[:2, :2] @ p + A[:2, 2]
 
     corners = [(0, 0), (w, 0), (w, h), (0, h)]
-    ts = np.array([forward(c) for c in corners])
+    # 网格 FFD 的非线性位移可使内部结点越出四角外接框——采样全部
+    # 网格结点一并计入包围盒（强网格变形导出被切边）
+    mesh = inst.get("mesh")
+    samples = list(corners)
+    if mesh:
+        mc, mr = int(mesh["cols"]), int(mesh["rows"])
+        samples += [(i * w / mc, j * h / mr)
+                    for j in range(mr + 1) for i in range(mc + 1)]
+    ts = np.array([forward(c) for c in samples])
     eb_pad = 3.0 * max(0.0, float(inst.get("edge_blur", 0) or 0))
     x0 = max(0, int(math.floor(ts[:, 0].min())) - 4 - int(math.ceil(eb_pad)))
     y0 = max(0, int(math.floor(ts[:, 1].min())) - 4 - int(math.ceil(eb_pad)))
@@ -201,7 +250,12 @@ def apply_appearance(layer: np.ndarray, inst: dict, rng: np.random.Generator):
         hsv[:, :, 1] = np.clip(hsv[:, :, 1] * sat, 0, 255)
         rgb = cv2.cvtColor(np.clip(hsv, 0, 255).astype(np.uint8), cv2.COLOR_HSV2BGR).astype(np.float32)
     if blur >= 1e-6:
-        rgb = cv2.GaussianBlur(rgb, (0, 0), blur)
+        # 模糊按预乘口径——alpha=0 处 RGB 已置 0，直接对 RGB 高斯会把
+        # 零值掺入边缘造成暗晕（前端预览按预乘合成，导出须同语义）
+        a0b = layer[:, :, 3:4].astype(np.float32) / 255.0
+        pm = cv2.GaussianBlur(rgb * a0b, (0, 0), blur)
+        ab = cv2.GaussianBlur(a0b, (0, 0), blur)
+        rgb = np.where(ab > 1e-3, pm / np.maximum(ab, 1e-3), 0.0)
     if noise >= 1e-6:
         alpha = layer[:, :, 3:4].astype(np.float32) / 255.0
         rgb += rng.normal(0.0, noise, rgb.shape).astype(np.float32) * alpha
@@ -263,6 +317,11 @@ def blend_poisson(canvas_u8: np.ndarray, layer: np.ndarray, inst: dict, notes: l
     x0, y0 = inst["_origin"]
     bh, bw = layer.shape[:2]
     th, tw = canvas_u8.shape[:2]
+    if float(inst.get("opacity", 1.0)) < 1e-3:
+        # opacity≈0 时克隆画布自身也会被求解器数值噪声改写——直接按
+        # 「不施加缺陷」处理（回退 Feather 走 opacity=0 精确背景）
+        notes.append("Poisson→Feather：opacity≈0（不施加缺陷）")
+        return False
     if x0 < 0 or y0 < 0 or x0 + bw > tw or y0 + bh > th:
         notes.append("Poisson→Feather：实例区域超出目标图像边界")
         return False
@@ -275,6 +334,11 @@ def blend_poisson(canvas_u8: np.ndarray, layer: np.ndarray, inst: dict, notes: l
     m[y0:y0 + bh, x0:x0 + bw] = m_roi
     src = canvas_u8.copy()
     a3 = (layer[:, :, 3:4].astype(np.float32) / 255.0)
+    # poisson 路径此前不读 opacity（滑块无效，0.2 与 1.0 输出逐像素
+    # 相同）——与 direct/feather 同口径先缩 alpha 再预合成
+    op = float(inst.get("opacity", 1.0))
+    if op < 1.0:
+        a3 = a3 * op
     roi = src[y0:y0 + bh, x0:x0 + bw].astype(np.float32)
     src[y0:y0 + bh, x0:x0 + bw] = (roi * (1 - a3) + layer[:, :, :3].astype(np.float32) * a3).astype(np.uint8)
     center = (int(x0 + bw / 2), int(y0 + bh / 2))

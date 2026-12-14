@@ -8,24 +8,39 @@ Cython 约束：信号一律连 self 具名方法（禁无参 lambda）；
 """
 
 import logging
+
 log = logging.getLogger(__name__)
 
-from datetime import datetime
 import math
+from datetime import datetime
 
 from PyQt5.QtCore import QEasingCurve, QPointF, QRectF, Qt, QTimer, QVariantAnimation, pyqtSignal
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PyQt5.QtWidgets import (
-    QFrame, QGraphicsDropShadowEffect, QGraphicsOpacityEffect, QLabel,
-    QVBoxLayout, QWidget,
+    QFrame,
+    QGraphicsDropShadowEffect,
+    QGraphicsOpacityEffect,
+    QLabel,
+    QVBoxLayout,
+    QWidget,
 )
 
 from . import app_paths
 from .ui_style import C, icon_path
 
 __all__ = [
-    "Badge", "StatusDot", "EmptyState", "HoverCard", "PlatformCard", "toast",
-    "nav_icon", "gradient_tile", "relative_time", "load_prefs", "save_prefs",
+    "Badge",
+    "EmptyState",
+    "HoverCard",
+    "PlatformCard",
+    "StatusDot",
+    "gradient_tile",
+    "load_prefs",
+    "nav_icon",
+    "relative_time",
+    "save_prefs",
+    "show_problem_list",
+    "toast",
 ]
 
 
@@ -231,6 +246,18 @@ def toast(parent: QWidget, text: str, kind: str = "info",
     frame.raise_()
     frame.play_in()
     return frame
+
+
+def show_problem_list(parent: QWidget, title: str, text: str,
+                      problems: list) -> None:
+    """问题清单弹窗（模态）：标题 + 说明 + 逐条列出的原因（打包前校验等场景）。"""
+    from PyQt5.QtWidgets import QMessageBox
+
+    box = QMessageBox(parent)
+    box.setIcon(QMessageBox.Warning)
+    box.setWindowTitle(title)
+    box.setText(text + "\n\n" + "\n".join(f"· {p}" for p in problems))
+    box.exec_()
 
 
 # ============================================================
@@ -561,7 +588,7 @@ def window_icon(name: str) -> QIcon:
 
 
 # ---- Cython 编译态槽包装（信号槽参数裁剪修复，见 xccv/qt_slots.py）----
-from xccv.qt_slots import apply_auto_slot_module  # noqa: E402
+from xccv.qt_slots import apply_auto_slot_module
 
 apply_auto_slot_module(globals())
 

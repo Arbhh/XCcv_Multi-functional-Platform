@@ -21,16 +21,19 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.responses import JSONResponse, Response
 
 from ...engine import flow_package as fp
-from ..core.timing import StageTimer, attach_timing, stage
+from ...engine import image_limits
 from ...engine.flow.snapshot import overlay_result
 from ...engine.io_utils import imread_unicode
-from ...engine.result_json import (build_flow_result_json,
-                                   classification_topk, detection_rows,
-                                   verdict_from_node_results)
+from ...engine.result_json import (
+    build_flow_result_json,
+    classification_topk,
+    detection_rows,
+    verdict_from_node_results,
+)
+from ..core.timing import StageTimer, attach_timing, stage
 from ..security import PathNotAllowed, ensure_path_allowed
-from .deps import (acquire_gate, get_config, is_loopback_client, release_gate,
-                   require_key)
-from .routes_infer import (_observe_infer, read_upload_limited)
+from .deps import acquire_gate, get_config, is_loopback_client, release_gate, require_key
+from .routes_infer import _observe_infer, read_upload_limited
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1/flow", tags=["flow"],
@@ -69,30 +72,10 @@ def _check_flow_model_paths(flow: dict, _allowed) -> None:
 
 
 def _collect_outputs(ex_results) -> tuple[object | None, object | None, list, list]:
-    """按拓扑序收集全图 ok 节点输出（与 _XcvBatchThread / result_output 同口径）。
+    """委托 output.collect_flow_outputs 单实现（口径注释见彼处）。"""
+    from ...engine.flow.ops.output import collect_flow_outputs
 
-    返回 (detection, classification, geometries, measurements)；检出与分类
-    按内容区分（有框=检测、有概率=分类，Prediction 两属性恒存在）。
-    """
-    from ...engine.flow.ir import ImageData as _Img
-
-    det, cls_src, geo_list, meas_list = None, None, [], []
-    for nid in sorted(ex_results):
-        r = ex_results[nid]
-        if not getattr(r, "ok", False):
-            continue
-        for v in (r.outputs or {}).values():
-            if isinstance(v, _Img):
-                continue
-            if hasattr(v, "kind"):
-                geo_list.append(v)
-            elif getattr(v, "boxes", None):
-                det = det or v
-            elif getattr(v, "probs", None):
-                cls_src = cls_src or v
-            elif hasattr(v, "to_json"):
-                meas_list.append(v)
-    return det, cls_src, geo_list, meas_list
+    return collect_flow_outputs(ex_results)
 
 
 def run_flow_payload(flow: dict, flow_name: str, image_path: Path,
@@ -117,7 +100,7 @@ def run_flow_payload(flow: dict, flow_name: str, image_path: Path,
     if session is None:
         session = FlowSession()
     summary = session.run(norm, label="服务调用", source_name=source_name,
-                          flow_name=flow_name)
+                          flow_name=flow_name, use_cache=False)
     if summary.get("errors"):
         raise HTTPException(
             status_code=422,
@@ -216,6 +199,12 @@ def _flow_response(request: Request, flow_bytes: bytes, flow_name: str,
                                     detail="缺少流程：请上传 flow 文件或给 flow_path")
             # 图片来源：上传字节 或 本地路径（写临时目录——引擎按路径读图）
             if image_bytes:
+                # 解码前拒超限（引擎按路径读图，此处先把炸弹挡在写临时文件前）
+                try:
+                    image_limits.check_bytes(
+                        image_bytes, max_pixels=int(cfg.max_pixels) or None)
+                except image_limits.ImageLimitError as e:
+                    raise HTTPException(status_code=413, detail=str(e)) from e
                 src_img = tmp / ("img" + (Path(image_name).suffix or ".png"))
                 src_img.write_bytes(image_bytes)
             elif image_path_s:
@@ -224,6 +213,11 @@ def _flow_response(request: Request, flow_bytes: bytes, flow_name: str,
                 if not src_img.is_file():
                     raise HTTPException(status_code=404,
                                         detail=f"图片不存在: {image_path_s}")
+                try:
+                    image_limits.check_file(
+                        src_img, max_pixels=int(cfg.max_pixels) or None)
+                except image_limits.ImageLimitError as e:
+                    raise HTTPException(status_code=413, detail=str(e)) from e
             else:
                 raise HTTPException(status_code=400,
                                     detail="缺少图片：请上传 image 或给 image_path")

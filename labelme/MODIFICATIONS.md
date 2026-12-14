@@ -1,7 +1,7 @@
 # labelme vendored 副本本地修改清单
 
 本目录为 [labelme](https://github.com/wkentaro/labelme) **v5.8.1**（tag `v5.8.1`）的源码副本，
-并包含针对 XCcv 多功能视觉平台的本地修改。按 GPLv3 第 5 条（a）项要求，
+并包含针对 XC视觉多功能平台的本地修改。按 GPLv3 第 5 条（a）项要求，
 在此显著声明全部修改。上游版权与许可声明保持完好，许可证文本见
 [licenses/labelme-LICENSE-GPLv3.txt](../licenses/labelme-LICENSE-GPLv3.txt)。
 
@@ -62,7 +62,7 @@ diff -r labelme-5.8.1/labelme labelme/
 `icons/`、`translate/`（含 `zh_CN.ts` / `zh_CN.qm`）、`testing.py`、`cli/`、`_automation/`（含
 `bbox_from_text.py` 与 `polygon_from_mask.py`）、`utils/_io.py`、`utils/shape.py` 等其余文件与上游
 
-> 说明（2026-12-02 核实）：`_automation/` 虽以开发工具命名，实为
+> 说明（实测核实）：`_automation/` 虽以开发工具命名，实为
 > **运行时依赖**——`widgets/canvas.py` 的掩码转多边形（AI 辅助标注、SAM
 > 掩码落盘等核心链路）直接 import `polygon_from_mask`，不可裁剪出树；
 > 升级上游时必须原样保留该目录。

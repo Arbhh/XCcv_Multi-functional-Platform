@@ -8,10 +8,10 @@ import matplotlib
 
 matplotlib.use("Qt5Agg")
 
+import numpy as np
 from matplotlib import pyplot as plt
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
-import numpy as np
 from PyQt5.QtWidgets import QSizePolicy
 
 from ..i18n import tr

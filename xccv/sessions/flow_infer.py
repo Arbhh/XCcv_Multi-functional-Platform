@@ -63,26 +63,51 @@ def _unpack_masks(items) -> list | None:
     return masks
 
 
+def _same_path(a: str, b: str) -> bool:
+    """权重路径等同判定（分隔符/大小写归一；worker 回传的是 Path 归一后的串）。
+
+    归一不依赖平台语义：os.path.normcase 只在 Windows 生效，Linux/CI 上
+    原样返回会让分隔符差异被误判为换模型——这里显式统一分隔符与小写，
+    Windows 与非 Windows 行为一致。
+    """
+    import os
+
+    try:
+        na = os.path.normpath(str(a)).replace("\\", "/").lower()
+        nb = os.path.normpath(str(b)).replace("\\", "/").lower()
+        return na == nb
+    except (TypeError, ValueError):
+        return str(a) == str(b)
+
+
 class RemoteFlowModel:
     """进程内模型接口的远程替身（ai_bridge 按鸭子类型消费）。
 
     属性面与 engine 模型一致：task（TaskType）/classes/score_semantics/
     predict(image_bgr, conf, iou) -> Prediction。worker 重建（崩溃/停止）
     后按会话代数自动重新加载；「未加载模型」报错兜底重载一次。
+
+    会话同一时刻只持有一个模型：同会话存在多个模型实例时，后加载者会
+    顶掉先加载者——每次推理前核对 worker 内当前权重路径，不是自己的
+    就先重载（否则静默用别的模型出结果）。
     """
 
-    def __init__(self, path: str, device: str = "auto"):
+    def __init__(self, path: str, device: str = "auto", session=None):
         self.path = str(path)
         self.device = str(device or "auto")
-        self.session = flow_infer_session()
+        # session 缺省为进程级共享会话；一次性用途（如一致性自检）传入
+        # 独立会话，用完即停，不干扰共享会话里已加载的模型
+        self.session = session or flow_infer_session()
         self.info: dict | None = None
         self._gen = -1
         self.classes: list = []
-        self.task = None
+        self.task: TaskType | None = None
         self.score_semantics: dict = {}
 
     def _ensure_loaded(self) -> None:
-        if self._gen == self.session.gen and self.info is not None:
+        if (self._gen == self.session.gen and self.info is not None
+                and _same_path(getattr(self.session, "loaded_path", ""),
+                               self.path)):
             return
         self.info = self.session.call("load", path=self.path,
                                       device=self.device)
@@ -113,4 +138,6 @@ class RemoteFlowModel:
             scores=[float(v) for v in data.get("scores") or []],
             boxes=[[float(v) for v in b] for b in data.get("boxes") or []],
             masks=_unpack_masks(data.get("masks")),
-            probs=data.get("probs"))
+            probs=data.get("probs"),
+            texts=(list(data.get("texts") or []) or None)
+            if data.get("texts") is not None else None)

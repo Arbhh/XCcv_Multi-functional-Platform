@@ -49,6 +49,7 @@ def testing_model_info(be, args):
 def testing_unload_model(be, args):
     if not be.infer.active:
         be.infer.info = None
+        be.infer.loaded_path = ""
         return {}
     try:
         be.infer.call("unload", timeout=120)
@@ -122,8 +123,7 @@ def testing_batch_start(be, args):
             be.publish("testing.batch_failed",
                        {"message": str(error), "code": error.code})
             return
-        be.batch = {"results": data.get("results") or [],
-                    "summary": data.get("summary") or {},
+        be.batch = {"summary": data.get("summary") or {},
                     "out_dir": data.get("out_dir") or "",
                     "stopped": bool(data.get("stopped"))}
         be.publish("testing.batch_done",

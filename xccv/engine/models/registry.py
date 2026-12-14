@@ -1,4 +1,8 @@
-"""模型注册表：平台可选模型的名称、任务与创建/加载入口。"""
+"""模型注册表：平台可选模型的创建/加载入口。
+
+模型清单（名称/任务/说明/训练形态元数据）的单一事实源在 catalog.py
+（零 torch，壳层可直接读取）；本模块在目录之上挂各模型的创建工厂。
+"""
 
 import atexit
 import logging
@@ -12,6 +16,7 @@ import torch
 from ..dataset.base import TaskType
 from .anomaly import AnomalyModel
 from .base import BaseModel
+from .catalog import MODEL_CATALOG, MODEL_META, list_models  # noqa: F401  目录单一事实源；本模块再导出
 from .cif import CifModel
 from .classifier import ClassifierModel
 from .ocr import OcrModel
@@ -52,68 +57,32 @@ def _is_legacy_container(path: Path) -> bool:
         return False
 
 
+# name -> 创建函数(task, num_classes, device, pretrained)；任务与说明取自
+# catalog.MODEL_CATALOG（目录缺名或工厂缺名都在导入期暴露）
+_FACTORIES: dict = {
+    "resnet18": lambda task, n, dev, pre: ClassifierModel("resnet18", n, dev, pre),
+    "resnet50": lambda task, n, dev, pre: ClassifierModel("resnet50", n, dev, pre),
+    "mobilenet_v3_small": lambda task, n, dev, pre: ClassifierModel("mobilenet_v3_small", n, dev, pre),
+    "yolo11n": lambda task, n, dev, pre: YoloModel("yolo11n", task, n, dev, pre),
+    "yolo11s": lambda task, n, dev, pre: YoloModel("yolo11s", task, n, dev, pre),
+    "yolo11n-seg": lambda task, n, dev, pre: YoloModel("yolo11n", TaskType.SEGMENTATION, n, dev, pre),
+    "yolo11s-seg": lambda task, n, dev, pre: YoloModel("yolo11s", TaskType.SEGMENTATION, n, dev, pre),
+    "fasterrcnn": lambda task, n, dev, pre: RCNNModel("fasterrcnn", TaskType.DETECTION, n, dev, pre),
+    "maskrcnn": lambda task, n, dev, pre: RCNNModel("maskrcnn", TaskType.SEGMENTATION, n, dev, pre),
+    "maskrcnn18": lambda task, n, dev, pre: RCNNModel("maskrcnn18", TaskType.SEGMENTATION, n, dev, pre),
+    # 无监督异常检测（OK 图训练 + 热力图/连通域检出）
+    "patchcore": lambda task, n, dev, pre: AnomalyModel(n, dev, pre),
+    # CIF 少样本异常检测（DINO 特征 + 模糊超图，RGB 分支）
+    "cif": lambda task, n, dev, pre: CifModel(n, dev, pre),
+    # SubspaceAD 少样本异常检测（DINOv2 PCA 子空间）
+    "subspacead": lambda task, n, dev, pre: SubspaceAdModel(n, dev, pre),
+    # OCR 字符识别（CRNN+CTC；rectangle 标注、label=文本内容）
+    "crnn": lambda task, n, dev, pre: OcrModel(n, dev, pre),
+}
+
 # name -> (支持的任务, 中文说明, 创建函数(task, num_classes, device, pretrained))
 MODEL_SPECS: dict[str, tuple] = {
-    "resnet18": (TaskType.CLASSIFICATION, "ResNet18 分类",
-                 lambda task, n, dev, pre: ClassifierModel("resnet18", n, dev, pre)),
-    "resnet50": (TaskType.CLASSIFICATION, "ResNet50 分类",
-                 lambda task, n, dev, pre: ClassifierModel("resnet50", n, dev, pre)),
-    "mobilenet_v3_small": (TaskType.CLASSIFICATION, "MobileNetV3-Small 分类（轻量）",
-                           lambda task, n, dev, pre: ClassifierModel("mobilenet_v3_small", n, dev, pre)),
-    "yolo11n": (TaskType.DETECTION, "YOLO11n 检测（轻量）",
-                lambda task, n, dev, pre: YoloModel("yolo11n", task, n, dev, pre)),
-    "yolo11s": (TaskType.DETECTION, "YOLO11s 检测",
-                lambda task, n, dev, pre: YoloModel("yolo11s", task, n, dev, pre)),
-    "yolo11n-seg": (TaskType.SEGMENTATION, "YOLO11n 分割（轻量）",
-                    lambda task, n, dev, pre: YoloModel("yolo11n", TaskType.SEGMENTATION, n, dev, pre)),
-    "yolo11s-seg": (TaskType.SEGMENTATION, "YOLO11s 分割",
-                    lambda task, n, dev, pre: YoloModel("yolo11s", TaskType.SEGMENTATION, n, dev, pre)),
-    "fasterrcnn": (TaskType.DETECTION, "Faster R-CNN 检测",
-                   lambda task, n, dev, pre: RCNNModel("fasterrcnn", TaskType.DETECTION, n, dev, pre)),
-    "maskrcnn": (TaskType.SEGMENTATION, "Mask R-CNN 实例分割",
-                 lambda task, n, dev, pre: RCNNModel("maskrcnn", TaskType.SEGMENTATION, n, dev, pre)),
-    "maskrcnn18": (TaskType.SEGMENTATION, "Mask R-CNN 实例分割（ResNet18 轻量）",
-                   lambda task, n, dev, pre: RCNNModel("maskrcnn18", TaskType.SEGMENTATION, n, dev, pre)),
-    # 无监督异常检测（OK 图训练 + 热力图/连通域检出）
-    "patchcore": (TaskType.ANOMALY, "PatchCore 异常检测（无监督，OK 图训练）",
-                  lambda task, n, dev, pre: AnomalyModel(n, dev, pre)),
-    # CIF 少样本异常检测（DINO 特征 + 模糊超图，RGB 分支）
-    "cif": (TaskType.ANOMALY, "CIF 异常检测（少样本超图，DINO 特征）",
-            lambda task, n, dev, pre: CifModel(n, dev, pre)),
-    # SubspaceAD 少样本异常检测（DINOv2 PCA 子空间）
-    "subspacead": (TaskType.ANOMALY, "SubspaceAD 异常检测（少样本 PCA 子空间）",
-                   lambda task, n, dev, pre: SubspaceAdModel(n, dev, pre)),
-    # OCR 字符识别（CRNN+CTC；rectangle 标注、label=文本内容）
-    "crnn": (TaskType.OCR, "CRNN 字符识别（OCR，行文本）",
-             lambda task, n, dev, pre: OcrModel(n, dev, pre)),
-}
-
-# 模型元数据：train_mode 声明训练形态（UI 适配：free=免训练范式，隐藏轮次类
-# 参数、阶段化进度、Loss 区口径切换）；support_k_shot=支持集张数参数
-# （k-shot 可调 1~12）。未列出的模型按 "epoch" 处理。
-MODEL_META: dict[str, dict] = {
-    "patchcore": {"train_mode": "free"},
-    "cif": {"train_mode": "free"},
-    "subspacead": {"train_mode": "free", "support_k_shot": True},
-}
-
-
-def list_models(task: TaskType | str | None = None) -> list[dict]:
-    """列出可选模型；task 给定时只列出支持该任务的。
-
-    附带 MODEL_META 元数据（train_mode/support_k_shot），训练平台按此做
-    免训练范式 UI 适配。"""
-    if task is not None:
-        task = TaskType(task)
-    return [
-        {"name": name, "task": info[0].value, "desc": info[1],
-         "train_mode": str(MODEL_META.get(name, {}).get("train_mode")
-                            or "epoch"),
-         "support_k_shot": bool(MODEL_META.get(name, {}).get(
-             "support_k_shot", False))}
-        for name, info in MODEL_SPECS.items()
-        if task is None or info[0] is task
-    ]
+    name: (*MODEL_CATALOG[name], factory) for name, factory in _FACTORIES.items()}
 
 
 def create_model(name: str, task: TaskType | str, num_classes: int,
@@ -170,6 +139,7 @@ def load_model(weights_path: Path, device: str = "auto") -> BaseModel:
             from ..trt_runtime import TrtClassifierModel
 
             m = TrtClassifierModel(meta["classes"], meta.get("image_size", 160), device)
+            m.color_mode = str(meta.get("color_mode") or "color")
             m.load_engine(engine_bytes)
             log.info("格式: TensorRT 分类引擎 (arch=%s, %d 类, 加载耗时 %.1fs)",
                      meta.get("arch"), len(meta["classes"]), time.perf_counter() - t0)
@@ -178,6 +148,7 @@ def load_model(weights_path: Path, device: str = "auto") -> BaseModel:
             from ..trt_runtime import TrtRcnnModel
 
             m = TrtRcnnModel(meta, device)
+            m.color_mode = str(meta.get("color_mode") or "color")
             m.load_engine(engine_bytes, heads_ckpt=extra or None)
             log.info("格式: TensorRT R-CNN 引擎 (arch=%s, 任务=%s, %d 类, 加载耗时 %.1fs)",
                      meta.get("arch"), meta.get("task"), len(meta["classes"]),
@@ -229,6 +200,7 @@ def load_model(weights_path: Path, device: str = "auto") -> BaseModel:
 
                 m = OvClassifierModel(meta["classes"],
                                       meta.get("image_size", 160), device)
+                m.color_mode = str(meta.get("color_mode") or "color")
                 m.load_engine(payload)
                 log.info("格式: OpenVINO 分类模型 (arch=%s, %d 类, 加载耗时 %.1fs)",
                          meta.get("arch"), len(meta["classes"]),
@@ -238,6 +210,7 @@ def load_model(weights_path: Path, device: str = "auto") -> BaseModel:
                 from ..ov_runtime import OvRcnnModel
 
                 m = OvRcnnModel(meta, device)
+                m.color_mode = str(meta.get("color_mode") or "color")
                 m.load_engine(payload, heads_ckpt=extra or None)
                 log.info("格式: OpenVINO R-CNN 模型 (arch=%s, 任务=%s, %d 类,"
                          " 加载耗时 %.1fs)",

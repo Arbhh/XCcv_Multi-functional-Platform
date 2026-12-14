@@ -8,13 +8,13 @@
   服务残余安全项（docs 鉴权在 test_svc_service、上传计量与本模块）。
 """
 
+import importlib.util
 import json
 import os
 import struct
 import sys
 import tempfile
 import unittest
-import importlib.util
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -22,12 +22,11 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import numpy as np  # noqa: E402
+import numpy as np
 
-from xccv.engine.flow.ir import ImageData, ImageList, ResultItem, ResultList  # noqa: E402
-from xccv.engine.flow.node_base import ParamSpec, Port, RunContext, VisionNode  # noqa: E402
-from xccv.engine.flow.registry import register_node  # noqa: E402
-
+from xccv.engine.flow.ir import ImageData, ImageList, ResultItem, ResultList
+from xccv.engine.flow.node_base import ParamSpec, Port, RunContext, VisionNode
+from xccv.engine.flow.registry import register_node
 
 # == A2 TRT 导出自删 ==
 
@@ -207,7 +206,6 @@ class XvapSanitizeTest(unittest.TestCase):
             fp.unpack_xvap(raw)
 
     def test_flow_json_node_paths_through_whitelist(self):
-        from xccv.engine import flow_package as fp
         from xccv.service import security as sec
         from xccv.service.api.routes_flow import _check_flow_model_paths
 
@@ -452,8 +450,7 @@ class LabelopsSafetyTest(unittest.TestCase):
     def test_apply_rematches_by_label_and_validates_total(self):
         from PIL import Image
 
-        from xccv.engine.dataops.labelops import (apply_delete, plan_delete,
-                                                  scan_pairs)
+        from xccv.engine.dataops.labelops import apply_delete, plan_delete, scan_pairs
 
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -492,9 +489,16 @@ class LabelopsSafetyTest(unittest.TestCase):
             out = apply_delete(plan, backup_dir=bak)
             self.assertEqual(out["images"], 2)
             self.assertEqual(out["jsons"], 2)
+            # 备份镜像相对结构：s1/s2 子目录同名文件各归各目录
+            # （V0.8.4 的扁平 + _N 序号防覆盖契约由结构化取代——同名不再
+            # 相撞，归属一目了然；common root=td → 备份内为 s1/、s2/）
             names = sorted(p.name for p in bak.iterdir())
-            self.assertEqual(names, ["x.jpg", "x.json", "x_1.jpg", "x_1.json"],
-                             "同名备份防覆盖（追加序号，图片与 json 各自成对）")
+            self.assertEqual(names, ["s1", "s2"],
+                             "备份保留相对结构（子目录同名互不混淆）")
+            self.assertTrue((bak / "s1" / "x.jpg").is_file())
+            self.assertTrue((bak / "s1" / "x.json").is_file())
+            self.assertTrue((bak / "s2" / "x.jpg").is_file())
+            self.assertTrue((bak / "s2" / "x.json").is_file())
 
     def test_multi_ext_images_mode_deletes_all(self):
         """a.jpg+a.png+a.json 整图模式：两张图与 json 全删，无错位。"""

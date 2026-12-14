@@ -1,0 +1,205 @@
+/*
+ * 流程图页样式（对齐 Qt flow_platform.FlowPage 三栏布局）：
+ * 顶栏数据路径 + 选择文件夹；左 340 搜索 + 图片树（按一级子目录分组）；
+ * 中 原图/可视化互斥 + 预览；右 320 模型目录 + 流程下拉 + 新建 + 六动作 +
+ * 批量运行/停止 + 进度条。骨架类复用 testing.css 的 QGroupBox 口径。
+ */
+
+.flow-toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: var(--xc-gap-s) 18px;
+  background: var(--xc-panel);
+  border-bottom: 1px solid var(--xc-divider);
+}
+
+.flow-toolbar > * + * {
+  margin-left: var(--xc-gap-m);
+}
+
+/* 页面根（.flow-platform）高度由 shellHeight.ts 量测父容器写内联 px；
+ * 本层 flex 填充剩余高（顶栏之外），不依赖 height:100% 解析。 */
+.flow-page {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  padding: var(--xc-gap-m);
+}
+
+.flow-page > * + * {
+  margin-left: var(--xc-gap-m);
+}
+
+.flow-left {
+  flex: none;
+  width: 340px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.flow-left > * + * {
+  margin-top: 10px;
+}
+
+.flow-center {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.flow-center > * + * {
+  margin-top: 10px;
+}
+
+.flow-right {
+  flex: none;
+  width: 320px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.flow-right > * + * {
+  margin-top: 10px;
+}
+
+/* 检出结果面板：占住右栏底部空白（不堆在图片下方） */
+.flow-result-panel {
+  margin-top: auto;
+}
+
+.flow-result-panel .panel-title {
+  display: block;
+  margin-bottom: 6px;
+}
+
+/* 图片树：QTreeWidget 同款——目录行逐级缩进可折叠，图片行点选预览 */
+.flow-tree {
+  flex: 1;
+  min-height: 140px;
+  overflow: auto;
+  border: 1px solid var(--xc-border);
+  border-radius: var(--xc-r-list);
+  background: var(--xc-panel);
+}
+
+/* 目录行：加粗主题色（原一级分组头口径），▾/▸ 折叠指示 */
+.flow-tree-dir {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  border: none;
+  background: none;
+  color: var(--xc-primary-deep);
+  font: inherit;
+  font-weight: 700;
+  font-size: var(--xc-fs-hint);
+  text-align: left;
+  cursor: default;
+  padding: 4px 8px 2px;
+}
+
+.flow-tree-dir:hover {
+  background: var(--xc-list-hover);
+}
+
+.flow-tree-arrow {
+  flex: none;
+  width: 12px;
+  margin-right: 4px;
+  color: var(--xc-text-2);
+}
+
+.flow-img-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  border: none;
+  background: none;
+  color: var(--xc-text-1);
+  font: inherit;
+  font-size: var(--xc-fs-hint);
+  text-align: left;
+  cursor: default;
+  padding: 2px 8px 2px 20px;
+}
+
+.flow-img-row:hover {
+  background: var(--xc-list-hover);
+}
+
+.flow-img-row-on,
+.flow-img-row-on:hover {
+  background: var(--xc-primary-tint);
+  color: var(--xc-primary-deep);
+}
+
+/* 中栏预览：QGraphicsView 口径（深底 + 细边 + 10px 圆角） */
+.flow-stage {
+  flex: 1;
+  min-height: 200px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  background: var(--xc-canvas);
+  border: 1px solid var(--xc-border);
+  border-radius: 10px;
+}
+
+.flow-stage img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.flow-mode-row {
+  display: flex;
+  align-items: center;
+}
+
+.flow-mode-row > * + * {
+  margin-left: var(--xc-gap-m);
+}
+
+/* 六动作 2×2 网格（对齐 Qt 右栏动作区） */
+.flow-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.flow-batch-row {
+  display: flex;
+  align-items: center;
+}
+
+.flow-batch-row > * + * {
+  margin-left: var(--xc-gap-s);
+}
+
+.flow-batch-row .ant-progress {
+  flex: 1;
+  margin: 0;
+}
+
+.flow-summary {
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-2);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.flow-problems {
+  font-size: var(--xc-fs-hint);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

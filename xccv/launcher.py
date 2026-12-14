@@ -16,22 +16,40 @@ from .app_paths import app_root, is_installed
 # 平台 key -> (独立 exe 名, 模块名)
 PLATFORMS = {
     "annotation": ("XCcv标注平台.exe", "xccv.annotation.annotator_window"),
-    "training": ("XCcv训练平台.exe", "xccv.training.training_window"),
+    # 训练平台入口 = Web 承载窗口（QtWebEngine 内嵌 Web 版）
+    "training": ("XCcv训练平台.exe", "xccv.training.training_web_window"),
+    # 训练平台 Qt 版降级冻结：仅作回退入口保留，不对外暴露（卡片/脚本均不走此键）
+    "training_qt": ("XCcv训练平台Qt.exe", "xccv.training.training_window"),
     # 测试平台入口 = Web 承载窗口（QtWebEngine 内嵌 Web 版）
     "testing": ("XCcv测试平台.exe", "xccv.testing.testing_web_window"),
     # 测试平台 Qt 版降级冻结：仅作回退入口保留，不对外暴露（卡片/脚本均不走此键）
     "testing_qt": ("XCcv测试平台Qt.exe", "xccv.testing.testing_window"),
-    "tools": ("XCcv模型工具.exe", "xccv.modeltools.modeltools_window"),
-    # 部署族（v0.5.4：同一模块按 argv 分发三种独立进程窗口）
-    "deploy": ("XCcv推理服务.exe", "xccv.deploy_platform"),
-    "model_load": ("XCcv模型加载.exe", "xccv.deploy_platform"),
+    # 模型工具入口 = Web 承载窗口（Qt 版降级冻结，仅回退用）
+    "tools": ("XCcv模型工具.exe", "xccv.modeltools.modeltools_web_window"),
+    "tools_qt": ("XCcv模型工具Qt.exe", "xccv.modeltools.modeltools_window"),
+    # 部署族入口 = Web 主界面（部署平台页内嵌主窗，不再单独开部署 Web 窗）
+    "deploy": ("XCcv推理服务.exe", "xccv.main_web_window"),
+    "model_load": ("XCcv模型加载.exe", "xccv.main_web_window"),
     "csharp_test": ("XCcvCSharp测试.exe", "xccv.deploy_platform"),
+    # 部署族 Qt 版降级冻结：仅作回退入口保留
+    "deploy_qt": ("XCcv推理服务Qt.exe", "xccv.deploy_platform"),
+    "model_load_qt": ("XCcv模型加载Qt.exe", "xccv.deploy_platform"),
     # 缺陷生成（DefectAugmentStudio，独立进程）
     "defectgen": ("XCcv缺陷生成.exe", "xccv.defectgen.defectgen_window"),
     # 流程图（新版=主界面流程图页；独立窗口同 FlowPage+HTML 画布）
     # 与主界面（复盘页「前往流程图界面」跳转目标）——修复缺键 KeyError
     "flowmain": ("XCcv流程图.exe", "xccv.flow_platform"),
-    "main": ("XCcv.exe", "xccv.app"),
+    # 主界面入口 = Web 承载窗口（分发枢纽 + 部署页内嵌）
+    "main": ("XCcv.exe", "xccv.main_web_window"),
+    # 主界面 Qt 版降级冻结：仅作回退入口保留
+    "main_qt": ("XCcv主界面Qt.exe", "xccv.app"),
+}
+
+# 直达页缺省参数（main_web_window 解析 argv：deploy=部署页；
+# model_load=部署页模型加载子窗）
+PLATFORM_DEFAULT_ARGS = {
+    "deploy": ["deploy"],
+    "model_load": ["deploy", "models"],
 }
 
 
@@ -48,6 +66,7 @@ def launch_platform(key: str, arg: str | None = None) -> subprocess.Popen:
     传给标注平台；annotator_window.main 读取 sys.argv[1]）。
     """
     exe_name, module = PLATFORMS[key]
+    args = [arg] if arg else list(PLATFORM_DEFAULT_ARGS.get(key, []))
     if getattr(sys, "frozen", False) or is_installed():
         # 冻结/安装态：独立 exe 在安装根（python 环境 = <根>\app，见
         # app_paths 安装态布局），缺失回退 importlib 调 main()
@@ -55,15 +74,12 @@ def launch_platform(key: str, arg: str | None = None) -> subprocess.Popen:
         if not exe.is_file():  # 旧布局兜底：exe 与解释器同目录
             exe = Path(sys.executable).resolve().parent / exe_name
         if exe.is_file():
-            cmd = [str(exe)]
-            if arg:
-                cmd.append(arg)
+            cmd = [str(exe), *args]
             return subprocess.Popen(cmd, cwd=str(exe.parent), close_fds=True)
         code = (f"import importlib; importlib.import_module('{module}').main()")
         cmd = [_pythonw(), "-c", code]
     else:  # 开发态：源码模块可直接 -m
         cmd = [_pythonw(), "-m", module]
-    if arg:
-        cmd.append(arg)
+    cmd.extend(args)
     return subprocess.Popen(cmd, cwd=str(app_root()), close_fds=True)
 

@@ -22,12 +22,22 @@ import json
 import logging
 
 from PyQt5.QtCore import (
-    QEasingCurve, QRectF, Qt, QUrl, QVariantAnimation, pyqtSignal,
+    QEasingCurve,
+    QRectF,
+    Qt,
+    QUrl,
+    QVariantAnimation,
+    pyqtSignal,
 )
 from PyQt5.QtGui import QColor, QFontMetrics, QPainter
 from PyQt5.QtNetwork import QNetworkAccessManager, QNetworkRequest
 from PyQt5.QtWidgets import (
-    QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout,
+    QApplication,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -350,7 +360,7 @@ class ServiceIsland(QWidget):
         self._request("/v1/admin/shutdown", b"POST", {"confirm": True})
         self.stop_requested.emit()
 
-    # ---- 悬停自动展开 / 移走自动收起（验收 2-2 交互修正）----
+    # ---- 悬停自动展开 / 移走自动收起（交互修正）----
     def enterEvent(self, event):
         self._expand_open()
         super().enterEvent(event)
@@ -414,7 +424,7 @@ class ServiceIsland(QWidget):
 
 
 # ---- Cython 编译态槽包装（信号槽参数裁剪修复，见 xccv/qt_slots.py）----
-from xccv.qt_slots import apply_auto_slot_module  # noqa: E402
+from xccv.qt_slots import apply_auto_slot_module
 
 apply_auto_slot_module(globals())
 

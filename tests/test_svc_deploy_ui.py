@@ -14,11 +14,14 @@ ModelServiceWindow 服务离线态行为、Key 复制。HTTP 交互在实测联�
 import os
 import sys
 import tempfile
-import time
 import unittest
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+# QtWebEngineWidgets 必须在任何 QApplication 创建前导入：
+# service_window 导入时会设置 AA_ShareOpenGLContexts（同壳层纪律）
+from xccv.deploy import service_window as _service_window_mod
 
 _APP = None
 
@@ -30,6 +33,68 @@ def _app():
 
         _APP = QApplication.instance() or QApplication([])
     return _APP
+
+
+class ServiceTrayMenuTest(unittest.TestCase):
+    """托盘菜单：运行时语言刷新 + triggered(bool) 槽签名回归。"""
+
+    def test_refresh_tray_texts_updates_every_action(self):
+        from PyQt5.QtWidgets import QAction, QMenu
+
+        ServiceWebWindow = _service_window_mod.ServiceWebWindow
+        _app()
+        holder = mock.Mock()
+        holder._tray = mock.Mock()
+        holder._menu = QMenu()   # 强引用：menu 被 GC 会连带删掉 QAction
+        holder._act_show = QAction(holder._menu)
+        holder._act_stop = QAction(holder._menu)
+        holder._act_quit = QAction(holder._menu)
+        holder._act_island = QAction(holder._menu)
+        holder.island_on.return_value = False
+        holder._sync_island_action = lambda: ServiceWebWindow._sync_island_action(holder)
+        with mock.patch("xccv.deploy.service_window.tr",
+                        side_effect=lambda s: "EN:" + s):
+            ServiceWebWindow._refresh_tray_texts(holder)
+        self.assertEqual(holder._act_show.text(), "EN:显示推理服务窗")
+        self.assertEqual(holder._act_stop.text(), "EN:停止推理服务")
+        self.assertEqual(holder._act_quit.text(), "EN:退出推理服务窗（服务同步停止）")
+        self.assertEqual(holder._act_island.text(), "EN:显示灵动岛")
+
+    def test_quit_destroys_island_without_touching_pref(self):
+        """托盘退出必须清悬浮窗实例，且不得改写用户开关偏好。"""
+        from unittest import mock as _mock
+
+        ServiceWebWindow = _service_window_mod.ServiceWebWindow
+        holder = _mock.Mock()
+        holder._tray = _mock.Mock()
+        ServiceWebWindow._real_quit(holder, False)
+        holder._stop_service.assert_called_once_with()
+        holder._destroy_island_runtime.assert_called_once_with()
+        holder.close.assert_called_once_with()
+        holder._tray.hide.assert_called_once_with()
+
+    def test_destroy_island_runtime_keeps_pref(self):
+        ServiceWebWindow = _service_window_mod.ServiceWebWindow
+        holder = mock.Mock()
+        island = mock.Mock()
+        holder._island = island
+        ServiceWebWindow._destroy_island_runtime(holder)
+        self.assertIsNone(holder._island)
+        island.close.assert_called_once_with()
+        island.deleteLater.assert_called_once_with()
+
+    def test_triggered_slots_accept_checked_arg(self):
+        """QAction.triggered(bool) 传参必须能进槽，否则退出点击静默失效。"""
+        import inspect
+
+        ServiceWebWindow = _service_window_mod.ServiceWebWindow
+        _app()
+        for name in ("_restore", "_stop_service", "_real_quit",
+                     "_toggle_island_from_tray"):
+            fn = getattr(ServiceWebWindow, name)
+            params = inspect.signature(fn).parameters.values()
+            self.assertTrue(any(p.kind == inspect.Parameter.VAR_POSITIONAL
+                                for p in params), f"{name} 不接受 triggered 参数")
 
 
 class ServicePanelTest(unittest.TestCase):
@@ -74,7 +139,7 @@ class ModelServiceWindowOfflineTest(unittest.TestCase):
 
     def setUp(self):
         _app()
-        from xccv.deploy_platform import ServicePanel, ModelServiceWindow
+        from xccv.deploy_platform import ModelServiceWindow, ServicePanel
 
         self.page = ServicePanel()
         self.page._service_ok = False
@@ -103,7 +168,6 @@ class ModelServiceWindowOfflineTest(unittest.TestCase):
         self.assertTrue(isinstance(win.api_key(), str))
 
     def test_load_model_requires_valid_path(self):
-        from PyQt5.QtWidgets import QMessageBox
 
         self.win.path_edit.setText("")
         with mock.patch("xccv.deploy_platform.QMessageBox.information") as m:
@@ -112,7 +176,6 @@ class ModelServiceWindowOfflineTest(unittest.TestCase):
 
     def test_after_load_none_shows_hint(self):
         """连接失败（status=None）给"无法连接"人话提示，不显示 None。"""
-        from PyQt5.QtWidgets import QMessageBox
 
         self.win._page._service_ok = True
         with mock.patch("xccv.deploy_platform.QMessageBox.critical") as m:
@@ -172,7 +235,6 @@ class ServicePanelStateMachineTest(unittest.TestCase):
 
     def test_track_cleans_pending_and_routes_cb(self):
         """_HttpMixin：pending 表登记/清理与回调分派（确定性路径）。"""
-        from unittest import mock
 
         from PyQt5.QtCore import QUrl
         from PyQt5.QtNetwork import QNetworkAccessManager, QNetworkRequest
@@ -198,7 +260,6 @@ class ServicePanelStateMachineTest(unittest.TestCase):
 
     def test_bind_host_persists_on_start(self):
         """Q1：启动时把监听地址/端口写回配置文件。"""
-        import tempfile
         from xccv.deploy_platform import _load_service_cfg, _save_service_cfg
 
         if self.page._service_ok:
@@ -332,7 +393,6 @@ class ServiceWindowQuitTest(unittest.TestCase):
 
     def test_quit_menu_text_bound_to_service(self):
         """文案与行为一致：退出=服务同步停止（批注四文字提示）。"""
-        from xccv.deploy_platform import ServiceWindow
 
         win = self._window()
         texts = [a.text() for m in [win._tray.contextMenu()]
@@ -353,19 +413,18 @@ class ServiceWindowQuitTest(unittest.TestCase):
 """
 
 import json
-import tempfile
+import os
 import unittest
 from pathlib import Path
-
-import os
-
-import numpy as np
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from xccv.engine.models.base import Prediction
 from xccv.engine.result_json import (
-    SCHEMA_VERSION, build_result_json, build_flow_result_json, save_result_json,
+    SCHEMA_VERSION,
+    build_flow_result_json,
+    build_result_json,
+    save_result_json,
 )
 
 
@@ -669,7 +728,7 @@ class DemoIconPathTest(unittest.TestCase):
     """_DEMO_ICON 必须取自包内 assets（安装态 app_root 外层无 xccv）。"""
 
     def test_icon_path_is_package_relative(self):
-        from xccv.deploy_platform import _DEMO_ICON, _ASSETS_DIR
+        from xccv.deploy_platform import _ASSETS_DIR, _DEMO_ICON
 
         self.assertEqual(_DEMO_ICON.parent, _ASSETS_DIR)
         self.assertTrue(_DEMO_ICON.is_file(),

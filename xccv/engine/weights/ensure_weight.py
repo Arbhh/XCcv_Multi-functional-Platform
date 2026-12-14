@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """预训练权重缺项补齐（训练前可见下载，替代 ultralytics 的静默下载）。
 
 - 落点：WEIGHTS_DIR/ultralytics/<名称>.pt（开发态=引擎包 weights/，
@@ -182,7 +181,7 @@ def ensure_pretrained_weight(init_weight: str, notify=None,
             if notify is not None:
                 notify(f"预训练权重就绪：{name}", 1.0)
             return str(dest)
-        except Exception as exc:  # noqa: BLE001（逐源记录，最后统一上报）
+        except Exception as exc:  # noqa: BLE001 - 逐源记录，最后统一上报
             errors.append(f"源{idx} {type(exc).__name__}: {str(exc)[:160]}")
             log.warning("预训练权重下载失败（%s/%s，%s）：%s",
                         idx, len(urls), url, exc)

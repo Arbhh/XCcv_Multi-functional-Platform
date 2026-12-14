@@ -6,6 +6,172 @@ Notable changes to the XCcv Multi-functional Platform. The format follows
 
 Chinese changelog: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.8.8] - 2026-12-14
+
+> Theme: the main window becomes the distribution hub as training /
+> deployment / model-tools / flow / workbench all go full-web; unsupervised
+> anomaly detection and OCR get end-to-end adaptation; decoupling hardening
+> and baseline paydown; site-wide English and unified release branding.
+
+### Added
+
+- **Main window as the distribution hub**: the new web main window hosts the
+  AI distribution cards and embeds the deployment page — recent projects,
+  platform cards, a service-status capsule and search; platforms not yet on
+  the web launch their existing standalone windows; the window model is back
+  to the Qt semantics (one top-level window per project, parentless child
+  windows with their own taskbar entries); run.py and launcher entries merge
+  into the main window with `*_qt` fallback keys kept.
+- **Training platform on the web**: project card wall and the project window
+  (info / training tabs) — parameter forms sharing the single project.json
+  source with Qt, three dataset-visualization charts with augment previews,
+  quick / expert parameter tracks with smart suggestions, uPlot live
+  per-epoch curves, confusion matrix and per-class table, pre-flight checks,
+  dataset health reports, developer options and delete safeguards.
+- **Deployment platform on the web**: three standalone child windows
+  (inference service / model load / C# test); service status polling with
+  three-state change broadcast; the service window hosts the dynamic island
+  (hover quick panel / persisted position) and the system tray.
+- **Model tools on the web**: pruning / accelerated export (TensorRT /
+  OpenVINO / OVIR) / five data toolbox tools (each its own window,
+  parallelizable) / job state and emergency stop; the defect-generation card
+  launches the standalone studio process directly.
+- **Flow platform and operator workbench on the web**: three-column layouts
+  (image tree / preview / edit+run; operator library / single-op trial /
+  combo test); run, canvas editing, pack / unpack, batch inference with live
+  progress, full-node detection overlay, custom-operator import / edit /
+  hot reload.
+- **Actionable error hints**: a zh/en catalog of frequent error codes with
+  causes and troubleshooting steps (xccv/error_hints.py); the inference
+  service error envelope gains a hint field; UI surfaces append actionable
+  hints under the original message; a first-run four-step onboarding card
+  (skippable / resettable).
+- **Active-learning loop**: one-click group reflow of miss / false-alarm
+  groups back to the training set as "to-annotate" (with original labels or
+  predicted boxes; sha1 ledger prevents duplicates and records batches).
+- **Unsupervised anomaly detection and OCR, adapted end to end**: training
+  quick-config "library build" presets and staged progress with per-family
+  parameter visibility; new flow nodes for anomaly detection and OCR with
+  threshold routing; OK/NG banners and OCR text rendering in testing /
+  review; model tools block free-training paradigms up front; a missing OK
+  directory now warns explicitly and records ok_source.
+- 12 new test modules (model adaptation, main-window shell, TrainConfig
+  slimming, bridge extensions, decoupling guards, live retranslation, flow
+  web, hardening); webapp E2E grows to 17 specs.
+
+### Changed
+
+- **Frontend project moves into the package**: webapp/ → xccv/webapp/
+  (runtime resolves the in-package dist first, legacy root layout still
+  compatible); the CI web job paths and caches follow.
+- **Bridge catalog 70 → 94**: system.launch_platform / deploy.island /
+  flow.custom_* and more; per-domain web shells converge on shared
+  infrastructure with gui coverage on every host.
+- **Decoupling hardening**: the shell zero-ML guard expands (a 52-command
+  in-process battery without torch, logic-layer must not import UI modules,
+  shell dependency-closure negative checks); shared inference sessions
+  rotate multiple models (mismatched weights reload automatically); the
+  model catalog is torch-free (the model dropdown no longer loads torch on
+  first open); consistency self-checks use a short-lived engine session.
+- **TrainConfig slimming**: family-specific parameters (R-CNN / Mask / YOLO
+  / tiling, 16 in total) move into model_params; legacy attribute access
+  stays compatible; project.json and metrics snapshot keys are unchanged
+  (zero migration for existing projects).
+- **Training charts rebuilt**: the uPlot wrapper separates structure from
+  data (loss curves no longer stack), initial aspect 2:1 clamped to the
+  viewport, hover snaplines lock to the nearest epoch with live readouts,
+  and the compare window gains a metric filter panel.
+- **i18n and UX**: Qt-side dead-key cleanup and B-class tr() wrapping with
+  named placeholders; an AST-level hardcoded-Chinese scanner joins the
+  release blocking gate (English mode no longer leaks Chinese); language
+  switching applies in place (Qt native windows retranslate in place, web
+  shells switch via i18next — even while training runs).
+- **Release surfaces rebranded**: Chinese name「XC视觉多功能平台」/ English
+  "XCcv Multi-functional Platform" across README, CONTRIBUTING,
+  THIRD_PARTY_NOTICES, SECURITY and the intro docx (renamed, with body text
+  and running headers rebranded); English editions of the result-JSON
+  contract, the operation manual and the security policy.
+- **Toolchain**: the ruff baseline shrinks 1239 → 416 findings (216 slots);
+  the mypy engine-layer baseline 190 → 121; 89 silent exceptions cleared;
+  one-off scripts under runs/ trimmed 327 → 94; a mypy baseline tool lands;
+  black runs report-only on changed files; coverage gate starts at 60%.
+- **Frozen Qt pages expanded**: the registry now covers six pages (testing /
+  training / deploy / modeltools / data_grid / compare) under the dual-stack
+  discipline reconciliation.
+
+### Fixed
+
+- **First-frame modal flash eliminated**: static portals become controlled
+  Modals with forceRender and a delayed mask fade; settings / about /
+  confirm dialogs hold their enter state on the first frame.
+- **Training platform**: model dropdown first-open jank (torch-free catalog
+  plus idempotent warm-up with loading feedback); bubble-chart functions now
+  pass through (the ECharts wrapper no longer strips symbolSize / tooltip);
+  charts adapt on viewport shrink; compare exports create parent dirs;
+  run deletion shares the scan-time path rules; the visualization page
+  follows record selection instead of being pinned to the live run.
+- **Testing / review platform**: review task semantics fall back to the
+  selected project; tiled inference is detection-only; review verdict state
+  updates live; thumbnails switch to an LRU cache with a smaller cap;
+  dataset health handles directory-style datasets.
+- **Web shell stability**: language switching no longer rebuilds windows;
+  the bridge self-heal loop is completed (false-ready fix, calls during
+  handshake suspend until ready); cross-package import paths and in-shell
+  route-lock races; project-window blank open (the installer now builds and
+  verifies the dist); Chromium 83 flex-gap regression closed.
+- **Engine correctness**: filtered detection flows keep image-level scores
+  and per-box text; anomaly z-scores no longer leak into classifications;
+  grayscale-trained models carry color_mode through accelerated export;
+  YOLO classification weights output class probabilities; tiled inference
+  falls back to whole-image for non-detection tasks.
+- **Flow engine**: executor timeouts and cancellation tokens; iterative DFS
+  cycle detection; morphology kernel shape fix; locate with empty-ROI crash;
+  table-node ResultList access; flow cache keys move to BLAKE2b with lazy
+  whole-graph keys in production.
+- **Annotation**: six fixes around the L-key AI annotation (results no
+  longer lost on save), brush multi-region labeling and dirty-flagging on
+  autosave failures.
+- **Defect synthesis**: batch memory containment (lazy decoding plus count /
+  pixel / total guards); 16-bit and grayscale depth normalization; numeric
+  deterministic snapshots and a unified JSON golden; clone and Poisson path
+  corrections.
+- **Inference service**: batch admission slots with real 429 Retry-After;
+  per-image streaming frames for review (no single-line JSON peaks);
+  runtime crash self-heal with restart counting; tray menu refresh at
+  runtime and slot-signature compatibility; TRT builds show a
+  "building…" indicator instead of 0%.
+- **Model tools**: empty export destination derives a sibling artifact from
+  the source weights; pruning phases report Chinese events with completion
+  notices; stale plans invalidate on failure; execution mutex prevents
+  double runs.
+- The deploy page no longer overflows 1280×780 (three adaptive cards); the
+  split-ring center shows a single-line percentage without clipping; EN-mode
+  task badges and model descriptions route through the label mapping layer.
+
+### Dependencies
+
+- Dependabot batches absorbed: anomalib 2.8.0, onnxruntime 1.32.0,
+  fastapi 0.165.2 (both files), openvino 2026.5.1; frontend CI actions
+  upgrade to pnpm/action-setup v6.1.1 and actions/setup-node v7.2.0
+  (SHA-pinned with comments synced); dependency and workflow updates move to
+  a biweekly review cadence with the torch matrix unchanged.
+
+### Security
+
+- **Decode-bomb guard up front**: PIL rejects oversized declared dimensions
+  before decoding and the OpenCV global pixel cap tightens, covering the
+  service / flow / defect-synthesis / shared image readers; the labelme
+  bomb threshold is restored.
+- CodeQL and pip-audit remain report-only reviews.
+
+### Tests
+
+- The matrix now runs 57 entries (53 domain modules + 4 behavior locks under
+  tests/modules) plus 68 Playwright E2E cases on the mock bridge (CI web
+  job); new gates include the webapp hardcoded-Chinese scanner, the shell
+  zero-ML command battery and dependency-closure guards, and a 24-case
+  model-adaptation lock; the ruff incremental baseline is 416 findings /
+  216 slots; i18n reconciliation holds A-class at 0.
 ## [0.8.7] - 2026-12-07
 
 > Theme: the testing platform moves to a web-embedded UI and the architecture
@@ -103,7 +269,10 @@ Chinese changelog: [CHANGELOG.md](CHANGELOG.md)
   shorthand is dropped by the old engine, throwing modals outside the
   viewport — the style shim now pre-rewrites style text and observes Text
   nodes; review-page thumbnails are memoized and mask animations shortened,
-  removing open/close jank.
+  removing open/close jank; a transient first-frame natural-state flash
+  (style-sheet parsing lagging behind the first paint during open) is fixed
+  by pre-mounting modal portals and styles at page startup (forceRender),
+  so the first visible frame already holds the enter state.
 - **i18n placeholders**: single-brace placeholders in webapp copy become
   double braces; the audit tool now guards the same class of defect.
 

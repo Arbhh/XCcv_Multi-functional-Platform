@@ -2,13 +2,12 @@
 
 import logging
 import math
-from pathlib import Path
 
 import cv2
 import numpy as np
 import torch
-import torch.nn as nn
 from PIL import Image
+from torch import nn
 from torch.utils.data import DataLoader, Dataset
 from torchvision import models
 from torchvision import transforms as T
@@ -123,9 +122,7 @@ class ClassifierModel(BaseModel):
                 p.requires_grad_(False)
         else:  # 无预训练权重时冻结没有意义，自动忽略
             freeze_backbone = False
-        if arch == "resnet18":
-            net.fc = nn.Linear(net.fc.in_features, num_classes)
-        elif arch == "resnet50":
+        if arch == "resnet18" or arch == "resnet50":
             net.fc = nn.Linear(net.fc.in_features, num_classes)
         else:  # mobilenet_v3_small
             net.classifier[3] = nn.Linear(net.classifier[3].in_features, num_classes)

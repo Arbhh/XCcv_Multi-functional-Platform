@@ -13,7 +13,7 @@
 import math
 
 from ..ir import MeasureResult, NumberVal
-from ..node_base import ParamSpec, Port, RunContext, VisionNode
+from ..node_base import ParamSpec, Port, VisionNode
 from ..registry import register_node
 
 

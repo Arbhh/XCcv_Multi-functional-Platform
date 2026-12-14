@@ -8,7 +8,9 @@ Metric.ap50 取）。本模块不做任何推理，只做聚合。
 """
 
 from __future__ import annotations
+
 import logging
+
 log = logging.getLogger(__name__)
 
 import numpy as np
@@ -53,18 +55,25 @@ def per_class_rows(confusion_matrix, classes: list[str],
     return rows
 
 
-def coco_per_class_ap50(precision: np.ndarray) -> list[float]:
+def coco_per_class_ap50(precision: np.ndarray,
+                        iou_thrs=(0.10, 0.25, 0.50)) -> list[float]:
     """COCOeval precision 数组 [T,R,K,A,M] → 逐类 AP@50（area=all, maxdet=末档）。
 
     哨兵 -1（该类无有效评估组合）按 pycocotools 口径剔除后平均；整类
-    无值 → 0.0（与平台"展示口径统一归零"约定一致）。T 轴下标 2 = IoU 0.50。
+    无值 → 0.0（与平台"展示口径统一归零"约定一致）。IoU 0.50 档按下标
+    |iou_thrs−0.5| 最近定位（G8 收口：不再耦合"0.50 恒在 T 下标 2"的
+    顺序假设——标准十档 iouThrs 下标 2 是 0.75，曾因此读错档位）。
     """
     arr = np.asarray(precision, dtype=float)
     if arr.ndim != 5 or arr.shape[0] < 3:
         raise ValueError(f"precision 数组形状异常: {arr.shape}")
+    thrs = np.asarray(iou_thrs, dtype=float)
+    t = int(np.argmin(np.abs(thrs - 0.5)))
+    if t >= arr.shape[0]:
+        raise ValueError(f"iou_thrs 定位档 {t} 超出 precision T 轴 {arr.shape[0]}")
     out = []
     for k in range(arr.shape[2]):
-        v = arr[2, :, k, 0, -1]
+        v = arr[t, :, k, 0, -1]
         v = v[v > -1]
         out.append(round(float(v.mean()), 4) if v.size else 0.0)
     return out
@@ -85,6 +94,7 @@ def ultralytics_per_class_ap50(metric) -> list[float] | None:
         by_idx = {int(i): float(a) for i, a in zip(idx, ap50)}
         size = max(by_idx) + 1
         return [round(by_idx.get(i, 0.0), 4) for i in range(size)]
-    except Exception:
+    except Exception:  # noqa: BLE001  指标解析面：异常结构按未知类处理
         log.debug("分类 AP 解析失败（按未知处理）")
+        return None
 

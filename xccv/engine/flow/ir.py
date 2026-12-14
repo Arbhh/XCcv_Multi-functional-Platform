@@ -10,7 +10,6 @@
 """
 
 from dataclasses import dataclass, field
-from typing import Optional
 
 import numpy as np
 
@@ -78,11 +77,11 @@ class MeasureResult:
     tolerance=(下限, 上限) 时 passed 给出判定，无 tolerance 时 passed 为 None。
     """
 
-    value: Optional[float] = None
-    values: Optional[list] = None          # list[float]
+    value: float | None = None
+    values: list | None = None          # list[float]
     unit: str = "px"
-    tolerance: Optional[tuple] = None
-    passed: Optional[bool] = None
+    tolerance: tuple | None = None
+    passed: bool | None = None
 
     def to_json(self) -> dict:
         return {"value": self.value, "values": list(self.values or []),
@@ -123,7 +122,7 @@ class ImageData:
     """
 
     mat: np.ndarray
-    roi: Optional[Geometry] = None
+    roi: Geometry | None = None
     meta: dict = field(default_factory=dict)
 
     def to_json(self) -> dict:
@@ -199,7 +198,7 @@ class ResultItem:
 
     kind: str
     value: object
-    roi_rect: Optional[list] = None
+    roi_rect: list | None = None
     meta: dict = field(default_factory=dict)
 
     def to_json(self) -> dict:

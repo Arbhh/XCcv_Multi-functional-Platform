@@ -17,14 +17,14 @@
 import hashlib
 import json
 import logging
+
 log = logging.getLogger(__name__)
 import time
 import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .ir import (PORT_TYPES, Geometry, ImageData, ImageList, ResultItem,
-                 ResultList, result_kind)
+from .ir import PORT_TYPES, Geometry, ImageData, ImageList, ResultItem, ResultList, result_kind
 from .node_base import RunContext
 from .registry import get_node_class
 
@@ -35,7 +35,11 @@ _SIG_ATTR = "_flow_key_sig"
 
 
 def _mat_digest(mat) -> str:
-    return hashlib.sha1(mat.tobytes()).hexdigest()[:16]
+    # BLAKE2b（标准库）替代 SHA1：同量级抗碰撞强度下更快；digest_size=8
+    # 输出 16 位十六进制，与旧 SHA1 截断键长度一致，仅作会话键片段。
+    h = hashlib.blake2b(digest_size=8)
+    h.update(mat.tobytes())
+    return h.hexdigest()
 
 
 def _value_sig(v):
@@ -221,19 +225,35 @@ class Executor:
             return
         left = {n for n, d in indeg.items() if d > 0}
 
-        def dfs(n, path):
-            if n in path:
-                start = path.index(n)
-                chain = [self._specs[i].get("type", i) for i in path[start:]]
-                return " → ".join(chain + [chain[0]])
-            for m in succ.get(n, []):
-                if m in left:
-                    got = dfs(m, path + [n])
-                    if got:
-                        return got
+        # 迭代 DFS 还原环路径（递归版在长链上 RecursionError）；
+        # 起点取剩余节点中仍依赖其余剩余节点的（必在环上）——原
+        # sorted(left)[0] 可能命中环下游汇点，报出"存在环：None"
+        def _cycle_path(start: int):
+            stack = [(start, iter(sorted(succ.get(start, []))))]
+            path = [start]
+            onpath = {start}
+            while stack:
+                _, it = stack[-1]
+                advanced = False
+                for m in it:
+                    if m in onpath:
+                        i = path.index(m)
+                        chain = [self._specs[x].get("type", x) for x in path[i:]]
+                        return " → ".join(chain + [chain[0]])
+                    if m in left:
+                        stack.append((m, iter(sorted(succ.get(m, [])))))
+                        path.append(m)
+                        onpath.add(m)
+                        advanced = True
+                        break
+                if not advanced:
+                    stack.pop()
+                    onpath.discard(path.pop())
             return None
 
-        raise FlowError(f"流程图存在环：{dfs(sorted(left)[0], [])}")
+        start = next((n for n in sorted(left) if deps[n] & set(left)),
+                     sorted(left)[0])
+        raise FlowError(f"流程图存在环：{_cycle_path(start) or '（含环）'}")
 
     # ---------- 拓扑与执行 ----------
     def topo_order(self, to_node: int | None = None) -> list:
@@ -377,8 +397,7 @@ class Executor:
                    else v for name, v in inputs.items()}
             try:
                 out = cls().run(sub, params, self.ctx)
-            except Exception as e:
-                # 再抛（上下文并入消息，由上层统一转译）
+            except Exception as e:  # noqa: BLE001  上下文并入消息，由上层统一转译
                 raise ValueError(f"第 {k} 张执行失败：{e}") from None
             for name, v in out.items():
                 is_image = any(p.name == name and p.type == "image"
@@ -413,19 +432,20 @@ class Executor:
         t0 = time.perf_counter()
         try:
             inputs = self._gather_inputs(node_id)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001  错误隔离：结果置 skipped 并双通道告警
             res = NodeResult(node_id, t, ok=False, error=str(e), skipped=True)
             self._results[node_id] = res
             self.ctx.node_log(node_id, t, f"跳过：{e}", level="WARN")
             _LOG.warning("节点 %s(#%s) 跳过：%s", t, node_id, e)
             return res
-        if inputs:
-            input_sig = tuple(sorted((k, _value_sig(v))
-                                     for k, v in inputs.items()))
-        else:
-            input_sig = _source_sig(params)   # 源节点：路径参数按文件状态纳键
-        key = (node_id, _params_hash(params), self.ctx.revision, input_sig)
+        key = None
         if use_cache:
+            if inputs:
+                input_sig = tuple(sorted((k, _value_sig(v))
+                                         for k, v in inputs.items()))
+            else:
+                input_sig = _source_sig(params)   # 源节点：路径参数按文件状态纳键
+            key = (node_id, _params_hash(params), self.ctx.revision, input_sig)
             cached = self.ctx.cache_get(key)
             if cached is not None:
                 key_digest = hashlib.sha1(
@@ -453,14 +473,15 @@ class Executor:
             bad = set(out) - allowed
             if bad:
                 raise ValueError(f"run() 返回了未声明的输出端口：{sorted(bad)}")
-            self.ctx.cache_set(key, out)
+            if use_cache:
+                self.ctx.cache_set(key, out)
             res = NodeResult(node_id, t, ok=True, outputs=out)
             if self.ctx.snapshot_store is not None:
                 self._save_snapshot(node_id, inputs, out)
             dur = (time.perf_counter() - t0) * 1000.0
             self.ctx.node_log(node_id, t, f"执行成功（{dur:.1f} ms）")
             _LOG.info("节点 %s(#%s) 执行成功（%.1f ms）", t, node_id, dur)
-        except Exception as e:  # 错误隔离：记录后由下游标记 skipped
+        except Exception as e:  # noqa: BLE001  错误隔离：记录后由下游标记 skipped
             tb = traceback.format_exc(limit=3)
             res = NodeResult(node_id, t, ok=False, error=f"{e}")
             self.ctx.node_log(node_id, t,
@@ -498,7 +519,7 @@ class Executor:
                             [overlay_result(img.mat, {"r": by_index[k].value})
                              if k in by_index else img.mat
                              for k, img in enumerate(src.items)])
-                    except Exception:
+                    except Exception:  # noqa: BLE001  快照调试面：省略叠加即可
                         log.debug("快照叠加构建失败（本轮省略叠加）")
             elif isinstance(v, Geometry):
                 overlays[str(name)] = v.to_json()
@@ -507,18 +528,35 @@ class Executor:
                 if isinstance(v, ImageData) and v.mat.size:
                     try:
                         images["输入+结果叠加"] = overlay_result(v.mat, out)
-                    except Exception:
+                    except Exception:  # noqa: BLE001  快照调试面：省略叠加即可
                         log.debug("结果叠加渲染失败（快照省略叠加）")
                     break
         if images or overlays:
             self.ctx.snapshot_store.save(node_id, images, overlays)
 
-    def run(self, to_node: int | None = None) -> dict:
-        """按拓扑序执行全图（或 to_node 的上游前缀）。返回 {node_id: NodeResult}。"""
+    def run(self, to_node: int | None = None,
+            cancel_check=None, deadline: float | None = None,
+            use_cache: bool = True) -> dict:
+        """按拓扑序执行全图（或 to_node 的上游前缀）。返回 {node_id: NodeResult}。
+
+        超时/取消令牌：cancel_check 为节点间轮询的取消探针（返回 True
+        即以 FlowError「执行已取消」中止）；deadline 为 time.monotonic()
+        绝对时限（超时以 FlowError 中止）。检查点在节点之间——单节点内部
+        的长任务由调用方进程级管控（与 jobs 取消同口径）。
+
+        use_cache=False：跳过会话缓存与键计算（生产全图运行/批量每帧都会
+        换图，缓存不可能命中，内容摘要纯属开销）；调试重跑保持 True。
+        """
+        import time as _time
+
         self._outputs.clear()
         self._results.clear()
         for nid in self.topo_order(to_node):
-            self._run_one(nid)
+            if cancel_check is not None and cancel_check():
+                raise FlowError("执行已取消")
+            if deadline is not None and _time.monotonic() > deadline:
+                raise FlowError(f"执行超时（节点 {nid} 前中止）")
+            self._run_one(nid, use_cache=use_cache)
         return {k: v for k, v in self._results.items()}
 
     def rerun_node(self, node_id: int) -> NodeResult:

@@ -8,7 +8,7 @@ XCcv is a fully open-source, **offline desktop** multi-functional deep learning 
 platform for industrial vision scenarios. It covers the complete pipeline of
 **data annotation → model training → testing & evaluation → deployment inference service**,
 plus **model tools** (structured pruning / TensorRT / OpenVINO acceleration), a **flowchart
-orchestrator** (57 built-in operators) and a **defect sample synthesis** tool.
+orchestrator** (59 built-in operators) and a **defect sample synthesis** tool.
 A first-time user can take a vision model from raw data to trained weights — and to a
 production inference service — entirely through the desktop UI, running fully offline so
 data never leaves the local network.
@@ -30,13 +30,16 @@ whole platform.
 | Testing | Single-image / batch inference; live confidence and IOU threshold tuning; class filtering; 4K tiled inference; unified JSON / labelme / COCO export; **Standard / Project Review dual pages** (evaluated images group into Correct / Missed / Over-kill, unevaluated production images group into OK / NG; dimension-threshold dragging with sweep curves in the same semantics); review reflow; model A/B comparison (cached results + overall verdict bar); latency / VRAM statistics; score semantics follow the model declaration (confidence / probability / image score z) |
 | Deployment | **HTTP inference service** (FastAPI): load models/flows as resident APIs, single-frame & batch inference, overlay rendering, WebSocket binary-frame streaming, per-stage timing (`X-XCcv-Timing` header); API-key auth, concurrency gating, model path whitelist, self-hosted offline Swagger docs; a **Model Loading** window and a **C# Test** demo (`service/csharp` single-file SDK + WinForms demo, compiled with the system csc); one-click consistency check (local inference vs service inference, box-by-box) |
 | Model Tools | **Structured channel pruning** (Torch-Pruning DepGraph; pre-training pruning for transfer learning / post-training pruning, isolated subprocess with RAM watchdog and emergency stop); **TensorRT engine export** (YOLO via the native ultralytics path; classification via in-memory ONNX→TRT; Mask R-CNN feature-segment acceleration with cross-GPU compute-capability precheck and friendly fallback); **OpenVINO model export** (`.ovir`, export & inference on CPU alone; same tiers as the TensorRT track: classification / YOLO / Mask R-CNN feature-segment acceleration) |
-| Flowchart | A standalone module at the same level as the AI platform: **57 built-in AI & common operators** (model inference / classic vision operators: blob analysis, template matching, find line/circle, measurement / detection filtering / crop & merge / logic verdict / external-operator plugin backend / output); drag-and-drop web canvas, node library split into "AI operators / Classic operators"; run preview, save JSON, pack / unpack `.xvap`, batch runs; 9 templates (AI filter, cascade crop-merge, detection→segmentation cascade, template-match prefilter, etc.) |
+| Flowchart | A standalone module at the same level as the AI platform: **59 built-in AI & common operators** (model inference / classic vision operators: blob analysis, template matching, find line/circle, measurement / detection filtering / crop & merge / logic verdict / external-operator plugin backend / output); drag-and-drop web canvas, node library split into "AI operators / Classic operators"; run preview, save JSON, pack / unpack `.xvap`, batch runs; 9 templates (AI filter, cascade crop-merge, detection→segmentation cascade, template-match prefilter, etc.) |
 | Defect Sample Synthesis | Blends defect patches onto good-part images with Poisson fusion to expand scarce defect samples (separate process with an embedded web UI) |
 | UI Language | **One-click Chinese / English switching**: choose in the workbench "Settings" dialog; the whole platform switches automatically; resident UI texts and frequent messages are translated |
 
 > The flowchart module orchestrates AI and classic vision operators visually
-> (66 nodes / 9 templates), covering model inference, classic locate/measure steps,
+> (68 nodes / 9 templates), covering model inference, classic locate/measure steps,
 > detection filtering, crop & merge, logic verdicts and result output for production lines.
+> Terminology note: **59 = registered operator count; 68 = canvas node count
+> (including container/output nodes)** — both figures coexist by design and are
+> reconciled every round by `tools/doc_reconcile.py`.
 
 ## Requirements
 
@@ -50,7 +53,7 @@ whole platform.
   (matching your CUDA major version), or set `TENSORRT_DIR` to a folder containing `nvinfer_10.dll`
 - OpenVINO runtime (`.ovir` accelerated models, export & inference on CPU alone): installed by
   default in the engine environment (export and loading both work); the UI environment only
-  needs `pip install openvino==2026.4.1` to load `.ovir` directly
+  needs `pip install openvino==2026.5.1` to load `.ovir` directly
 
 ## Installation
 
@@ -58,9 +61,17 @@ whole platform.
 it detects your GPU and driver, picks the torch index, creates **both virtual
 environments** (`venv-shell` for the UI shell, no ML stack + `venv-engine` with
 the full ML stack), installs the dependencies, writes `python_path.txt` /
-`python_engine_path.txt`, and finishes with a
-bilingual environment diagnosis; failure branches (no GPU / offline / proxy / permission)
-carry guidance.
+`python_engine_path.txt`, then **checks Node.js and builds the web frontend**
+(`pnpm install --frozen-lockfile` + `pnpm build` → `xccv/webapp/dist`; web-hosted
+main/training/testing/model-tools platforms cannot start without it), and
+finishes with a bilingual environment diagnosis; failure branches (no GPU /
+offline / proxy / permission / missing Node) carry guidance.
+
+> **Frontend prerequisite**: a source checkout requires Node.js >=18
+> (`.nvmrc=24`) and pnpm 10.34.9; `install.bat` falls back to
+> `corepack prepare pnpm@10.34.9 --activate`. If a release package already
+> ships `xccv/webapp/dist`, a Node-free machine can run
+> `python tools\setup_env.py --engine-dir venv-engine --skip-web`.
 
 **Manual install** (equivalent steps):
 
@@ -88,7 +99,14 @@ pip install -r requirements-engine.txt
 python -c "import pathlib; pathlib.Path('python_path.txt').write_text(str(pathlib.Path('venv-shell/Scripts/python.exe').resolve())+'\n', encoding='utf-8')"
 python -c "import pathlib; pathlib.Path('python_engine_path.txt').write_text(str(pathlib.Path('venv-engine/Scripts/python.exe').resolve())+'\n', encoding='utf-8')"
 
-:: 4) Environment diagnosis (optional)
+:: 4) Build the web frontend (Node >=18; xccv/webapp/dist is required by web platforms)
+cd xccv\webapp
+corepack prepare pnpm@10.34.9 --activate
+pnpm install --frozen-lockfile
+pnpm build
+cd ..\..
+
+:: 5) Environment diagnosis (optional)
 python tools\env_check.py
 ```
 
@@ -183,8 +201,8 @@ For the detailed getting-started guide see
 [docs/quickstart_EN.md](docs/quickstart_EN.md) (中文: [docs/quickstart.md](docs/quickstart.md)).
 
 **Documentation index**: project introduction in
-[docs/XCcv多功能视觉平台_项目简介_EN.docx](docs/XCcv多功能视觉平台_项目简介_EN.docx)
-(中文: [docs/XCcv多功能视觉平台_项目简介.docx](docs/XCcv多功能视觉平台_项目简介.docx));
+[docs/XC视觉多功能平台_项目简介_EN.docx](docs/XC视觉多功能平台_项目简介_EN.docx)
+(中文: [docs/XC视觉多功能平台_项目简介.docx](docs/XC视觉多功能平台_项目简介.docx));
 cross-machine deployment, TLS reverse proxy and monitoring in
 [docs/推理服务跨机部署指引_EN.md](docs/推理服务跨机部署指引_EN.md)
 (中文: [docs/推理服务跨机部署指引.md](docs/推理服务跨机部署指引.md));
@@ -227,10 +245,11 @@ XCcv-Multi-functional-Platform/
 │   ├── workbench.py       #   Classic-operator workbench
 │   ├── engine/            #   Pure-logic engine (data pipeline / model registry / metrics)
 │   │   ├── models/        #     14 built-in models (with pruning / export support)
-│   │   └── flow/          #     Flow engine (typed-port IR / executor / 57 operators)
+│   │   └── flow/          #     Flow engine (typed-port IR / executor / 59 operators)
+│   ├── webapp/            #   Frontend source (React + TS + Vite; dist/ hosted by the shell)
 │   └── assets/            #   Icons
 ├── labelme/               # vendored labelme 5.8.1 (GPLv3; modifications in MODIFICATIONS.md)
-├── tests/                 # 41 domain test modules + tests/modules behavior locks
+├── tests/                 # 53 domain test modules + tests/modules behavior locks
 ├── scripts/               # Per-platform launch scripts (repo-root auto-backtracking) + run_tools.py
 ├── tools/                 # Installer / weight downloader / env check / doc reconcile / test runner
 ├── docs/                  # Quick start / FAQ / user guide / images
@@ -255,7 +274,7 @@ family folders sam/ dino/ dinov2/) live in `xccv/engine/weights/`
   JSON-line protocol (`docs/job_protocol_v1.md`).
 - **Dual-stack discipline**: frozen Qt pages (registered in
   `tools/frozen_pages.json`, currently `testing_window.py`) are fix-only —
-  new features go to the Web carrier (webapp/); `tools/policy_lint.py`
+  new features go to the Web carrier (xccv/webapp/); `tools/policy_lint.py`
   reconciles top-level class/function names of frozen pages (removals only).
 - **Frontend gates**: webapp four gates (typecheck/lint/build) + Playwright
   E2E (mock bridge, no Python/Qt needed) run together in the CI `web` job;

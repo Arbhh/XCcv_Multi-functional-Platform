@@ -32,12 +32,30 @@ from PyQt5.QtCore import Qt, QThread, QTimer, QUrl, pyqtSignal
 from PyQt5.QtGui import QIcon
 from PyQt5.QtNetwork import QNetworkAccessManager, QNetworkRequest
 from PyQt5.QtWidgets import (
-    QCheckBox, QComboBox, QApplication, QFileDialog, QFrame, QGridLayout,
-    QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QMainWindow, QMessageBox, QProgressBar, QPushButton,
-    QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QFrame,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QSpinBox,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
 )
-from . import launcher  # noqa: E402  部署页卡片拉起独立进程
+
+from . import launcher
 from .app_paths import app_root, engine_python
 from .gui_utils import auto_cleanup_thread, ensure_console_streams
 from .i18n import tr  # i18n 动态状态文案
@@ -490,11 +508,11 @@ class ModelServiceWindow(ChromeMainWindow, _HttpMixin):
         self.table.setRowCount(0)
         for m in models:
             self._append_row(str(m.get("model_id", "")),
-                             str(m.get("alias", "")), "模型",
+                             str(m.get("alias", "")), tr("模型"),
                              str(m.get("task", "")), is_flow=False)
         for f in flows:
             self._append_row(str(f.get("flow_id", "")),
-                             str(f.get("alias", "")), "流程", "-", is_flow=True)
+                             str(f.get("alias", "")), tr("流程"), "-", is_flow=True)
         if not models and not flows:
             self.statusBar().showMessage(tr("服务上暂无已加载模型/流程"), 4000)
 
@@ -612,7 +630,7 @@ class ServicePanel(QWidget, _HttpMixin):
         url = (f"{self.base_url()}/docs-lite?api_key="
                + _up.quote(self.api_key()))   # 自包含页（无 JS 依赖，必非空白）
         try:
-            _os.startfile(url)   # noqa: S606 Windows 默认浏览器
+            _os.startfile(url)
         except OSError:
             QMessageBox.information(self, tr("接口文档"), url)
 
@@ -755,7 +773,7 @@ class ServicePanel(QWidget, _HttpMixin):
         self.gpu_bar = QProgressBar()
         self.gpu_bar.setRange(0, 100)
         self.gpu_bar.setValue(0)
-        self.gpu_bar.setFormat("服务运行后显示")
+        self.gpu_bar.setFormat(tr("服务运行后显示"))
         gpu_row.addWidget(self.gpu_bar, stretch=1)
         self.gpu_text = QLabel("—")
         self.gpu_text.setObjectName("muted")
@@ -807,7 +825,7 @@ class ServicePanel(QWidget, _HttpMixin):
         d.setObjectName("muted")
         d.setWordWrap(True)
         lay.addWidget(d, stretch=1)
-        tip = QLabel("打开 →")
+        tip = QLabel(tr("打开 →"))
         tip.setAlignment(Qt.AlignRight)
         tip.setStyleSheet(f"color:{grad_to}; font-size:15px; font-weight:bold;"
                           "background:transparent; border:none;")
@@ -886,7 +904,7 @@ class ServicePanel(QWidget, _HttpMixin):
             pass   # GPU 条已在上方 _update_gpu 更新；清单按需刷新
         else:
             self.gpu_bar.setValue(0)
-            self.gpu_bar.setFormat("服务运行后显示")
+            self.gpu_bar.setFormat(tr("服务运行后显示"))
             self.gpu_text.setText("—")
             self.api_list.clear()
         self._refresh_status()
@@ -1012,7 +1030,7 @@ class ServicePanel(QWidget, _HttpMixin):
             cmd = [str(exe), "--host", host, "--port", str(self._cfg.port)]
         else:
             # 服务承载模型推理（torch 全家）：壳层去 torch 后由引擎 venv
-            # 解释器拉起（fastapi/uvicorn 已随引擎依赖组安装）。
+            # 解释器拉起（引擎 venv；fastapi/uvicorn 已随引擎依赖组安装）。
             # 编译安装态 xccv 是 .pyd，不能用 -m（"No code object"秒退）；
             # importlib 直调 main()（argv 透传 argparse）
             code = ("import importlib; "
@@ -1486,7 +1504,7 @@ class DeployPage(QWidget):
 
     def _open_module(self, key: str, arg: str | None) -> None:
         if key == "csharp_test":
-            # v0.5.5 依验收批注：C# 卡恢复此前效果——服务运行中直接进入
+            # v0.5.5 起恢复此前效果：服务运行中直接进入
             # 测试界面（编译/启动 Demo），未运行则弹窗提示，不打开窗口
             self._launch_csharp_flow()
             return
@@ -1682,7 +1700,8 @@ if __name__ == "__main__":
 
 
 # ---- Cython 编译态槽包装（见 xccv/qt_slots.py；新增 UI 模块必须加） ----
-from xccv.qt_slots import apply_auto_slot_module  # noqa: E402
+from xccv.qt_slots import apply_auto_slot_module
+
 apply_auto_slot_module(globals())
 
 

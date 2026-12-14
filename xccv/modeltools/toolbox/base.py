@@ -1,12 +1,11 @@
-# -*- coding: utf-8 -*-
 """百宝箱数据工具窗口基类：目录型工具（无项目/训练记录依赖）。
 
 复用模型工具 _ToolWindow 的忙碌态/后台任务/关闭确认骨架（file_mode 跳过
 项目选择器），窗口标题归属"XCcv 百宝箱"。
 """
 
-from ..modeltools_window import _ToolWindow
 from ...i18n import tr
+from ..modeltools_window import _ToolWindow
 
 
 class DataToolWindow(_ToolWindow):

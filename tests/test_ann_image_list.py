@@ -34,7 +34,13 @@ import cv2
 import numpy as np
 
 from xccv.engine.flow.ir import (
-    Geometry, ImageData, ImageList, MeasureResult, NumberVal, ResultItem, ResultList,
+    Geometry,
+    ImageData,
+    ImageList,
+    MeasureResult,
+    NumberVal,
+    ResultItem,
+    ResultList,
 )
 from xccv.engine.flow.node_base import RunContext
 from xccv.engine.flow.registry import get_node_class

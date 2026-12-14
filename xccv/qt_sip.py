@@ -7,8 +7,8 @@ sip 模块可用性取决于导入顺序（Qt 先导入后 PyQt5.sip 恰可解�
 """
 
 try:
-    from PyQt5 import sip  # noqa: F401
+    from PyQt5 import sip
 except ImportError:  # 兜底：少数环境提供顶层 sip 模块
-    import sip  # noqa: F401
+    import sip
 
 __all__ = ["sip"]

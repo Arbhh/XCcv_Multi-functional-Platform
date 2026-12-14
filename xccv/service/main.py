@@ -47,6 +47,9 @@ def enforce_bind_security(cfg, host: str) -> None:
 def create_app(config=None) -> FastAPI:
     """应用组装（config 可注入便于测试；生产走 load_config()）。"""
     cfg = config or load_config()
+    # 解码炸弹护栏由 xccv.engine.image_limits + 全局 OpenCV 上限（xccv/__init__
+    # 统一设置）承担；服务端点的 max_pixels 是逐请求显式检查，不在此改写
+    # 进程级 env——否则测试/多实例注入的小上限会泄漏到后续图像读取。
     if not cfg.api_key:
         from .config import generate_api_key, save_config
 
@@ -209,11 +212,14 @@ def create_app(config=None) -> FastAPI:
     metrics.gauge("uptime_seconds",
                   lambda: round(time.time() - app.state.started, 1), "服务运行时长秒")
     app.state.manager = ModelManager(max_loaded=cfg.max_loaded_models,
-                                     metrics=metrics)
+                                     metrics=metrics,
+                                     lock_wait_s=cfg.infer_wait_s)
     app.state.gate = make_gate(cfg.queue_size)
+    app.state.queue_wait_s = float(cfg.queue_wait_s)
     from .core.flow_manager import FlowManager
 
-    app.state.flow_manager = FlowManager(max_loaded=cfg.max_loaded_models)
+    app.state.flow_manager = FlowManager(max_loaded=cfg.max_loaded_models,
+                                         lock_wait_s=cfg.infer_wait_s)
 
     # ---- health（免 Key 供服务监控/NSSM 探活；health_require_key 可整体上锁） ----
     from .api.deps import get_manager
@@ -311,8 +317,8 @@ def create_app(config=None) -> FastAPI:
         if not is_loopback_client(request):
             msg = sanitize_error(msg)   # 白名单目录等服务端内部路径不外泄
         return JSONResponse(status_code=exc.status_code, content=error_envelope(
-            f"error_{exc.status_code}", msg,
-            str(getattr(exc, "headers", "") or "")))
+            f"error_{exc.status_code}", msg),
+            headers=getattr(exc, "headers", None))
 
     @app.exception_handler(Exception)
     async def _unhandled(request: Request, exc: Exception):

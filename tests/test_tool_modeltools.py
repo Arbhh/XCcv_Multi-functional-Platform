@@ -16,20 +16,22 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
 import torch
-from PyQt5.QtWidgets import QApplication, QMessageBox
+from PyQt5.QtWidgets import QApplication
 
 from tests.synthetic import make_classification_dataset, make_labelme_dataset
 from xccv.engine.dataset.base import TaskType
+from xccv.engine.io_utils import read_json
 from xccv.engine.models import TrainConfig, create_model, load_model
+from xccv.engine.models.modules import CBAM, DCNv2
 from xccv.engine.models.pruning import prune_checkpoint
+from xccv.engine.models.rcnn import RCNNModel
 from xccv.training import project as project_mod
-from xccv.training.project import create_project, load_project
+from xccv.training.project import create_project
 
 _APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -323,7 +325,7 @@ class PrePruneTest(unittest.TestCase):
         project.batch_size = 2
         project.workers = 0
         project.augment_ops = {"resize": {"width": 32, "height": 32}}
-        # 第一轮训练产出 best.pt
+        # 首次训练产出 best.pt
         first = TrainThread(project, Path(project.model_dir) / "20260906_100000_resnet18")
         first.run()
         best = Path(project.model_dir) / "20260906_100000_resnet18" / "best.pt"
@@ -365,128 +367,11 @@ class PrePruneTest(unittest.TestCase):
         self.assertIn("重新生成", ok["msg"])
 
 
-class ModelToolsWindowTest(unittest.TestCase):
-    """工具卡片墙：点击卡片打开独立工具窗口（与项目窗口同模式，可多开）。"""
-
-    def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        project_mod.PROJECTS_DIR = Path(self._tmp.name) / "projects"
-        det, _ = make_labelme_dataset(Path(self._tmp.name) / "det", n_images=4)
-        p = create_project("mt", str(det), str(Path(self._tmp.name) / "models"), "detection")
-        run = Path(p.model_dir) / "20260904_100000_yolo11n"
-        run.mkdir(parents=True)
-        # 占位权重（窗口逻辑只查存在性）
-        (run / "best.pt").write_bytes(b"weights" * 1000)
-
-        from xccv.modeltools.modeltools_window import ModelToolsWindow
-
-        self.win = ModelToolsWindow()
-        self.addCleanup(self._close_windows)
-
-    def _close_windows(self):
-        for w in list(self.win.open_tool_windows().values()):
-            w.close()
-        self.win.close()
-
-    def test_cards_open_independent_windows(self):
-        """每个工具一个独立窗口；重复打开同一工具只激活已有窗口。"""
-        self.win._open_tool("prune")
-        self.win._open_tool("accel")
-        windows = self.win.open_tool_windows()
-        self.assertEqual(set(windows), {"prune", "accel"})
-        from xccv.modeltools.modeltools_window import (
-            AccelerateToolWindow, PruneToolWindow,
-        )
-        self.assertIsInstance(windows["prune"], PruneToolWindow)
-        self.assertIsInstance(windows["accel"], AccelerateToolWindow)
-        prune_first = windows["prune"]
-        self.win._open_tool("prune")  # 重复打开 → 激活已有窗口
-        self.assertIs(self.win.open_tool_windows()["prune"], prune_first)
-        # 工具窗口是独立顶层窗口（与训练平台项目窗口一致）
-        self.assertTrue(prune_first.isWindow())
-
-    def test_accel_window_opens(self):
-        """模型加速窗口：文件模式——不依赖项目，通过文件选择器指定权重。"""
-        self.win._open_tool("accel")
-        windows = self.win.open_tool_windows()
-        self.assertIn("accel", windows)
-        w = windows["accel"]
-        self.assertFalse(hasattr(w, "project_combo"))  # 不再依赖训练平台项目
-        src = Path(self._tmp.name) / "accel_src.pt"
-        src.write_bytes(bytes([161]))
-        w.source_edit.setText(str(src))
-        self.assertEqual(w.source_edit.text(), str(src))
-
-    def test_accel_target_combo(self):
-        """导出目标双档：TensorRT（精度可选）/ OpenVINO（FP32 固定，精度禁用）。"""
-        self.win._open_tool("accel")
-        w = self.win.open_tool_windows()["accel"]
-        self.assertEqual(w.target_combo.currentData(), "engine")
-        self.assertTrue(w.precision_combo.isEnabled())
-        w.target_combo.setCurrentIndex(1)
-        self.assertEqual(w.target_combo.currentData(), "ovir")
-        self.assertFalse(w.precision_combo.isEnabled())
-        self.assertIn("OpenVINO", w.btn_export.text())
-        w.target_combo.setCurrentIndex(0)
-        self.assertTrue(w.precision_combo.isEnabled())
-
-    def test_prune_window_selection(self):
-        """剪枝窗口：项目/记录选择与源权重识别（best.pt）。"""
-        self.win._open_tool("prune")
-        w = self.win.open_tool_windows()["prune"]
-        names = [w.project_combo.itemText(i) for i in range(w.project_combo.count())]
-        self.assertIn("mt", names)
-        w.mode_combo.setCurrentIndex(1)  # 切到"训练后剪枝"模式
-        w.project_combo.setCurrentIndex(0)  # 触发 _on_project_changed
-        self.assertEqual(w.run_combo.count(), 1)
-        self.assertIn("已中断", w.run_combo.itemText(0))  # 占位权重无 metrics.json
-
-    def test_prune_window_pretrain_mode(self):
-        """训练前剪枝模式：默认选中；按项目任务列出模型架构；记录选择被禁用。"""
-        self.win._open_tool("prune")
-        w = self.win.open_tool_windows()["prune"]
-        self.assertEqual(w.mode_combo.currentData(), "pre")  # 默认训练前剪枝
-        w.project_combo.setCurrentIndex(0)
-        names = [w.pre_model_combo.itemText(i) for i in range(w.pre_model_combo.count())]
-        self.assertTrue(any("yolo11n" in n for n in names))  # 检测项目 → YOLO 架构
-        self.assertFalse(w.run_combo.isEnabled())  # 训练前剪枝不需要训练记录
-        self.assertTrue(w.pre_group.isVisibleTo(w))
-        w.mode_combo.setCurrentIndex(1)
-        self.assertFalse(w.pre_group.isVisibleTo(w))
-        self.assertTrue(w.run_combo.isEnabled())
-
-# == 来源模块：test_acceleration ==
-"""训练加速：冻结骨干（先冻结后插入，工业模块保持可训练）、RPN 削减、
-AMP/早停参数贯通、UI 参数回环。"""
-
-import os
-import sys
-import tempfile
-import unittest
-from pathlib import Path
-
-import torch
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-from PyQt5.QtWidgets import QApplication
-
-from tests.synthetic import make_classification_dataset, make_labelme_dataset
-from xccv.engine.dataset.base import TaskType
-from xccv.engine.io_utils import read_json
-from xccv.engine.models import TrainConfig, create_model
-from xccv.engine.models.modules import CBAM, DCNv2
-from xccv.engine.models.rcnn import RCNNModel
-from xccv.training import project as project_mod
-from xccv.training.project import create_project, load_project
-
-
-
 def _cls_cfg(dataset_dir: Path, out: Path, **kw) -> TrainConfig:
-    base = dict(task=TaskType.CLASSIFICATION, dataset_dir=dataset_dir, output_dir=out,
-                model_name="resnet18", epochs=1, batch_size=2, image_size=32,
-                workers=0, use_pretrained=True, val_ratio=0.25)
+    base = dict(task=TaskType.CLASSIFICATION, dataset_dir=dataset_dir,
+                output_dir=out, model_name="resnet18", epochs=1,
+                batch_size=2, image_size=32, workers=0,
+                use_pretrained=True, val_ratio=0.25)
     base.update(kw)
     return TrainConfig(**base)
 
@@ -575,6 +460,7 @@ class YoloFreezeTest(unittest.TestCase):
         model = create_model("yolo11n", TaskType.DETECTION, 2,
                              device="cpu", use_pretrained=True)
         from ultralytics import YOLO
+
         from xccv.engine.offline import WEIGHTS_DIR
         total = sum(p.numel() for p in YOLO(str(WEIGHTS_DIR / "ultralytics" / "yolo11n.pt")).model.parameters())
         metrics = model.train(TrainConfig(
@@ -585,49 +471,6 @@ class YoloFreezeTest(unittest.TestCase):
         self.assertTrue(metrics["freeze_backbone"])
         self.assertGreater(metrics["trainable_params"], 0)
         self.assertLess(metrics["trainable_params"], total)  # 骨干被冻结
-
-
-class AccelUiRoundTripTest(unittest.TestCase):
-    def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        project_mod.PROJECTS_DIR = Path(self._tmp.name) / "projects"
-        det, _ = make_labelme_dataset(Path(self._tmp.name) / "det", n_images=4)
-        create_project("accel", str(det), "", "detection")
-
-        from xccv.training.training_window import ProjectWindow
-
-        self.pw = ProjectWindow(load_project("accel"))
-        self.addCleanup(self.pw.close)
-
-    def test_save_and_reload(self):
-        self.pw.par_freeze.setChecked(True)
-        self.pw.par_rpn.setChecked(True)
-        self.pw.par_amp.setChecked(False)
-        self.pw.par_tf32.setChecked(False)
-        self.pw.par_patience.setValue(3)
-        self.pw._save_params()
-        p = load_project("accel")
-        self.assertTrue(p.freeze_backbone)
-        self.assertTrue(p.rpn_reduced)
-        self.assertFalse(p.use_amp)
-        self.assertFalse(p.tf32)
-        self.assertEqual(p.patience, 3)
-        # 重新打开窗口回填正确
-        from xccv.training.training_window import ProjectWindow
-
-        pw2 = ProjectWindow(load_project("accel"))
-        self.addCleanup(pw2.close)
-        self.assertTrue(pw2.par_freeze.isChecked())
-        self.assertFalse(pw2.par_amp.isChecked())
-        self.assertFalse(pw2.par_tf32.isChecked())
-        self.assertEqual(pw2.par_patience.value(), 3)
-        # 参数回显包含新字段
-        self.pw._build_echo_form()
-        labels = [self.pw.echo_form.itemAt(i, 0).widget().text()
-                  for i in range(self.pw.echo_form.rowCount())]
-        for key in ("冻结骨干", "RPN 候选削减", "AMP 混合精度", "GPU 提速(TF32)", "早停耐心"):
-            self.assertIn(key, labels)
 
 
 class NonSquareInputTest(unittest.TestCase):
@@ -690,7 +533,8 @@ class MaskHeadLightTest(unittest.TestCase):
             task=TaskType.SEGMENTATION, dataset_dir=det,
             output_dir=Path(tmp.name) / "run", model_name="maskrcnn",
             epochs=1, batch_size=2, image_size=64, workers=0,
-            use_pretrained=False, val_ratio=0.25, mask_head_light=True))
+            use_pretrained=False, val_ratio=0.25,
+            model_params={"mask_head_light": True}))
         self.assertTrue(metrics["mask_head_light"])
         self.assertTrue(any("mask" in h for h in metrics["history"][0]))
 
@@ -719,138 +563,3 @@ class ToolboxRegistryTest(unittest.TestCase):
         registry.register(spec)
         self.assertEqual(len(all_tools()), 5)
 
-
-class ToolboxWindowTest(unittest.TestCase):
-    """百宝箱窗口：卡片墙由注册表驱动、搜索过滤、点卡开子窗口。"""
-
-    @classmethod
-    def setUpClass(cls):
-        from PyQt5.QtWidgets import QApplication
-        cls.app = QApplication.instance() or QApplication([])
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-    def test_cards_follow_registry_and_search(self):
-        from xccv.modeltools.toolbox import ToolboxWindow
-        w = ToolboxWindow()
-        try:
-            self.assertEqual(w._cards_grid.count(), 5)
-            w.search_edit.setText("裁图")
-            w._rebuild_cards()
-            self.assertEqual(w._cards_grid.count(), 1)
-            w.search_edit.setText("存在不存在xyz")
-            w._rebuild_cards()
-            self.assertTrue(w.empty_hint.isVisibleTo(w))
-            self.assertEqual(w._cards_grid.count(), 0)
-            w.search_edit.setText("")
-            w._rebuild_cards()
-            self.assertEqual(w._cards_grid.count(), 5)
-        finally:
-            w.close()
-
-    def test_open_tool_window(self):
-        from xccv.modeltools.toolbox import ToolboxWindow
-        w = ToolboxWindow()
-        try:
-            w._open_tool("label_replace")
-            self.assertIn("label_replace", w.open_tool_windows())
-            win = w.open_tool_windows()["label_replace"]
-            self.assertTrue(win.isVisible())
-            w._open_tool("label_replace")   # 重复打开只激活
-            self.assertEqual(len(w.open_tool_windows()), 1)
-            win.close()
-        finally:
-            w.close()
-
-
-class ModelToolsToolboxCardTest(unittest.TestCase):
-    """模型工具卡片墙新增【百宝箱】卡片；点卡打开百宝箱工作台（惰性导入）。"""
-
-    @classmethod
-    def setUpClass(cls):
-        from PyQt5.QtWidgets import QApplication
-        cls.app = QApplication.instance() or QApplication([])
-
-    def test_card_wall_contains_toolbox(self):
-        from PyQt5.QtWidgets import QLabel
-        from xccv.modeltools.modeltools_window import ModelToolsWindow
-        w = ModelToolsWindow()
-        try:
-            texts = [l.text() for l in w.findChildren(QLabel)]
-            self.assertTrue(any(t == "百宝箱" for t in texts))
-        finally:
-            w.close()
-
-    def test_open_toolbox_from_card_wall(self):
-        from xccv.modeltools.modeltools_window import ModelToolsWindow
-        w = ModelToolsWindow()
-        try:
-            w._open_tool("toolbox")
-            self.assertIn("toolbox", w.open_tool_windows())
-            box = w.open_tool_windows()["toolbox"]
-            self.assertTrue(box.isVisible())
-            box.close()
-        finally:
-            w.close()
-
-class ToolboxPresentationTest(unittest.TestCase):
-    """百宝箱呈现：英文卡片、悬停说明、专用图标。"""
-
-    @classmethod
-    def setUpClass(cls):
-        from PyQt5.QtWidgets import QApplication
-        cls.app = QApplication.instance() or QApplication([])
-
-    def test_every_tool_has_english_title_desc_tooltip(self):
-        import re
-        from xccv.i18n_en import TABLE
-        from xccv.modeltools.toolbox import all_tools
-        cjk = re.compile(r"[\u4e00-\u9fff]")
-        specs = all_tools()
-        self.assertEqual(len(specs), 5)
-        for spec in specs:
-            for text in (spec.title, spec.desc, spec.tooltip):
-                self.assertIn(text, TABLE, spec.key)
-                self.assertFalse(cjk.search(TABLE[text]), spec.key)
-            self.assertEqual(spec.icon, "toolbox_tool.png", spec.key)
-
-    def test_dedicated_icons_exist(self):
-        from xccv.ui_style import icon_path
-        for name in ("toolbox.png", "toolbox_tool.png"):
-            self.assertTrue(icon_path(name).is_file(), name)
-
-    def test_cards_carry_tooltips(self):
-        from xccv.modeltools.toolbox import ToolboxWindow
-        w = ToolboxWindow()
-        try:
-            self.assertEqual(w._cards_grid.count(), 5)
-            for i in range(w._cards_grid.count()):
-                card = w._cards_grid.itemAt(i).widget()
-                self.assertTrue(card.toolTip())
-        finally:
-            w.close()
-
-    def test_english_mode_renders_english_cards(self):
-        import re
-        import xccv.i18n as i18n
-        from PyQt5.QtWidgets import QLabel
-        from xccv.modeltools.toolbox import ToolboxWindow
-        cjk = re.compile(r"[\u4e00-\u9fff]")
-        old = i18n._lang_cache
-        i18n._lang_cache = "en"
-        try:
-            w = ToolboxWindow()
-            try:
-                texts = [lbl.text() for lbl in w.findChildren(QLabel)]
-                tips = [w._cards_grid.itemAt(i).widget().toolTip()
-                        for i in range(w._cards_grid.count())]
-                self.assertTrue(texts)
-                self.assertFalse([t for t in texts if cjk.search(t)])
-                self.assertFalse([t for t in tips if cjk.search(t)])
-            finally:
-                w.close()
-        finally:
-            i18n._lang_cache = old
-
-
-if __name__ == '__main__':
-    unittest.main()

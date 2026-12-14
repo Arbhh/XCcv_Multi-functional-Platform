@@ -1,9 +1,9 @@
-# XCcv 多功能视觉平台 · 常见问题（FAQ）
+# XC视觉多功能平台 · 常见问题（FAQ）
 
 > 适用版本：V0.8.3（全量开源）。排查顺序：先查本文 → 仍未解决时收集
 > `platform_data/logs/<平台>.log` 与 `crash.log` 最后若干行反馈。
 > 上手步骤见 [quickstart.md](quickstart.md)；术语与架构见
-> [XCcv多功能视觉平台_项目简介.docx](XCcv多功能视觉平台_项目简介.docx)。
+> [XC视觉多功能平台_项目简介.docx](XC视觉多功能平台_项目简介.docx)。
 > English version: [FAQ_EN.md](FAQ_EN.md)。
 
 **目录**
@@ -26,11 +26,11 @@
 Windows 10 / 11（x64）＋ Python 3.11。GPU 可选：有 NVIDIA 显卡时训练与推理显著更快；CPU 也能跑（建议小模型、小尺寸）。依赖占盘约 6~8 GB。
 
 **Q1.2　`pip install -r requirements.txt` 报 torch 版本冲突？**
-torch 不在 requirements 内，需先单独装（版本矩阵：torch==2.9.1 + torchvision==0.24.1，与 CI / README 一致），再装其余依赖：
+torch 不在 requirements 内，需先单独装（版本矩阵：torch==2.7.1 + torchvision==0.22.1，与 CI / README 一致），再装其余依赖：
 
 ```bat
 python -m venv venv && venv\Scripts\activate
-pip install torch==2.9.1 torchvision==0.24.1 --index-url https://download.pytorch.org/whl/cu128
+pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128
 pip install -r requirements.txt
 ```
 

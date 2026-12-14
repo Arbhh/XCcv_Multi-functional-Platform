@@ -1,0 +1,301 @@
+{
+  "app": {
+    "title": "XCcv Multi-functional Platform",
+    "brandFull": "XCcv Multi-functional Platform"
+  },
+  "home": {
+    "navLabel": "Main navigation",
+    "nav": {
+      "ai": "AI Platform",
+      "trad": "Traditional",
+      "flow": "Flow",
+      "deploy": "Deploy"
+    },
+    "footer": {
+      "settings": "Settings",
+      "docs": "User Guide",
+      "about": "About"
+    },
+    "brandSub": "Multi-functional Platform",
+    "pageTitles": {
+      "ai": "AI Platform",
+      "trad": "Traditional Platform",
+      "flow": "Flow",
+      "deploy": "Deploy"
+    },
+    "hero": {
+      "title": "Welcome to XCcv Multi-functional Platform",
+      "sub": "Annotate → Train → Test → Deploy, four steps to production"
+    },
+    "recent": "Recent projects",
+    "openProject": "Open project",
+    "searchPlaceholder": "Search platforms / projects…",
+    "cardOpen": "Open",
+    "cards": {
+      "annotation": {
+        "title": "Annotation",
+        "desc": "Draw rectangles / polygons with labelme json auto-save; one-click archive for classification"
+      },
+      "training": {
+        "title": "Training",
+        "desc": "Project management, dataset visualization, augmentation strategies, config and live training curves"
+      },
+      "testing": {
+        "title": "Testing",
+        "desc": "Load models for inference, live confidence / IOU tuning, bbox and mask visualization"
+      },
+      "tools": {
+        "title": "Model Tools",
+        "desc": "Pruning, TensorRT acceleration and other post-processing tools"
+      }
+    },
+    "time": {
+      "justNow": "just now",
+      "minAgo": "{{n}} min ago",
+      "hourAgo": "{{n}} h ago",
+      "dayAgo": "{{n}} d ago"
+    },
+    "service": {
+      "running": "Inference service running",
+      "runningModels": "Inference service · {{n}} models",
+      "starting": "Inference service starting…",
+      "stopped": "Inference service not running",
+      "goto": "Open the deploy page"
+    },
+    "settings": {
+      "title": "Settings - XCcv",
+      "note": "Theme applies immediately; language switches automatically across windows.",
+      "resetGuide": "Guided tour",
+      "resetGuideBtn": "Reset",
+      "resetGuideDone": "Reset done: the tour shows again next time you open the main window"
+    },
+    "docsMissing": "Local documentation not found (missing files under docs/).",
+    "about": {
+      "title": "About XCcv",
+      "line1": "Zero-experience industrial vision platform:",
+      "line2": "Annotate → Train → Test → Deploy (C# host via HTTP API)"
+    },
+    "guide": {
+      "title": "Getting started",
+      "step": "Step {{n}} / {{total}}",
+      "skip": "Skip tour",
+      "prev": "Back",
+      "next": "Next",
+      "done": "Get started",
+      "annotateT": "1 · Annotation",
+      "annotateD": "Open the annotation platform to draw rectangle/polygon labels or use AI-assisted pre-annotation; labelme JSON is saved automatically.",
+      "trainingT": "2 · Training",
+      "trainingD": "Create a project, pick a model and dataset, configure augmentation and parameters, then train with live curves.",
+      "testingT": "3 · Testing",
+      "testingD": "Load trained weights to run inference, tune confidence/IOU, review detections and run A/B comparison.",
+      "deployT": "4 · Deployment",
+      "deployD": "Start the inference service for C# clients over the HTTP API; model loading and consistency checks included."
+    }
+  },
+  "domain": {
+    "enter": "Open",
+    "locked": "Opens with migration",
+    "allCards": "domain cards",
+    "launchFail": "Failed to launch platform"
+  },
+  "domainMeta": {
+    "dashboard": {
+      "title": "Home",
+      "description": "Domain navigation and global status overview"
+    },
+    "annotate": {
+      "title": "Annotation",
+      "description": "Web annotation canvas with AI assist (rect / polygon / SAM / pre-labeling)"
+    },
+    "training": {
+      "title": "Training Platform",
+      "description": "Projects / training config / live curves / run history"
+    },
+    "testing": {
+      "title": "Testing Platform",
+      "description": "Standard-page inference validation and project review (thresholds / OK-NG / A-B compare)"
+    },
+    "deploy": {
+      "title": "Deployment Platform",
+      "description": "Inference service console / model loading / C# test / consistency check"
+    },
+    "workbench": {
+      "title": "Operator Workbench",
+      "description": "Traditional operator library / single-operator trial run / chain test"
+    },
+    "modeltools": {
+      "title": "Model Tools",
+      "description": "Structured pruning / export (TensorRT · OpenVINO) / consistency / data tools"
+    },
+    "flow": {
+      "title": "Flow Platform",
+      "description": "Three-pane flow page: data tree / run & batch / pack & unpack (canvas editing opens in a host window)"
+    },
+    "defectgen": {
+      "title": "Defect Synthesis",
+      "description": "Defect sample synthesis workbench (this domain already has a local web backend)"
+    },
+    "settings": {
+      "title": "Settings",
+      "description": "Language / preferences / environment check"
+    }
+  },
+  "phase": {
+    "测试平台批": "Testing batch",
+    "训练与工具批": "Training & tools batch",
+    "标注批": "Annotation batch",
+    "壳集成批": "Shell integration batch"
+  },
+  "bridge": {
+    "ready": "Local app connected",
+    "connecting": "Connecting to the local app…",
+    "error": "Local bridge not reachable: run pnpm dev in the xccv/webapp folder to start the dev bridge",
+    "unavailable": "No local bridge is available on this page (browsers outside the desktop shell must go through the dev server)",
+    "mock": "Simulated data (not connected to the local app)",
+    "waitReadyTimeout": "Timed out waiting for the bridge",
+    "notConnected": "Bridge not connected",
+    "respTimeout": "{{cmd}} response timed out ({{s}}s)",
+    "cmdFailed": "Command failed",
+    "closed": "Bridge closed",
+    "httpHealth": "Local bridge service responded abnormally ({{status}})",
+    "httpInvoke": "Bridge service responded abnormally ({{status}})",
+    "httpEvents": "Event stream responded abnormally ({{status}})",
+    "qwebchannelLoad": "Failed to load the QWebChannel client",
+    "noQtTransport": "Desktop shell channel not detected",
+    "qtHandshakeTimeout": "Desktop shell channel handshake timed out",
+    "noBridgeHost": "Desktop shell did not register the bridge host object"
+  },
+  "splash": {
+    "loading": "Loading…",
+    "patience": "Still loading — you can keep waiting or check the logs folder"
+  },
+  "lang": {
+    "label": "Language",
+    "zh": "中文",
+    "en": "English"
+  },
+  "theme": {
+    "label": "Theme",
+    "light": "Light",
+    "dark": "Dark"
+  },
+  "action": {
+    "back": "Back",
+    "ok": "OK",
+    "cancel": "Cancel",
+    "close": "Close",
+    "retry": "Retry",
+    "refresh": "Refresh"
+  },
+  "unit": {
+    "ms": "{{n}} ms",
+    "sec": "{{n}} s"
+  },
+  "error": {
+    "title": "Operation failed",
+    "hintReason": "Cause: ",
+    "hintSteps": "How to fix: ",
+    "hints": {
+      "bad_args": {
+        "reason": "Invalid arguments",
+        "steps": "Check the path, port and numeric ranges against the on-screen hints; for file arguments make sure the target exists and is not empty"
+      },
+      "internal": {
+        "reason": "Internal error",
+        "steps": "Check the logs (platform pages: testing.log; inference service: service log); report via Settings → About with the stack trace"
+      },
+      "not_found": {
+        "reason": "Target not found",
+        "steps": "Make sure the project / run / model file was not moved, renamed or deleted; refresh the list and retry (scans reflect the current disk state)"
+      },
+      "unsupported": {
+        "reason": "Not supported by this host",
+        "steps": "In browser dev mode host gui hooks are absent — expected limitation; run this action from the desktop shell (XCcv main window)"
+      },
+      "busy": {
+        "reason": "A task is already running",
+        "steps": "Wait for the current task to finish or cancel it first; same-type tasks do not run in parallel (prune / accel / infer each have a concurrency gate)"
+      },
+      "unknown_command": {
+        "reason": "Unknown command (UI/host version mismatch)",
+        "steps": "Restart the desktop shell so UI and backend return to the same version; if it persists, verify xccv/webapp/dist was built from the current source"
+      },
+      "timeout": {
+        "reason": "Response timed out",
+        "steps": "First responses are slow on large inputs or a busy GPU — retry later; reduce batch/concurrency and make sure the inference service is still running"
+      },
+      "connecting": {
+        "reason": "Bridge not ready",
+        "steps": "Host handshake has not finished — wait a few seconds and retry; if it never recovers, reopen the platform window"
+      },
+      "send": {
+        "reason": "Send failed",
+        "steps": "Make sure the host process is still running (taskbar / tray); reopen the platform window to rebuild the channel"
+      },
+      "closed": {
+        "reason": "Bridge closed",
+        "steps": "The host window has exited; reopen the platform window; for unexpected exits check the log for a crash stack"
+      },
+      "network": {
+        "reason": "Network error",
+        "steps": "Verify the service address and port are reachable (open the address directly in a browser); check firewall / proxy rules for loopback interference"
+      },
+      "http": {
+        "reason": "Bridge service responded abnormally",
+        "steps": "Make sure the bridge port is free and the service is up; restart the platform window and retry"
+      },
+      "error_400": {
+        "reason": "Bad request",
+        "steps": "Check the request body fields and value ranges against the API docs; for image requests verify the encoding required by the API"
+      },
+      "error_401": {
+        "reason": "API key invalid or missing",
+        "steps": "Send the X-API-Key header matching the server-side key; after the server key rotates, update clients to the new value"
+      },
+      "error_403": {
+        "reason": "Forbidden",
+        "steps": "The requested path is outside the server allow-list directories; move model/flow files into an allow-listed directory or widen the server config"
+      },
+      "error_404": {
+        "reason": "Resource not found",
+        "steps": "Load the model / flow via the load endpoint before inference; make sure model_id / flow_id matches what the load call returned"
+      },
+      "error_413": {
+        "reason": "Upload too large",
+        "steps": "The file size or batch total exceeds the server limit; compress images / shrink the batch, or raise max_upload_mb on the server"
+      },
+      "error_429": {
+        "reason": "Inference queue is full",
+        "steps": "Concurrency exceeds max_batch — retry with backoff; add client-side backoff or raise the server concurrency config"
+      },
+      "error_500": {
+        "reason": "Server internal error",
+        "steps": "Check the exception stack in the service log (loopback requests keep the original text); verify the model file is intact and dependency versions match the server"
+      },
+      "gpu_oom": {
+        "reason": "GPU out of memory (CUDA OOM)",
+        "steps": "Reduce batch_size or input resolution; close other GPU-heavy programs and switch to a smaller model if needed"
+      },
+      "model_missing": {
+        "reason": "Model not loaded or weights missing",
+        "steps": "Load the weights in the model panel before inference; make sure the weights path exists and the format is supported (.pt/.engine)"
+      },
+      "file_missing": {
+        "reason": "File or directory not found",
+        "steps": "Make sure the path was not moved/deleted and the drive letter is correct; use the \"Open directory\" button to verify the actual location"
+      },
+      "decode_failed": {
+        "reason": "Image decode failed",
+        "steps": "Make sure the file is a supported format (jpg/png/bmp/tif) and not corrupted; for non-ASCII path issues retry from an ASCII path"
+      },
+      "port_conflict": {
+        "reason": "Port in use or invalid",
+        "steps": "Pick a free port (1024-65535); find and release the occupying process and retry"
+      },
+      "permission_denied": {
+        "reason": "Permission denied",
+        "steps": "Make sure the target directory is not read-only or locked; run as administrator or move the output directory to a user-writable location"
+      }
+    }
+  }
+}

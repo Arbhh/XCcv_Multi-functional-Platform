@@ -11,6 +11,7 @@ Windows 默认按 exe 路径做任务栏分组 → 主界面/训练/测试/部�
 """
 
 import logging
+
 log = logging.getLogger(__name__)
 
 import ctypes

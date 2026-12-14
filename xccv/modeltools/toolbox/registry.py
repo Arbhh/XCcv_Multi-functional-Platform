@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """百宝箱子功能注册表：注册即上架（新工具不改宿主代码）。
 
 每个子功能一条 ToolSpec（id / 名称 / 描述 / 主题色 / 图标 / 搜索关键词 /
@@ -6,8 +5,8 @@
 """
 
 import logging
-from dataclasses import dataclass, field
-from typing import Callable
+from collections.abc import Callable
+from dataclasses import dataclass
 
 log = logging.getLogger(__name__)
 

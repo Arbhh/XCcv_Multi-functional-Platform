@@ -11,7 +11,6 @@
 
 import math
 import os
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -25,7 +24,7 @@ from PIL import Image
 from tests.synthetic import make_classification_dataset, make_labelme_dataset
 from xccv.engine.dataset.base import TaskType
 from xccv.engine.models import TrainConfig, create_model
-from xccv.engine.models.modules import CBAM, DCNv2, ECA, FocalLoss, dice_bce_mask_loss
+from xccv.engine.models.modules import CBAM, ECA, DCNv2, FocalLoss, dice_bce_mask_loss
 
 
 class ModulesTest(unittest.TestCase):
@@ -229,7 +228,7 @@ class DCNv2AmpTest(unittest.TestCase):
     def test_rcnn_example_masks_shape(self):
         """_rcnn_ex 的 masks 必须是 (N, H, W)：maskrcnn 训练模式前向不再崩溃
         （此前 (H, W) 形状导致 torchvision roi_align IndexError）。"""
-        from xccv.engine.models.pruning import _RcnnAdapter, _rcnn_ex
+        from xccv.engine.models.pruning import _rcnn_ex, _RcnnAdapter
         from xccv.engine.models.rcnn import RCNNModel
 
         model = RCNNModel("maskrcnn", TaskType.SEGMENTATION, 2, device="cpu",
@@ -380,8 +379,10 @@ class CpuMaskPostprocessTest(unittest.TestCase):
         return _Net()
 
     def test_boxes_and_masks_rescaled_to_original(self):
-        from xccv.engine.models.rcnn import (_install_cpu_mask_postprocess,
-                                             _restore_mask_postprocess)
+        from xccv.engine.models.rcnn import (
+            _install_cpu_mask_postprocess,
+            _restore_mask_postprocess,
+        )
 
         net = self._make_net()
         _install_cpu_mask_postprocess(net)
@@ -404,8 +405,10 @@ class CpuMaskPostprocessTest(unittest.TestCase):
         self.assertNotIn("postprocess", net.transform.__dict__)
 
     def test_empty_detections(self):
-        from xccv.engine.models.rcnn import (_install_cpu_mask_postprocess,
-                                             _restore_mask_postprocess)
+        from xccv.engine.models.rcnn import (
+            _install_cpu_mask_postprocess,
+            _restore_mask_postprocess,
+        )
 
         net = self._make_net()
         _install_cpu_mask_postprocess(net)
@@ -423,11 +426,11 @@ class OkImageBackgroundTest(unittest.TestCase):
     """OK 图（空标注）作为纯背景负样本参与 R-CNN 训练。"""
 
     def test_empty_target_kept_and_forwardable(self):
-        import numpy as np
+
+        from torch.utils.data import DataLoader
 
         from xccv.engine.dataset.base import Sample, Shape
         from xccv.engine.models.rcnn import RcnnDataset, _collate
-        from torch.utils.data import DataLoader
 
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -482,7 +485,6 @@ class GradCheckpointTest(unittest.TestCase):
         return model
 
     def _batch(self, model):
-        import numpy as np
 
         from xccv.engine.dataset.base import Sample, Shape
 
@@ -493,9 +495,10 @@ class GradCheckpointTest(unittest.TestCase):
         samples = [Sample(image_path=p, width=128, height=128,
                           shapes=[Shape(label="defect", shape_type="rectangle",
                                         points=[[20.0, 20.0], [60.0, 60.0]])])]
+        from torch.utils.data import DataLoader
+
         from xccv.engine.dataset.base import Sample, Shape
         from xccv.engine.models.rcnn import RcnnDataset, _collate
-        from torch.utils.data import DataLoader
 
         ds = RcnnDataset(samples, ["defect"], TaskType.DETECTION, train=True)
         imgs, tgts = next(iter(DataLoader(ds, batch_size=1, collate_fn=_collate)))
@@ -506,8 +509,7 @@ class GradCheckpointTest(unittest.TestCase):
     def test_checkpoint_train_step_and_restore(self):
         model = self._tiny_net()
         imgs, tgts = self._batch(model)
-        from xccv.engine.models.rcnn import (_apply_grad_checkpoint,
-                                             _restore_grad_checkpoint)
+        from xccv.engine.models.rcnn import _apply_grad_checkpoint, _restore_grad_checkpoint
 
         model.net.train()
         orig_body_forward = model.net.backbone.body.forward
@@ -525,8 +527,7 @@ class GradCheckpointTest(unittest.TestCase):
     def test_eval_falls_back_to_original_forward(self):
         model = self._tiny_net()
         imgs, tgts = self._batch(model)
-        from xccv.engine.models.rcnn import (_apply_grad_checkpoint,
-                                             _restore_grad_checkpoint)
+        from xccv.engine.models.rcnn import _apply_grad_checkpoint, _restore_grad_checkpoint
 
         model.net.eval()
         orig_body_forward = model.net.backbone.body.forward
@@ -545,16 +546,10 @@ class GradCheckpointTest(unittest.TestCase):
 CPU 上运行较慢（每个模型约 1-3 分钟），与快速单元测试分开执行。
 """
 
-import tempfile
 import unittest
-from pathlib import Path
 
-import numpy as np
-
-from xccv.engine.dataset.base import TaskType
 from xccv.engine.models.base import TrainConfig, TrainReporter
 from xccv.engine.models.registry import create_model, load_model
-from tests.synthetic import make_classification_dataset, make_labelme_dataset
 
 
 class Recorder(TrainReporter):

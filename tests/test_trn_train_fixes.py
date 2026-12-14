@@ -15,20 +15,21 @@
   + RcnnDataset 切图条目 CPU tiny 冒烟 + 开关关闭=现状（len 不变）。
 """
 import os
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import numpy as np  # noqa: E402
+import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 
-from xccv.engine.dataset.base import TaskType  # noqa: E402
-from xccv.engine.dataset.tiling import (  # noqa: E402
-    TileEntry, _starts, crop_target_boxes, plan_tile_entries,
+from xccv.engine.dataset.base import TaskType
+from xccv.engine.dataset.tiling import (
+    _starts,
+    crop_target_boxes,
+    plan_tile_entries,
 )
 
 
@@ -36,7 +37,6 @@ class FreezeBackboneTest(unittest.TestCase):
     """maskrcnn18 冻结标志（0 or 3 假值覆盖 bug 的回归）。"""
 
     def test_maskrcnn18_freeze_all(self):
-        import torch
 
         from xccv.engine.models.rcnn import RCNNModel
 
@@ -137,7 +137,7 @@ class TilingLogicTest(unittest.TestCase):
         class _S:
             width, height = 1600, 200
 
-            class sh:  # noqa: E306
+            class sh:
                 label = "x"
                 points = [[300.0, 10.0], [480.0, 110.0]]
 
@@ -245,7 +245,6 @@ class DatasetTiledTest(unittest.TestCase):
     def test_tiled_boxes_shift_to_tile_local(self):
         """偏移窗口内目标框 == 原坐标 − 偏移，且归属目标不丢失。"""
         import cv2
-        import torch
 
         from xccv.engine.models.rcnn import RcnnDataset
 
@@ -353,10 +352,9 @@ class SlimHeadTest(unittest.TestCase):
 
     def test_converter_mapping_roundtrip(self):
         """tools/convert_mmdet_r18.py 映射表：slim 键逆映射→正向映射=恒等。"""
-        import re
 
-        from xccv.engine.models.rcnn import RCNNModel
         from tools.convert_mmdet_r18 import map_key, to_mmdet_for_test
+        from xccv.engine.models.rcnn import RCNNModel
 
         net = RCNNModel("maskrcnn18", TaskType.SEGMENTATION, 2, device="cpu",
                         use_pretrained=False)._build(

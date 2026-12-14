@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """启动环境诊断（中文）：按 run_*.bat 的优先级逐个检查候选解释器。
 
 优先级：XCCV_PY 环境变量 → python_path.txt → PATH 的 python → py -3
@@ -91,6 +90,23 @@ if sys.platform == "win32":
             print("[VC++ 运行库] 正常（系统新版运行库占位，无 PyQt5 旧版冲突）")
     except Exception as e:  # noqa: BLE001
         print(f"[VC++ 运行库] 检查跳过（{type(e).__name__}）")
+
+print("-" * 62)
+
+# Web 构建产物（主界面/训练/测试/模型工具等 Web 壳的前置）
+dist_index = ROOT / "xccv" / "webapp" / "dist" / "index.html"
+if not dist_index.is_file():
+    legacy = ROOT / "webapp" / "dist" / "index.html"
+    if legacy.is_file():
+        dist_index = legacy   # 旧发行包根级布局兼容（web_index_path 同口径）
+if dist_index.is_file():
+    print(f"[可用]   Web 构建产物: {dist_index}")
+else:
+    print("[缺失]   Web 构建产物: xccv\\webapp\\dist\\index.html")
+    print("         主界面/训练/测试/模型工具等 Web 壳无法启动。")
+    print("         请重跑 install.bat（自动 pnpm install/build），或在 "
+          "xccv\\webapp 目录执行 pnpm install --frozen-lockfile && pnpm build。")
+    ok = None
 
 print("-" * 62)
 if ok:

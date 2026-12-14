@@ -20,7 +20,6 @@ ai_model:<path>），同一会话内不重复加载。加载/推理全部惰性�
 import math
 from dataclasses import dataclass, field
 
-import cv2
 import numpy as np
 
 from ..ir import Geometry, MeasureResult, NumberVal
@@ -106,6 +105,8 @@ class AiModelBase(VisionNode):
         pred = model.predict(img.mat, conf=float(params["conf"]), iou=float(params["iou"]))
         if model.classes:
             ctx.set("model_classes", list(model.classes))
+        if task:
+            ctx.set("model_task", task)
         return {"result": pred, "image": img}
 
 
@@ -138,6 +139,26 @@ class ModelClassification(AiModelBase):
     TITLE = "分类模型"
     TASK = "classification"
     TASK_LABEL = "分类"
+
+
+@register_node
+class ModelAnomaly(AiModelBase):
+    """Unsupervised anomaly detection model (PatchCore / CIF / SubspaceAD)."""
+
+    NAME = "model_anomaly"
+    TITLE = "无监督异常检测"
+    TASK = "anomaly"
+    TASK_LABEL = "无监督异常检测"
+
+
+@register_node
+class ModelOcr(AiModelBase):
+    """OCR text recognition model (CRNN + CTC line text)."""
+
+    NAME = "model_ocr"
+    TITLE = "OCR 字符识别"
+    TASK = "ocr"
+    TASK_LABEL = "OCR 字符识别"
 
 
 @register_node
@@ -439,11 +460,15 @@ class RelabelMap(VisionNode):
             keep_idx.append(i)
             originals.append(name)
         dropped = len(labels) - len(keep_idx)
+        texts = getattr(det, "texts", None)
+        probs = getattr(det, "probs", None)
         pred = Prediction(
             labels=new_labels,
             scores=[float(scores[i]) for i in keep_idx if i < len(scores)],
             boxes=[[float(v) for v in boxes[i]] for i in keep_idx if i < len(boxes)],
-            masks=None if masks is None else [masks[i] for i in keep_idx if i < len(masks)])
+            masks=None if masks is None else [masks[i] for i in keep_idx if i < len(masks)],
+            probs=None if probs is None else list(probs),
+            texts=None if texts is None else [texts[i] for i in keep_idx if i < len(texts)])
         extra = {}
         old_extra = getattr(det, "extra", None)
         if isinstance(old_extra, dict):
@@ -466,18 +491,23 @@ class RelabelMap(VisionNode):
 
 
 def _subset(det, idx) -> "object":
-    """按序号取检出子集（掩码随检出对齐；输出普通 Prediction）。"""
+    """按序号取检出子集（掩码/文本随检出对齐，图像级 probs 透传）。"""
     from ...models.prediction import Prediction  # 纯数据契约（torch-free）
 
     labels = [] if det.labels is None else list(det.labels)
     scores = [] if det.scores is None else list(det.scores)
     boxes = [] if det.boxes is None else list(det.boxes)
     masks = getattr(det, "masks", None)
+    probs = getattr(det, "probs", None)
+    texts = getattr(det, "texts", None)
     return Prediction(labels=[int(labels[i]) for i in idx],
                       scores=[float(scores[i]) for i in idx],
                       boxes=[[float(v) for v in boxes[i]] for i in idx],
                       masks=None if masks is None else
-                      [masks[i] for i in idx if i < len(masks)])
+                      [masks[i] for i in idx if i < len(masks)],
+                      probs=None if probs is None else list(probs),
+                      texts=None if texts is None else
+                      [texts[i] for i in idx if i < len(texts)])
 
 
 def _box_iou(a, b) -> float:

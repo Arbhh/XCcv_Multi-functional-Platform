@@ -121,14 +121,17 @@ def is_loopback_client(request: Request) -> bool:
                            or _ip_in_trusted(host, ["127.0.0.0/8", "::1/128"]))
 
 
-def acquire_gate(request: Request) -> None:
-    """推理类端点入口调用；队列满直接 429（GPU 串行不积压）。"""
+def acquire_gate(request: Request, timeout: float | None = None) -> None:
+    """请求准入（有界等待）：超时 429 + Retry-After（GPU 串行另由模型锁承担）。"""
     gate = request.app.state.gate
-    if not gate.acquire(blocking=False):
+    if timeout is None:
+        timeout = float(getattr(request.app.state, "queue_wait_s", 0.0) or 0.0)
+    if not gate.acquire(timeout=max(0.0, float(timeout))):
         m = getattr(request.app.state, "metrics", None)
         if m is not None:
             m.inc("rejected_total", (("reason", "queue_full"),))
-        raise HTTPException(status_code=429, detail="推理队列已满，请稍后重试")
+        raise HTTPException(status_code=429, detail="推理队列已满，请稍后重试",
+                            headers={"Retry-After": "1"})
 
 
 def release_gate(request: Request) -> None:

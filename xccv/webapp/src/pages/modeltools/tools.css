@@ -1,0 +1,333 @@
+/* 模型工具：4 卡首页 / 剪枝 / 加速 / 百宝箱（对齐 Qt 截图）。 */
+
+.tools-page {
+  min-height: 100%;
+  padding: 24px 28px 32px;
+  background: var(--xc-surface);
+}
+
+.tools-view-head {
+  padding: 0 0 14px;
+  border-bottom: 1px solid var(--xc-divider);
+}
+
+.tools-view-head h1 {
+  margin: 0;
+  font-size: var(--xc-fs-page-title);
+  font-weight: 600;
+  color: var(--xc-text-1);
+}
+
+.tools-view-head p {
+  margin: 6px 0 0;
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-2);
+}
+
+.tools-page-head {
+  display: flex;
+  align-items: flex-start;
+}
+
+.tools-page-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.tools-bridge-status {
+  flex: none;
+  margin-left: 16px;
+  padding-top: 6px;
+}
+
+.tools-back {
+  margin-bottom: 12px;
+}
+
+/* ---------- 首页卡片墙 ---------- */
+.tools-card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 340px);
+  grid-gap: 18px;
+  margin-top: 24px;
+}
+
+.tools-card {
+  display: flex;
+  flex-direction: column;
+  width: 340px;
+  min-width: 0;
+  min-height: 152px;
+  height: auto;
+  padding: 16px 20px;
+  background: var(--xc-card);
+  border: 1px solid var(--xc-border);
+  border-radius: var(--xc-r-card);
+  cursor: pointer;
+  transition: border-color 0.15s, transform 0.15s;
+}
+
+.tools-card:hover {
+  border-color: var(--card-color);
+  transform: translateY(-2px);
+}
+
+.tools-card-head {
+  display: flex;
+  align-items: center;
+}
+
+.tools-card-icon {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  margin-right: 12px;
+}
+
+.tools-card-head h2 {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--xc-fs-card-title);
+  font-weight: 600;
+  color: var(--card-color);
+  overflow-wrap: anywhere;
+}
+
+.tools-card-desc {
+  flex: 1;
+  min-width: 0;
+  margin: 10px 0 0;
+  font-size: var(--xc-fs-hint);
+  line-height: 1.5;
+  color: var(--xc-text-2);
+  overflow-wrap: anywhere;
+}
+
+.tools-card-foot {
+  font-size: var(--xc-fs-hint);
+  color: var(--card-color);
+}
+
+/* ---------- 子视图 ---------- */
+.tools-page-view {
+  padding-top: 18px;
+}
+
+.tools-group {
+  margin: 18px 0 0;
+  padding: 16px 20px 18px;
+  background: var(--xc-panel);
+  border: 1px solid var(--xc-border);
+  border-radius: var(--xc-r-panel);
+}
+
+.tools-group legend {
+  padding: 0 8px;
+  font-size: var(--xc-fs-group);
+  font-weight: 600;
+  color: var(--xc-primary-deep);
+}
+
+.tools-form-row {
+  display: flex;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.tools-form-row > * + * {
+  margin-left: 12px;
+}
+
+.tools-form-label {
+  flex: none;
+  min-width: 108px;
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-2);
+}
+
+.tools-form-row .ant-input,
+.tools-form-row .ant-select,
+.tools-form-row .ant-input-number {
+  flex: 1;
+  min-width: 0;
+}
+
+.tools-mode-group {
+  display: block;
+}
+
+.tools-mode-group .ant-radio-wrapper {
+  display: block;
+  margin: 8px 0;
+  font-size: var(--xc-fs-hint);
+}
+
+.tools-hint,
+.tools-manifest,
+.tools-result {
+  margin: 12px 0 0;
+  font-size: var(--xc-fs-hint);
+  line-height: 1.6;
+  color: var(--xc-text-2);
+}
+
+.tools-manifest {
+  padding: 8px 12px;
+  background: var(--xc-readonly-bg);
+  border-radius: var(--xc-r-input);
+}
+
+.tools-result {
+  min-height: 24px;
+  font-weight: 600;
+  color: var(--xc-primary-deep);
+}
+
+.tools-job-area {
+  margin-top: 18px;
+  padding: 16px 20px;
+  background: var(--xc-panel);
+  border: 1px solid var(--xc-border);
+  border-radius: var(--xc-r-panel);
+}
+
+.tools-job-area > * + * {
+  margin-top: 12px;
+}
+
+.tools-progress-row {
+  display: flex;
+  align-items: center;
+}
+
+.tools-progress-row > * + * {
+  margin-left: 12px;
+}
+
+.tools-percent {
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-2);
+}
+
+/* ---------- 百宝箱 ---------- */
+.tools-search {
+  max-width: 520px;
+  margin-top: 18px;
+}
+
+.tools-tool-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 340px);
+  grid-gap: 14px;
+  margin-top: 18px;
+  align-content: start;
+}
+
+.tools-tool-card {
+  display: flex;
+  min-height: 116px;
+  padding: 14px 16px;
+  background: var(--xc-card);
+  border: 1px solid var(--xc-border);
+  border-radius: var(--xc-r-card);
+  cursor: pointer;
+}
+
+.tools-tool-card:hover {
+  border-color: var(--card-color);
+}
+
+.tools-tool-icon {
+  width: 38px;
+  height: 38px;
+  margin-right: 12px;
+  object-fit: contain;
+}
+
+.tools-tool-text {
+  min-width: 0;
+}
+
+.tools-tool-text h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--card-color);
+}
+
+.tools-tool-text p {
+  margin: 6px 0;
+  font-size: var(--xc-fs-hint);
+  line-height: 1.5;
+  color: var(--xc-text-2);
+}
+
+.tools-tool-text span {
+  font-size: var(--xc-fs-hint);
+  color: var(--card-color);
+}
+
+.tools-empty {
+  grid-column: 1 / -1;
+  text-align: center;
+}
+
+/* 多工具窗并行：wrap 不拦截背景卡片点击，浮窗本体保留指针事件 */
+.tools-float-wrap {
+  pointer-events: none;
+}
+
+.tools-float-wrap .ant-modal {
+  pointer-events: auto;
+}
+
+.tools-modal-body {
+  max-height: 60vh;
+  overflow: auto;
+}
+
+.tools-modal-actions {
+  display: flex;
+  margin-top: 18px;
+}
+
+.tools-modal-actions > * + * {
+  margin-left: 12px;
+}
+
+.tools-preview {
+  margin-top: 16px;
+  padding: 10px 12px;
+  background: var(--xc-readonly-bg);
+  border-radius: var(--xc-r-input);
+}
+
+.tools-preview h3 {
+  margin: 0 0 8px;
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-2);
+}
+
+.tools-preview-row {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 4px 0;
+  border-top: 1px solid var(--xc-border);
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-2);
+}
+
+.tools-preview-row > * + * {
+  margin-left: 16px;
+}
+
+@media (max-width: 1180px) {
+  .tools-card-grid,
+  .tools-tool-grid {
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  }
+
+  .tools-card {
+    width: 100%;
+  }
+}

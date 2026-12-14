@@ -4,8 +4,8 @@ from .offline import setup_offline_weights
 
 setup_offline_weights()  # 优先启用随包基准权重（完全离线运行）
 
-from .dataset.base import TaskType
 from .dataset import AUGMENT_OPS, Sample, Shape
+from .dataset.base import TaskType
 
 # torch 延迟导入：models 子包经 registry→rcnn/yolo 牵引 torch，而引擎包
 # 被全部平台窗口在模块级导入——包本身必须保持轻量，模型 API 走 PEP 562 惰性转发
@@ -14,9 +14,16 @@ _LAZY_MODELS = ("Prediction", "TrainConfig", "TrainReporter",
                 "create_model", "list_models", "load_model")
 
 __all__ = [
-    "TaskType", "Sample", "Shape", "AUGMENT_OPS",
-    "Prediction", "TrainConfig", "TrainReporter",
-    "create_model", "list_models", "load_model",
+    "AUGMENT_OPS",
+    "Prediction",
+    "Sample",
+    "Shape",
+    "TaskType",
+    "TrainConfig",
+    "TrainReporter",
+    "create_model",
+    "list_models",
+    "load_model",
 ]
 
 

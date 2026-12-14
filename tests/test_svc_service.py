@@ -94,7 +94,10 @@ class ServiceHealthAuthTest(unittest.TestCase):
                              json={"model_id": "nope-1"})
         self.assertEqual(r.status_code, 404)
         body = r.json()
-        self.assertEqual(set(body), {"code", "message", "detail"})
+        # 错误信封可附 hint（错误提示可操作化，向后兼容的附加键）：
+        # code/message/detail 恒在，hint 仅命中提示目录时出现
+        self.assertTrue({"code", "message", "detail"} <= set(body))
+        self.assertTrue(set(body) <= {"code", "message", "detail", "hint"})
 
 
 class ServiceInferContractTest(unittest.TestCase):
@@ -260,12 +263,13 @@ class ServiceFlowRunTest(unittest.TestCase):
 
 
 class Gate429Test(unittest.TestCase):
-    """推理准入闸：队列满直接 429（不阻塞连接）。"""
+    """推理准入闸：有界等待超时 429 + Retry-After（不阻塞连接）。"""
 
     def test_infer_429_when_gate_full(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
-        client, _test_cfg = _client(_cfg(Path(self._tmp.name)))
+        client, _test_cfg = _client(
+            _cfg(Path(self._tmp.name), queue_wait_s=0))
         # 占满闸门（模拟正在执行的 GPU 推理）
         gate = threading.BoundedSemaphore(1)
         gate.acquire()
@@ -275,6 +279,52 @@ class Gate429Test(unittest.TestCase):
                         data={"model_id": "m-1"})
         self.assertEqual(r.status_code, 429)
         self.assertEqual(r.json()["code"], "error_429")
+        self.assertEqual(r.headers.get("retry-after"), "1")
+
+    def test_batch_acquires_gate_per_frame(self):
+        """批量按帧占/放准入槽：N 张 = N 次 acquire（整批持匣回归锁）。"""
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        client, _test_cfg = _client(
+            _cfg(Path(self._tmp.name), queue_wait_s=0))
+        counted = _CountingGate()
+
+        class _Mgr:
+            def get(self, _model_id):
+                raise AssertionError("本用例不应触达模型管理器")
+
+        client.app.state.gate = counted
+        client.app.state.manager = _Mgr()
+        from unittest import mock
+
+        from xccv.service.api import routes_infer
+
+        with mock.patch.object(routes_infer, "_infer_one",
+                               return_value=({"ok": True}, None, None)):
+            r = client.post(
+                "/v1/infer/batch", headers=_H,
+                files=[("images", ("a.png", _png_bytes(), "image/png")),
+                       ("images", ("b.png", _png_bytes(), "image/png"))],
+                data={"model_id": "m-1"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(counted.acquires, 2)   # 按帧占槽，不是整批一次
+        self.assertEqual(counted.balance, 0)    # 每帧都已释放
+
+
+class _CountingGate:
+    """计数准入闸：acquire 恒成功，记录占用/释放次数。"""
+
+    def __init__(self):
+        self.acquires = 0
+        self.balance = 0
+
+    def acquire(self, timeout=None):
+        self.acquires += 1
+        self.balance += 1
+        return True
+
+    def release(self):
+        self.balance = max(0, self.balance - 1)
 
 
 class LruEvictionTest(unittest.TestCase):
@@ -660,15 +710,12 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import cv2
-import numpy as np
 from fastapi.testclient import TestClient
 
 from xccv.service.api import deps
 from xccv.service.api.routes_flow import flow_run
 from xccv.service.config import ServiceConfig
 from xccv.service.core.model_manager import ModelEntry
-from xccv.service.main import create_app
 
 _KEY__v06_p10_service = "p10testkey"
 _LOOPBACK = {"127.0.0.1", "localhost", "::1", "testclient"}
@@ -870,13 +917,9 @@ params_mb / 降采样 OCR texts / 模型池并发 / 评估 NMS 口径 / defectge
 不读写真实 platform_data 配置（defectgen 注册表重定向临时目录）。
 """
 
-import tempfile
-import threading
-import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest import mock
 
 
 def _hf_cfg(**over):
@@ -1243,9 +1286,8 @@ class EvalNmsGuardTest(unittest.TestCase):
         from xccv.engine.models.rcnn import eval_nms_guard
 
         net = SimpleNamespace(roi_heads=SimpleNamespace(nms_thresh=0.45))
-        with self.assertRaises(RuntimeError):
-            with eval_nms_guard(net, 0.2):
-                raise RuntimeError("boom")
+        with self.assertRaises(RuntimeError), eval_nms_guard(net, 0.2):
+            raise RuntimeError("boom")
         self.assertAlmostEqual(net.roi_heads.nms_thresh, 0.45)
 
 
@@ -1304,7 +1346,7 @@ class DefectgenWhitelistTest(unittest.TestCase):
     def test_allow_dir_then_start_ok(self):
         allowed = self.tmp / "work"
         allowed.mkdir()
-        # 登记必须携带显式确认（无 confirm → 403）
+        # 收口：登记必须携带显式确认（无 confirm → 403）
         r0 = self.client.post("/api/allow_dir", json={"dir": str(allowed)})
         self.assertEqual(r0.status_code, 403)
         r = self.client.post("/api/allow_dir",
@@ -1358,8 +1400,8 @@ class DefectgenWhitelistTest(unittest.TestCase):
             self.assertNotIn(jid, self.dg._JOBS, "超 TTL 已完成作业应被清理")
 
 
-# == 反代信任链 / 路径脱敏 / 哈希校验 / 容器护栏 ==
-from unittest.mock import MagicMock   # noqa: E402
+# == 反代信任链 / 路径脱敏 / 产物哈希 / 容器护栏 ==
+from unittest.mock import MagicMock
 
 
 def _fake_request(peer, xff, trusted, has_config=True):
@@ -1510,8 +1552,7 @@ class WeightHashGuardTest(unittest.TestCase):
             self.assertTrue(f.exists())
 
     def test_no_hash_entries_only_official_domains(self):
-        from xccv.engine.weights.ensure_family_weights import (
-            WeightEntry, _is_official_url)
+        from xccv.engine.weights.ensure_family_weights import WeightEntry, _is_official_url
 
         e = WeightEntry("sam", "x.pt",
                         urls=("https://ghfast.top/https://github.com/o/x.pt",

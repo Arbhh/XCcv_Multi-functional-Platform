@@ -22,6 +22,7 @@ import platform
 import sys
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 log = logging.getLogger(__name__)
 
@@ -33,13 +34,15 @@ def _lock_hash() -> str | None:
     try:
         if p.is_file():
             return hashlib.sha1(p.read_bytes()).hexdigest()
-    except Exception:
-        pass
+    except Exception:  # 清单辅助面：锁文件缺失/不可读时记 None
+        log.debug("lock file hash read failed (manifest records None)", exc_info=True)
     return None
 
 
 def _env_info() -> dict:
-    info = {"python": sys.version.split()[0], "platform": platform.platform()}
+    # 值异构（str/bool/None/list[int]）——统一 Any 承载（json 序列化面）
+    info: dict[str, Any] = {"python": sys.version.split()[0],
+                            "platform": platform.platform()}
     try:
         import torch
 
@@ -51,14 +54,15 @@ def _env_info() -> dict:
             info["gpu"] = torch.cuda.get_device_name(0)
             cap = torch.cuda.get_device_capability(0)
             info["compute_capability"] = list(cap)
-    except Exception:
+    except Exception:  # 环境探测：torch 缺失/半可用时记 None
+        log.debug("torch env probe failed (manifest records None)", exc_info=True)
         info["torch"] = None
     for mod, key in (("torchvision", "torchvision"), ("ultralytics", "ultralytics"),
                      ("tensorrt", "tensorrt"), ("cv2", "opencv")):
         try:
             m = __import__(mod)
             info[key] = getattr(m, "__version__", None)
-        except Exception:
+        except Exception:  # noqa: BLE001  环境探测：依赖缺失属常态
             info[key] = None
     return info
 
@@ -77,7 +81,7 @@ def build_run_manifest(cfg, metrics: dict) -> dict:
         import xccv as _app
 
         version = getattr(_app, "__version__", "")
-    except Exception:
+    except Exception:  # noqa: BLE001  版本探测：包不可导入时记空串
         version = ""
     final = metrics.get("final") or {}
 

@@ -18,7 +18,11 @@ import numpy as np
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from xccv.engine.flow.ir import (
-    PORT_TYPES, Geometry, ImageData, MeasureResult, NumberVal,
+    PORT_TYPES,
+    Geometry,
+    ImageData,
+    MeasureResult,
+    NumberVal,
 )
 
 
@@ -117,12 +121,9 @@ import unittest
 from pathlib import Path
 from typing import ClassVar
 
-import numpy as np
-
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from xccv.engine.flow.executor import Executor, FlowError
-from xccv.engine.flow.ir import ImageData
 from xccv.engine.flow.node_base import ParamSpec, Port, RunContext, VisionNode
 from xccv.engine.flow.registry import register_node
 
@@ -396,6 +397,64 @@ class CacheAndRerunTest(unittest.TestCase):
         self.assertEqual(set(res), {1, 2})  # 只执行上游前缀
         self.assertIn("ex_src", _EXEC_COUNTS)
 
+    def test_use_cache_false_skips_content_digest(self):
+        """use_cache=False：不做输入内容摘要、不读写会话缓存（生产全图口径）。
+
+        批量/服务每帧换图，缓存不可能命中——摘要计算是纯开销；同时确认
+        关缓存后不会把结果写进缓存，后续开缓存的首跑仍须真实执行。
+        """
+        from unittest import mock
+
+        from xccv.engine.flow import executor as executor_mod
+
+        @register_node
+        class _ExImgSrcNoCache(VisionNode):
+            NAME = "ex_imgsrc_nocache"
+            CATEGORY = "图像源"
+            INPUTS = ()
+            OUTPUTS = (Port("image", "image", label="图像"),)
+
+            def run(self, inputs, params, ctx):
+                return {"image": ctx.get("img")}
+
+        @register_node
+        class _ExProbeNoCache(VisionNode):
+            NAME = "ex_probe_nocache"
+            CATEGORY = "逻辑"
+            INPUTS = (Port("image", "image", label="图像"),)
+            OUTPUTS = (Port("value", "number", label="值"),)
+
+            def run(self, inputs, params, ctx):
+                _EXEC_COUNTS["ex_probe_nocache"] = \
+                    _EXEC_COUNTS.get("ex_probe_nocache", 0) + 1
+                return {"value": float(inputs["image"].mat.sum())}
+
+        calls = {"n": 0}
+        real_digest = executor_mod._mat_digest
+
+        def _count_digest(mat):
+            calls["n"] += 1
+            return real_digest(mat)
+
+        ctx = RunContext()
+        ctx.set("img", ImageData(mat=np.full((8, 8), 3, np.uint8)))
+        graph = _graph([_node(1, "ex_imgsrc_nocache"),
+                        _node(2, "ex_probe_nocache")],
+                       [[1, 1, 0, 2, 0]])
+        ex = Executor(graph, ctx)
+        with mock.patch.object(executor_mod, "_mat_digest",
+                               side_effect=_count_digest):
+            r1 = ex.run(use_cache=False)
+            self.assertTrue(r1[2].ok)
+            self.assertEqual(calls["n"], 0)       # 关缓存：零摘要计算
+            r2 = ex.run()                          # 开缓存首跑
+            self.assertTrue(r2[2].ok)
+            self.assertGreater(calls["n"], 0)
+            self.assertFalse(r2[2].cached)         # 上轮未写缓存
+            r3 = ex.run()                          # 同对象重跑命中
+            self.assertTrue(r3[2].cached)
+            self.assertEqual(_EXEC_COUNTS["ex_probe_nocache"], 2)
+
 
 class ErrorIsolationTest(unittest.TestCase):
     def test_failed_branch_does_not_kill_sibling(self):
@@ -445,12 +504,13 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import numpy as np
 
-from xccv.engine.flow.ir import Geometry, ImageData
 from xccv.engine.flow.node_base import ParamSpec, Port, VisionNode
 from xccv.engine.flow.registry import (
-    all_categories, get_node_class, list_nodes, register_node,
+    all_categories,
+    get_node_class,
+    list_nodes,
+    register_node,
 )
 
 # 本模块注册的测试节点用 rg_ 前缀，避免与其他测试模块的全局注册冲突

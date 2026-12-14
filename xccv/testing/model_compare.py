@@ -102,7 +102,11 @@ def build_compare_payload(model_a_name: str, model_b_name: str, conf: float,
 
 
 def save_compare_json(path, payload: dict) -> None:
-    Path(path).write_text(
+    # 父目录（检出结果/）可能尚不存在（B 模型复推前无检出产物）——
+    # 单点 mkdir：Qt 对话框与桥 review 两个调用方同覆盖（缺父目录时自建）
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(
         json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
 
 

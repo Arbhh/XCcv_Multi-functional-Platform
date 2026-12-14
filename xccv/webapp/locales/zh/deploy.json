@@ -1,0 +1,105 @@
+{
+  "home": {
+    "title": "部署平台",
+    "subtitle": "三个独立模块：推理服务（含桌面灵动岛）/ 模型加载 / C# 测试——均以独立进程打开，互不影响",
+    "cards": {
+      "service": {
+        "title": "推理服务",
+        "desc": "启动/停止推理服务，GPU 与接口一览；桌面灵动岛常驻屏幕顶部",
+        "hint": "打开 →"
+      },
+      "models": {
+        "title": "模型加载",
+        "desc": "把 .pt/.engine 模型或 .xvap/.json 流程包加载为常驻 API，多 API 并行",
+        "hint": "打开 →"
+      },
+      "csharp": {
+        "title": "C# 测试",
+        "desc": "运行 C# Demo（WinForms）：加载模型→推理→直接查看接口返回的 JSON 原文",
+        "hint": "打开 →"
+      }
+    },
+    "footnote": "各模块窗口独立运行：推理服务窗口关闭只最小化到系统托盘（服务与灵动岛继续运行）；退出部署平台时推理服务同步停止。"
+  },
+  "back": "返回部署平台",
+  "common": {
+    "status": "状态",
+    "running": "运行中",
+    "stopped": "未运行",
+    "starting": "启动中",
+    "stopping": "停止中",
+    "copy": "复制",
+    "copied": "已复制",
+    "browse": "浏览…",
+    "cancel": "取消",
+    "close": "关闭",
+    "refresh": "刷新",
+    "tip": "提示"
+  },
+  "service": {
+    "title": "推理服务",
+    "subtitle": "一键启动本地推理 API 服务，支持模型并行加载与接口鉴权。",
+    "group": "推理服务",
+    "start": "启动服务",
+    "stop": "停止服务",
+    "tip": "启动后可在测试平台直接加载 .engine / .ovir 模型进行预测。",
+    "host": "监听地址",
+    "port": "端口",
+    "apiKey": "API Key",
+    "regenKey": "重新生成",
+    "island": "灵动岛状态提示",
+    "check": "一致性自检",
+    "checkPickWeights": "请选择权重文件",
+    "checkPickImage": "请选择自检图片",
+    "docs": "接口文档",
+    "authHint": "接口鉴权：请求头携带 Authorization: Bearer <API Key>。",
+    "insight": "运行洞察",
+    "gpu": "GPU 显存",
+    "apis": "接口清单",
+    "refreshApis": "刷新接口",
+    "noApis": "暂无接口数据，启动服务后刷新。",
+    "docHint": "接口文档地址：{{url}}/docs",
+    "checkOk": "一致性自检通过：{{msg}}",
+    "checkFail": "一致性自检失败：{{msg}}",
+    "startOk": "服务已启动：{{msg}}",
+    "stopOk": "服务已停止：{{msg}}",
+    "keyOk": "API Key 已重新生成",
+    "copyFail": "复制失败，请手动复制 API Key"
+  },
+  "models": {
+    "title": "模型加载",
+    "subtitle": "将模型或流程加载到推理服务，多 API 并行提供服务。",
+    "path": "模型 / 流程路径",
+    "alias": "API 别名",
+    "device": "设备",
+    "warmup": "加载后预热",
+    "load": "加载到服务",
+    "note": "说明：仅推理服务运行时可加载；模型与流程分别注册，卸载后同步释放显存。",
+    "tableTitle": "已加载 API（模型 + 流程，多 API 并行）",
+    "colType": "类型",
+    "colId": "ID",
+    "colAlias": "别名",
+    "colDevice": "设备",
+    "colTask": "任务",
+    "colPath": "路径",
+    "colAction": "操作",
+    "kindModel": "模型",
+    "kindFlow": "流程",
+    "unload": "卸载",
+    "empty": "尚未加载任何模型或流程。",
+    "statusLine": "服务状态：{{status}} · 地址：{{url}}",
+    "notRunning": "推理服务未运行，请先启动服务。",
+    "loadOk": "加载成功：{{msg}}",
+    "loadFail": "加载失败：{{msg}}",
+    "pickFile": "请选择模型或流程文件"
+  },
+  "csharp": {
+    "title": "C# 测试",
+    "subtitle": "通过 C# Demo 验证推理服务接口连通性与鉴权。",
+    "status": "服务状态",
+    "start": "启动 C# Demo",
+    "prereq": "前提：请先启动推理服务；本机需安装 .NET 运行时与 C# Demo 程序。",
+    "notRunning": "推理服务未运行，启动 C# Demo 前请先启动服务。",
+    "launched": "C# Demo 已启动：{{msg}}"
+  }
+}

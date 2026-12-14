@@ -105,7 +105,7 @@ jobs:
         run: python tools/i18n_audit.py --top 20
 
   # 前端门禁：typecheck / lint / build + Playwright E2E——
-  # 与 Python 主矩阵并行独立跑；pnpm 版本由 webapp/package.json 的
+  # 与 Python 主矩阵并行独立跑；pnpm 版本由 xccv/webapp/package.json 的
   # packageManager 钉定。E2E 走 mock 桥（无需 Python/Qt）。
   web:
     name: webapp (typecheck / lint / build / e2e)
@@ -117,23 +117,23 @@ jobs:
           version: 10.34.9
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0（SHA 钉版）
         with:
-          node-version-file: webapp/.nvmrc
+          node-version-file: xccv/webapp/.nvmrc
           cache: pnpm
-          cache-dependency-path: webapp/pnpm-lock.yaml
+          cache-dependency-path: xccv/webapp/pnpm-lock.yaml
       - name: Install
-        working-directory: webapp
+        working-directory: xccv/webapp
         run: pnpm install --frozen-lockfile
       - name: Typecheck
-        working-directory: webapp
+        working-directory: xccv/webapp
         run: pnpm typecheck
       - name: Lint
-        working-directory: webapp
+        working-directory: xccv/webapp
         run: pnpm lint
       - name: Build
-        working-directory: webapp
+        working-directory: xccv/webapp
         run: pnpm build
       - name: Playwright E2E
-        working-directory: webapp
+        working-directory: xccv/webapp
         run: |
           pnpm exec playwright install --with-deps chromium
           pnpm e2e

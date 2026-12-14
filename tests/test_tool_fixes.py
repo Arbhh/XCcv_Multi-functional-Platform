@@ -34,8 +34,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import cv2
 import numpy as np
 
-from xccv.modeltools.flow_session import FlowSession, node_library_payload
 from xccv.modeltools import flow_session as _fs
+from xccv.modeltools.flow_session import node_library_payload
 
 node_library_payload()   # 注册全部算子（全部用例的前置，幂等）
 
@@ -174,7 +174,6 @@ class WorkbenchChainPortTest(unittest.TestCase):
             w._run_chain()
             # 组合链已后台化——泵事件直到线程收尾再断言
             from PyQt5.QtCore import QEventLoop, QTimer
-
             from PyQt5.QtWidgets import QApplication
 
             deadline = time.monotonic() + 30
@@ -391,7 +390,6 @@ class ProjectDeleteGuardTest(unittest.TestCase):
   到引擎层 export_engine。
 """
 import io
-import json
 import shutil
 import subprocess
 import sys
@@ -406,7 +404,7 @@ os_guard.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 ROOT = Path(__file__).resolve().parents[1]
 
-from tests.synthetic import make_classification_dataset  # noqa: E402
+from tests.synthetic import make_classification_dataset
 
 
 class EmitFallbackTest(unittest.TestCase):

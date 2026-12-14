@@ -72,6 +72,9 @@ class _ReviewJob:
         self.handle = None
         self.finished = False
         self.cancelled = False
+        # worker 逐图流式帧（大集不分单行 JSON）：done 时拼回 ReviewState
+        self.results: list[dict] = []
+        self.stats_rows: list[dict] = []
 
     def start(self) -> None:
         from ...app_paths import app_root, engine_python
@@ -98,6 +101,14 @@ class _ReviewJob:
                 "done": int(obj.get("done") or 0),
                 "total": int(obj.get("total") or 0),
                 "name": str(obj.get("text") or ""), "frac": obj.get("frac")})
+        elif ev == "review_image":
+            data = obj.get("data")
+            if isinstance(data, dict):
+                self.results.append(data)
+        elif ev == "review_stats_row":
+            data = obj.get("data")
+            if isinstance(data, dict):
+                self.stats_rows.append(data)
         elif ev == "done":
             self.finished = True
             # done 即摘除作业引用：state() 的 running 随之为 False——
@@ -123,6 +134,19 @@ class _ReviewJob:
                             {"message": f"复盘进程异常退出（代码 {code}）"})
 
     def _finish_ok(self, metrics: dict) -> None:
+        # 新 worker：results / stats.per_image 走逐图帧；旧 worker / 兼容
+        # 路径直接带整包时按原样使用（不覆盖已有键）。
+        metrics = dict(metrics)
+        results = getattr(self, "results", [])
+        stats_rows = getattr(self, "stats_rows", [])
+        if results:
+            metrics.setdefault("results", results)
+        stats = dict(metrics.get("stats") or {})
+        if stats_rows:
+            stats.setdefault("per_image", stats_rows)
+        elif "per_image" not in stats:
+            stats["per_image"] = []
+        metrics["stats"] = stats
         state = ReviewState(metrics)
         state.project_dir = str(self.project_dir)
         state.dataset_dir = str(self.dataset)
@@ -364,27 +388,55 @@ def review_verdict(be, args):
 
 
 @command("review.reflow", required=("paths",),
-         desc="回流所选图到数据集「待标注」（有 GT 带原标注，无 GT 带预测框）")
+         desc="回流所选图到数据集「待标注」（有 GT 带原标注，无 GT 带预测框；"
+              "sha1 台账防重复回流并记录批次）")
 def review_reflow(be, args):
     from ...testing.batch_review import execute_reflow, plan_reflow
+    from ...testing.reflow_ledger import (
+        file_sha1,
+        filter_new,
+        load_ledger,
+        record_batch,
+        save_ledger,
+    )
 
     st = _require(be)
     paths = args.get("paths") or []
     if not isinstance(paths, list) or not paths:
         raise BridgeError("bad_args", "paths 须为非空图片路径列表")
+    group = str(args.get("group") or "")
     dataset = st.dataset_dir or str(Path(st.weights).parent.parent)
-    actions = []
+    dst_dir = Path(dataset) / "待标注"
+    ledger = load_ledger(dst_dir)
+    items = []
     for path in paths:
         entry = st.by_path.get(str(path))
         if entry is None:
             raise BridgeError("not_found", f"该图不在本次复盘结果中：{path}")
+        items.append({"path": str(path), "sha1": file_sha1(Path(str(path))),
+                      "status": group})
+    fresh, skipped = filter_new(ledger, items)
+    actions = []
+    for it in fresh:
+        entry = st.by_path.get(it["path"])
         plan = plan_reflow(entry, entry, Path(dataset))
         if plan:
+            plan["_item"] = it
             actions.append(plan)
     copied, errors = execute_reflow(actions)
-    log.info("复盘回流: %d/%d 张 → %s", copied, len(actions), dataset)
+    # 台账只登记实际落盘的图（按 dst_image 存在性判定，防复制失败误记账）
+    done = [a for a in actions if a["dst_image"].is_file()]
+    batch = ""
+    if done:
+        entries = [{"path": a["_item"]["path"], "sha1": a["_item"]["sha1"],
+                    "status": a["_item"]["status"],
+                    "used_prediction": bool(a.get("used_prediction"))} for a in done]
+        batch = record_batch(dst_dir, ledger, entries, group)
+        save_ledger(dst_dir, ledger)
+    log.info("复盘回流: %d/%d 张 → %s（跳过重复 %d，批次 %s）",
+             copied, len(paths), dst_dir, len(skipped), batch or "-")
     return {"copied": copied, "requested": len(paths), "errors": errors,
-            "dst_dir": str(Path(dataset) / "待标注")}
+            "dst_dir": str(dst_dir), "skipped": skipped, "batch": batch}
 
 
 # ---- 模型 A/B 比对（B 权重复推作业 + 逐图优势分） ----
@@ -454,7 +506,7 @@ class _CompareJob:
         predictions_b = {str(r.get("path")): list(r.get("detections") or [])
                          for r in metrics_b.get("results") or []}
         if self.be._compare_key_of_job is not None:
-            # 写入复推缓存（同参数重开免重推；含 None 占位的在途键）
+            # 回填复推缓存（同参数重开免重推；含 None 占位的在途键）
             self.be._compare_cache[self.be._compare_key_of_job] = predictions_b
             self.be._compare_key_of_job = None
         records = compare_batch(self.st.results, predictions_b,

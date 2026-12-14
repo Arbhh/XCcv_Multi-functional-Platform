@@ -40,12 +40,29 @@ DIM_TITLES = {
 _FLOW_DIMS = (_AREA, _SHORT, _LONG, _FG, _GRAY, _CONF)
 
 
+# 任务类型 → 对应 AI 模型节点（避免分割/无监督异常/分类/OCR 误生成检测节点）
+_TASK_TO_MODEL_NODE = {
+    "detection": "xccv2/model_detection",
+    "segmentation": "xccv2/model_instance_seg",
+    "classification": "xccv2/model_classification",
+    "anomaly": "xccv2/model_anomaly",
+    "ocr": "xccv2/model_ocr",
+}
+
+
 def build_threshold_graph(model_path: str, model_name: str, dims: dict,
                           task: str = "detection") -> dict:
     """维度阈值 dict → 新 IR 流程图（schema:3）。dims 取 _FLOW_DIMS 子集
     （值>0 才建过滤节点；conf 恒写入模型节点，缺省 0.25）。"""
     dims = {k: float(v) for k, v in (dims or {}).items() if float(v or 0) > 0}
-    conf = dims.get(_CONF, 0.25)
+    task_v = str(getattr(task, "value", task) or "detection")
+    raw_conf = dims.get(_CONF, 0.25)
+    # 异常检测阈值面板的 conf 维传图像 z 分数（无上界）；模型节点 conf 参数
+    # 在 (0, 1] 区间内经 z=1/conf−1 映射，需折算回 conf 空间
+    if task_v == "anomaly":
+        conf = max(0.001, min(1.0, 1.0 / (1.0 + max(0.0, raw_conf))))
+    else:
+        conf = raw_conf
     nodes: list = []
     links: list = []
 
@@ -69,12 +86,14 @@ def build_threshold_graph(model_path: str, model_name: str, dims: dict,
         nodes[src_id - 1]["outputs"][src_slot]["links"].append(lid)
         nodes[dst_id - 1]["inputs"][dst_slot]["link"] = lid
 
-    # 1) 载图 → 2) 模型（conf 写参数）
+    # 1) 载图 → 2) 模型（按任务路由对应节点，conf 写参数）
+    model_node_type = _TASK_TO_MODEL_NODE.get(task_v, "xccv2/model_detection")
     loader_id = add_node("xccv2/image_loader",
                          {"path": "", "is_grayscale": False}, 60, 0, 1)
-    model_id = add_node("xccv2/model_detection",
+    model_id = add_node(model_node_type,
                         {"model_path": str(model_path or ""),
-                         "conf": round(conf, 2), "iou": 0.20,
+                         "conf": round(conf, 4 if task_v == "anomaly" else 2),
+                         "iou": 0.20,
                          "device": "auto"}, 340, 1, 2)
     connect(loader_id, 0, model_id, 0)
 

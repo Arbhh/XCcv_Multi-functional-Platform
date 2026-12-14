@@ -1,0 +1,169 @@
+{
+  "home": {
+    "title": "XCcv Model Tools",
+    "subtitle": "Structured pruning / acceleration (TensorRT·OpenVINO) / defect generation / data tools",
+    "open": "Open window →",
+    "defectgenHint": "Defect generation opens in its own window; unavailable in browser dev mode.",
+    "cards": {
+      "prune": {
+        "title": "Model Pruning",
+        "desc": "Structured channel pruning: fewer parameters, faster inference; compare pruned copies with the original in Testing."
+      },
+      "accel": {
+        "title": "Model Acceleration (TensorRT / OpenVINO)",
+        "desc": "Export TensorRT / OpenVINO models for production speed; supports classification / YOLO / Mask R-CNN."
+      },
+      "defectgen": {
+        "title": "Defect Generation",
+        "desc": "DefectAugmentStudio: synthesize defect samples on backgrounds (paste/blend/batch) to expand training data."
+      },
+      "toolbox": {
+        "title": "Toolbox",
+        "desc": "Data tool workspace: replace/delete labels, move annotation data, tile images, split video into frames."
+      }
+    }
+  },
+  "back": "Back to Model Tools",
+  "common": {
+    "cancel": "Cancel",
+    "close": "Close",
+    "confirm": "Confirm",
+    "browseDir": "Browse folder…",
+    "browseFile": "Browse file…",
+    "scan": "Scan preview",
+    "execute": "Execute",
+    "result": "Result",
+    "idle": "Idle",
+    "running": "Running",
+    "noRows": "No matches in preview"
+  },
+  "prune": {
+    "title": "Model Pruning",
+    "subtitle": "Structured channel pruning: pre-training builds a pruned model from the project dataset; post-training prunes the selected run.",
+    "groupModel": "Select Model",
+    "project": "Project (from Training)",
+    "record": "Training Run",
+    "manifest": "Model profile: {{text}}",
+    "noManifest": "No training run selected",
+    "groupMode": "Pruning Mode",
+    "modePre": "Pre-training: build a pruned model from the project dataset",
+    "modePost": "Post-training: prune weights of the selected run",
+    "arch": "Model Architecture",
+    "ratio": "Prune Ratio",
+    "inputSize": "Input size: {{w}} × {{h}} (from project resize policy)",
+    "startPre": "▶ Build Pruned Model",
+    "startPost": "▶ Run Pruning",
+    "resultLabel": "Prune Result",
+    "kill": "■ Emergency Stop",
+    "notePre": "The pruned .pt is saved to the project's model folder \\pruned; it appears in the Training model dropdown.",
+    "notePost": "Result is saved as best_pruned.pt in the selected run folder (source weights unchanged); the run card shows (pruned).",
+    "needProject": "Select a project first",
+    "needRecord": "Select a training run first",
+    "unsupportedTask": "This project is unsupervised anomaly detection / OCR: memory-bank and RNN structures do not support channel pruning. Use a classification or Faster/Mask R-CNN project instead",
+    "unsupportedArch": "The selected architecture does not support pruning (YOLO is disabled by default; maskrcnn18 unsupported). Classification and Faster/Mask R-CNN are supported",
+    "started": "Pruning job started: {{msg}}",
+    "cancelled": "Pruning cancellation requested",
+    "done": "Pruning completed: {{msg}}",
+    "failed": "Pruning failed: {{msg}}",
+    "epochs": "{{done}}/{{total}} epochs"
+  },
+  "accel": {
+    "title": "Model Acceleration (TensorRT / OpenVINO)",
+    "subtitle": "Export weights as a TensorRT engine or OpenVINO model for higher throughput.",
+    "fileMode": "File mode: no project needed; pick the source weights directly.",
+    "group": "Accelerated Export (TensorRT / OpenVINO)",
+    "target": "Export Target",
+    "targetEngine": "TensorRT engine (.engine, NVIDIA GPU required)",
+    "targetOvir": "OpenVINO model (.ovir)",
+    "src": "Source Weights",
+    "imgsz": "Input Size",
+    "precision": "Precision",
+    "fp16": "FP16 half precision (recommended: smaller and faster)",
+    "fp32": "FP32 full precision",
+    "exportEngine": "▶ Export TensorRT Engine",
+    "exportOvir": "▶ Export OpenVINO Model",
+    "progress": "Export Progress",
+    "building": "Building…",
+    "resultLabel": "Export Result",
+    "note1": "Accelerated models are written next to the source weights with the same stem (.engine / .ovir);",
+    "note2": "TensorRT builds need an NVIDIA GPU and TensorRT runtime (prefer the target deployment machine);",
+    "note3": "OpenVINO export runs on CPU; loading on the target machine needs the openvino runtime;",
+    "note4": "Testing can load .engine / .ovir directly for inference (with matching runtime).",
+    "needSrc": "Select source weights",
+    "started": "Export job started: {{msg}}",
+    "done": "Export completed: {{msg}}",
+    "kill": "■ Abort",
+    "cancelled": "Export cancellation requested",
+    "note5": "Anomaly detection / OCR models deploy as .pt only (memory-bank and RNN structures are not exported to accelerators)."
+  },
+  "toolbox": {
+    "title": "Toolbox",
+    "search": "Search tools (name/keywords)…",
+    "empty": "No matching tools",
+    "open": "Open tool →",
+    "scan": "Scan Preview",
+    "plan": "Build Plan Preview",
+    "estimate": "Estimate Frames",
+    "execute": "Confirm & Execute",
+    "previewHint": "Scan first, confirm, then execute; subfolders are included.",
+    "confirmTitle": "Confirm Execution",
+    "confirmText": "This will apply {{n}} previewed item(s). Continue?",
+    "resultCount": "Done: {{n}} item(s)",
+    "previewCount": "Preview matched {{n}} item(s)",
+    "previewColumns": "Preview Results",
+    "fields": {
+      "srcDir": "Dataset Directory",
+      "dstDir": "Output Directory",
+      "sourceDir": "Source Directory",
+      "videoFile": "Video File",
+      "oldLabel": "Old Label",
+      "newLabel": "New Label",
+      "regex": "Regex mode (whole-word match for old label)",
+      "labels": "Target Labels",
+      "mode": "Mode",
+      "modeShapes": "Delete matched shapes only (keep images)",
+      "modeImages": "Whole-image filter (delete images and annotations)",
+      "backup": "Back up before deletion",
+      "backupDir": "Backup Directory",
+      "keyword": "Keyword",
+      "includeUnlabeled": "Include unlabeled images (images without JSON)",
+      "tile": "Tile size (px)",
+      "overlap": "Neighbor overlap",
+      "bgKeep": "Background tile keep rate",
+      "minVisibility": "Minimum target visibility",
+      "exportFull": "Also export full-image copies",
+      "interval": "Frame interval (alternative to target FPS)",
+      "fps": "Target FPS (>0 takes priority)",
+      "maxDuration": "Duration limit (s, 0 = unlimited)",
+      "maxFrames": "Max frames (0 = unlimited)",
+      "dedup": "Perceptual-hash dedup (skip near-duplicate frames)"
+    },
+    "tools": {
+      "label_replace": {
+        "title": "Replace Labels",
+        "desc": "Batch-replace dataset labels by name after preview.",
+        "keywords": "replace label 替换 标签 批量 正则"
+      },
+      "label_delete": {
+        "title": "Delete Labels",
+        "desc": "Delete shapes or whole images by label, with optional backup.",
+        "keywords": "delete label 删除 标签 过滤 整图"
+      },
+      "dataset_move": {
+        "title": "Move Annotation Data",
+        "desc": "Move image and JSON pairs by label or keyword.",
+        "keywords": "move dataset 迁移 移动 标注 未标注 数据"
+      },
+      "tiling_export": {
+        "title": "Sliding-window Tiling",
+        "desc": "Tile large images and split annotations accordingly.",
+        "keywords": "tile tiling 裁图 切图 滑窗 大图 导出"
+      },
+      "video_frames": {
+        "title": "Video to Frames",
+        "desc": "Extract frames by interval or target FPS.",
+        "keywords": "video frame 视频 抽帧 切分 图片 去重"
+      }
+    }
+  }
+}

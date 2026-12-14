@@ -4,67 +4,66 @@
 页签/下拉项/表头/占位符）+ 高频动态消息前缀；tooltip、一次性弹窗正文、
 日志与流程算子名暂不翻译（回退中文），后续增量补表即可（tr 未命中回退
 原文，不阻断）。标注平台（labelme 子目录，上游代码为主）不接入。
+
+全量重建口径：字典字面量天然去重（同键异译冲突已随 exec 合并口径消除，
+保留现行生效值）；tr() 匿名占位符 29 键已命名化（{name}，防译文语序错位）。
 """
 
 TABLE = {
-    # ---- 等待横幅（打开项目/新建项目/工具开窗共用） ----
+    "支持集张数（{k}）大于可用 OK 样本数（{n}），训练时将按全部可用样本建库。": "Support image count ({k}) exceeds available OK samples ({n}); all available samples will be used for the bank.",
+    "数据集中未发现 OK/良品目录": "No OK/good directory found in the dataset",
+    "异常检测只用 OK 目录（OK/良品/正常/合格…）中的图片建记忆库；未发现此类目录时将回退用全部训练图建库，缺陷图混入会显著抬高误检。": "Anomaly detection builds its memory bank only from OK directories (OK/良品/正常/合格…). Without such a directory it falls back to using ALL training images, and mixed-in defect images significantly raise false positives.",
+    "把正常样本放入 OK 目录、缺陷样本放入 NG 等目录后重新体检": "Put normal samples into an OK directory and defect samples into NG directories, then re-run the health check",
+    "当前任务类型不支持通道剪枝（仅支持图像分类与 Faster/Mask R-CNN）": "Channel pruning does not support this task type (classification and Faster/Mask R-CNN only)",
+    "maskrcnn18 暂不支持通道剪枝（支持图像分类与 Faster/Mask R-CNN）": "maskrcnn18 does not support channel pruning yet (classification and Faster/Mask R-CNN are supported)",
+    "YOLO 通道剪枝默认关闭（仅支持图像分类与 Faster/Mask R-CNN）": "YOLO channel pruning is disabled by default (classification and Faster/Mask R-CNN are supported)",
     "正在准备新建项目": "Preparing new project…",
     "正在加载工具组件": "Loading tool components…",
-    # ---- 模型工具（剪枝/加速） ----
     "剪掉的通道比例：30% 起步通常精度损失 <1 个点，训练可恢复；\n只剪骨干/颈部冗余通道，分类头/检测头/RPN/工业模块不受影响": "Ratio of channels to prune: start at 30% (usually <1 point of accuracy loss, recoverable by fine-tuning);\\nonly redundant backbone/neck channels are pruned — classifier/detection head/RPN/industrial modules are untouched;\\nYOLO weight pruning is disabled (torch-pruning upstream blows up memory on ultralytics graphs);\\nthe pruned copy keeps the source format and loads directly in the testing platform for comparison",
     "剪枝模型（.pt）保存到项目「模型储存路径\\pruned」文件夹；\n训练平台的模型下拉会自动出现该模型，选择后即可开始迁移学习。": "The pruned model (.pt) is saved to the project's \"model storage path\\\\pruned\" folder;\\nit appears automatically in the training-platform model dropdown — select it to start transfer learning.",
-    "剪掉的通道比例：30% 起步通常精度损失 <1 个点，微调可恢复；\n剪后副本与源文件同格式，测试平台可直接加载对比效果": "Ratio of channels to prune: start at 30% (usually <1 point of accuracy loss, recoverable by fine-tuning);\\nonly redundant backbone/neck channels are pruned — classifier/detection head/RPN/industrial modules are untouched;\\nYOLO weight pruning is disabled (torch-pruning upstream blows up memory on ultralytics graphs);\\nthe pruned copy keeps the source format and loads directly in the testing platform for comparison",
     "剪枝结果保存为所选记录文件夹内的 best_pruned.pt（源权重不变）；\n可在测试平台直接加载该文件，与原模型对比速度与精度。": "The pruning result is saved as best_pruned.pt inside the selected record folder (source weights unchanged);\\nload it in the testing platform to compare speed and accuracy against the original model.",
     "引擎输入尺寸（YOLO 用；分类/R-CNN 按训练尺寸自动确定）；\n支持矩形（高x宽），与训练尺寸一致时矩形模型效果最佳": "Engine input size (YOLO; classifier/R-CNN derive it from the training size automatically);\\nrectangular (height x width) is supported — matching the training size gives the best results for rectangular models",
     "FP16：引擎体积约减半、推理更快，检出分数可能有小数级漂移；\nFP32：与 torch 权重推理数值最接近，体积较大": "FP16: roughly half the engine size and faster inference; detection scores may drift slightly;\\nFP32: numerically closest to torch weight inference, larger file",
     "⚠️ 导出失败": "⚠️ Export failed",
-    "未能从源权重识别输入尺寸，可手动设置": "Input size not recognized from the source weights — set it manually",
-    "正在读取源权重的训练输入尺寸…": "Reading the training input size of the source weights…",
-    "▶ 导出 TensorRT 引擎": "▼ Export TensorRT engine",
-    "FP32 全精度（精度优先：体积大）": "FP32 full precision (accuracy-first: larger)",
-    "FP16 半精度（推荐：体积小、速度快）": "FP16 half precision (recommended: smaller and faster)",
-    "640 或 高x宽（如 586x1920）": "640 or height x width (e.g. 586x1920)",
+    "未能从源权重识别输入尺寸，可手动设置": "Input size not found in weights; set it manually",
+    "正在读取源权重的训练输入尺寸…": "Reading train input size from source weights…",
+    "▶ 导出 TensorRT 引擎": "▶ Export TensorRT Engine",
+    "FP32 全精度（精度优先：体积大）": "FP32 (accuracy first: larger)",
+    "FP16 半精度（推荐：体积小、速度快）": "FP16 (recommended: smaller, faster)",
+    "640 或 高x宽（如 586x1920）": "640 or HxW (e.g. 586x1920)",
     "浏览…": "Browse…",
-    "选择要加速的权重文件（.pt）": "Select the weight file to accelerate (.pt)",
+    "选择要加速的权重文件（.pt）": "Weights to accelerate (.pt)",
     "模型默认": "Model default",
-    "■ 紧急终止剪枝": "■ Emergency-stop pruning",
-    "▶ 执行剪枝": "▼ Run pruning",
-    "训练后剪枝（处理所选训练记录）": "Post-training pruning (process the selected training record)",
-    "▶ 生成剪枝模型": "▼ Generate pruned model",
-    "选择要剪枝的模型架构：按数据集类别数与输入尺寸构建预训练模型后剪枝": "Select the model architecture to prune: a pretrained model is built from the dataset class count and input size, then pruned",
-    "训练前剪枝": "Pre-training pruning",
-    "训练后剪枝：处理某次训练记录的权重": "Post-training pruning: process the weights of a training record",
-    "训练前剪枝：按项目数据集生成剪枝模型": "Pre-training pruning: build a pruned model from the project dataset",
-    "剪枝模式": "Pruning mode",
-    "选择要处理的训练记录": "Select the training record to process",
-    "选择模型": "Select model",
+    "■ 紧急终止剪枝": "■ Abort Pruning",
+    "▶ 执行剪枝": "▶ Prune",
+    "训练后剪枝（处理所选训练记录）": "Post-training prune (selected run)",
+    "▶ 生成剪枝模型": "▶ Generate Pruned Model",
+    "选择要剪枝的模型架构：按数据集类别数与输入尺寸构建预训练模型后剪枝": "Architecture to prune: pretrained by dataset classes & input size",
+    "训练前剪枝": "Pre-training Prune",
+    "训练后剪枝：处理某次训练记录的权重": "Post-training prune: process a run's weights",
+    "训练前剪枝：按项目数据集生成剪枝模型": "Pre-training prune: build from project dataset",
+    "剪枝模式": "Prune Mode",
+    "选择要处理的训练记录": "Training run to process",
+    "选择模型": "Select Model",
     "即将上线": "Coming soon",
-
     "剪掉的通道比例：30% 起步通常精度损失 <1 个点，微调可恢复；\n只剪骨干/颈部冗余通道，分类头/检测头/RPN/工业模块不受影响；\nYOLO 权重剪枝已停用（torch-pruning 上游对 ultralytics 图内存爆炸）；\n剪后副本与源文件同格式，测试平台可直接加载对比效果": "Ratio of channels to prune: start at 30% (usually <1 point of accuracy loss, recoverable by fine-tuning);\nonly redundant backbone/neck channels are pruned — classifier/detection head/RPN/industrial modules are untouched;\nYOLO weight pruning is disabled (torch-pruning upstream blows up memory on ultralytics graphs);\nthe pruned copy keeps the source format and loads directly in the testing platform for comparison",
-    # ---- xccv/app.py（主界面/设置） ----
-    "XCcv 视觉模型训练平台": "XCcv Vision Training Platform",
+    "XC视觉多功能平台": "XCcv Multi-functional Platform",
     "传统视觉算法平台": "Classic Vision Platform",
-    "视觉模型训练平台": "Vision Training Platform",
-    "欢迎使用 XCcv 视觉模型训练平台": "Welcome to XCcv Vision Platform",
-    "标注 → 训练 → 测试 → 部署，四步完成模型落地":
-        "Annotate → Train → Test → Deploy",
+    "视觉多功能平台": "Multi-functional Platform",
+    "欢迎使用 XC视觉多功能平台": "Welcome to XCcv Multi-functional Platform",
+    "标注 → 训练 → 测试 → 部署，四步完成模型落地": "Annotate → Train → Test → Deploy",
     "最近项目": "Recent Projects",
     "搜索平台 / 项目…": "Search platforms / projects…",
     "界面主题": "Theme",
     "暗色": "Dark",
     "浅色": "Light",
-    "设置 - XCcv": "Settings - XCcv",
     "保存": "Save",
     "取消": "Cancel",
-    "保存后立即生效：主界面与已打开的各平台窗口同步切换。":
-        "Applies at once; the workbench and open platforms switch together.",
     "规划中：传统图像算子": "Planned: classic vision operators",
     "推理服务未运行": "Inference service not running",
-    # ---- 通用 ----
     "确定": "OK",
     "关闭": "Close",
     "刷新": "Refresh",
-    "浏览…": "Browse…",
     "浏览": "Browse",
     "清空": "Clear",
     "删除": "Delete",
@@ -101,13 +100,10 @@ TABLE = {
     "漏": "Miss",
     "过": "FP",
     "OK误检": "OK-FP",
-    "OK误检 ": "OK-FP ",
-    # ---- 测试平台 ----
     "XCcv 测试平台": "XCcv Testing Platform",
     "流程文件": "Flow file",
     "模型与流程包": "Model / flow packages",
-    "同类任务已在运行（并发互斥），请等待其结束：":
-        "A same-kind task is already running (concurrency guard); wait for it to finish: ",
+    "同类任务已在运行（并发互斥），请等待其结束：": "A same-kind task is already running (concurrency guard); wait for it to finish: ",
     "标准": "Standard",
     "项目复盘": "Project Review",
     "未加载模型": "No model loaded",
@@ -125,12 +121,9 @@ TABLE = {
     "选择权重文件…": "Select Weights…",
     "显示掩码区域": "Show masks",
     "显示类别与置信度": "Show labels & scores",
-    "4K 大图分块推理（tile 640 / 重叠 15%）":
-        "4K tiled inference (tile 640 / overlap 15%)",
-    "选定类别后，画布与列表只显示该目标":
-        "Canvas and list show only the chosen class",
+    "4K 大图分块推理（tile 640 / 重叠 15%）": "4K tiled inference (tile 640 / overlap 15%)",
+    "选定类别后，画布与列表只显示该目标": "Canvas and list show only the chosen class",
     "A / D 切换上一张、下一张图片": "A / D switch previous / next image",
-    # ---- 项目复盘页 ----
     "项目与训练记录": "Project & Training Run",
     "训练记录": "Training Run",
     "置信度 conf": "Confidence",
@@ -139,8 +132,7 @@ TABLE = {
     "模型 A/B 比对…": "Model A/B Compare…",
     "维度阈值": "Dimension Thresholds",
     "已评估": "Evaluated",
-    "对所选数据集批量推理一次，调阈值即时重新分组":
-        "One batch inference on the dataset; thresholds regroup instantly",
+    "对所选数据集批量推理一次，调阈值即时重新分组": "One batch inference on the dataset; thresholds regroup instantly",
     "尚未复盘": "No review yet",
     "正确 ✓（0）": "Correct ✓ (0)",
     "漏检（0）": "Missed (0)",
@@ -152,8 +144,7 @@ TABLE = {
     "共检出": "detections",
     "个目标": "targets",
     "调维度阈值不会重新推理": "threshold changes never re-run inference",
-    "该项目暂无训练记录；请先在训练平台完成训练":
-        "No training run in this project; train it first",
+    "该项目暂无训练记录；请先在训练平台完成训练": "No training run in this project; train it first",
     "该训练记录没有 best.pt 权重": "This run has no best.pt weights",
     "数据集目录不存在：": "Dataset folder not found: ",
     "项目读取失败：": "Failed to read project: ",
@@ -163,13 +154,9 @@ TABLE = {
     "复盘批量推理": "Review inference",
     "有 GT 标注或 OK 目录的图": "Images with GT annotation or OK folder",
     "无标注生产图，按检出分 OK/NG": "Production images without GT, split OK/NG by detections",
-    "有检出通过阈值的未评估图，检出供肉眼确认":
-        "Unevaluated images whose detections pass thresholds, for visual check",
-    "无 GT 标注：仅展示检出供肉眼确认，不参与判定":
-        "No GT: detections shown for visual check only, not judged",
-    "OK 图（目录名规则，与训练平台负样本同源）":
-        "OK image (folder-name rule, same as training negatives)",
-    # ---- 阈值面板 ----
+    "有检出通过阈值的未评估图，检出供肉眼确认": "Unevaluated images whose detections pass thresholds, for visual check",
+    "无 GT 标注：仅展示检出供肉眼确认，不参与判定": "No GT: detections shown for visual check only, not judged",
+    "OK 图（目录名规则，与训练平台负样本同源）": "OK image (folder-name rule, same as training negatives)",
     "维度": "Dim",
     "阈值": "Threshold",
     "参与过滤": "Filter",
@@ -177,15 +164,9 @@ TABLE = {
     "召回率": "Recall",
     "应用到检出流程": "Apply to Detection Flow",
     "生成流程图模板": "Generate Flow Template",
-    "⚠ 阈值仅对本批数据有效，上线前请用新产线图复验":
-        "⚠ Thresholds fit this batch only; re-verify on new production images",
-    "请先拖动阈值线或键入阈值启用至少一个维度":
-        "Drag the threshold line or type a value to enable one dim first",
-    "批量目录未找到同名标注 JSON：分布与统计需要真值标注，"
-    "请补标注或改用数据集目录批量。":
-        "No same-name annotation JSON found: stats need ground truth; "
-        "annotate the images or batch on a dataset folder instead.",
-    # ---- A/B 比对对话框 ----
+    "⚠ 阈值仅对本批数据有效，上线前请用新产线图复验": "⚠ Thresholds fit this batch only; re-verify on new production images",
+    "请先拖动阈值线或键入阈值启用至少一个维度": "Drag the threshold line or type a value to enable one dim first",
+    "批量目录未找到同名标注 JSON：分布与统计需要真值标注，请补标注或改用数据集目录批量。": "No same-name annotation JSON found: stats need ground truth; annotate the images or batch on a dataset folder instead.",
     "模型 A/B 批量比对": "Model A/B Compare",
     "选择 B 模型…": "Choose Model B…",
     "开始比对": "Start Compare",
@@ -193,35 +174,18 @@ TABLE = {
     "A 命中": "A Hits",
     "B 检出": "B Dets",
     "B 命中": "B Hits",
-    "判定口径：优势分 = 命中 GT 数 − 误检数，A/B 取差值；"
-    "OK 图比误检；无 GT 记「未评估」":
-        "Verdict: advantage = GT hits − FPs, A minus B; OK images compare "
-        "FPs; no GT counts as Unevaluated",
-    "已复用上次比对结果（同模型与参数）；可点「开始比对」重新推理":
-        "Restored the previous compare (same models & params); "
-        "Start Compare to re-run",
-    # ---- 批量设置对话框 ----
+    "已复用上次比对结果（同模型与参数）；可点「开始比对」重新推理": "Restored the previous compare (same models & params); Start Compare to re-run",
     "批量运行设置": "Batch Run Settings",
-    "批量运行会对文件夹（含子文件夹）逐张应用当前模型与检出流程。":
-        "Applies the current model & flow to every image in the folder "
-        "(including subfolders).",
-    "统一检出 JSON（每图一份，平台契约，C# 直读）":
-        "xcv JSON (per image, platform contract, C#-ready)",
-    "labelme（每图一份，标注平台可直接打开复核）":
-        "labelme (per image, reopen in the annotator)",
-    "COCO（全部图合并为一份 results_coco.json）":
-        "COCO (one merged results_coco.json)",
-    "导出检出结果（格式见下；xcv/labelme 为每图一份同名文件）":
-        "Export detections (format below; xcv/labelme per image)",
-    "保存渲染图片（画框/掩码可视化，存于输出目录「可视化」文件夹）":
-        "Save rendered images (boxes/masks) into the output folder",
+    "批量运行会对文件夹（含子文件夹）逐张应用当前模型与检出流程。": "Applies the current model & flow to every image in the folder (including subfolders).",
+    "统一检出 JSON（每图一份，平台契约，C# 直读）": "xcv JSON (per image, platform contract, C#-ready)",
+    "labelme（每图一份，标注平台可直接打开复核）": "labelme (per image, reopen in the annotator)",
+    "COCO（全部图合并为一份 results_coco.json）": "COCO (one merged results_coco.json)",
+    "导出检出结果（格式见下；xcv/labelme 为每图一份同名文件）": "Export detections (format below; xcv/labelme per image)",
+    "保存渲染图片（画框/掩码可视化，存于输出目录「可视化」文件夹）": "Save rendered images (boxes/masks) into the output folder",
     "留空 = 保存到图片文件夹": "Empty = save next to the images",
-    # ---- 复判与回流对话框 ----
     "批量结果复判与回流": "Batch Re-judge & Reflow",
     "回流所选到训练集（待标注）": "Reflow selected to training set",
-    # ---- 训练平台 ----
     "XCcv 训练平台": "XCcv Training Platform",
-    "XCcv 训练平台 - 项目列表": "XCcv Training Platform - Projects",
     "＋ 新建项目": "+ New Project",
     "创建项目": "Create Project",
     "例如：安全帽检测": "e.g. hard-hat detection",
@@ -235,8 +199,7 @@ TABLE = {
     "专家模式": "Expert Mode",
     "数据体检": "Data Health Check",
     "数据集可视化": "Dataset Visualization",
-    "数据网格（双击图片用系统看图打开）":
-        "Data Grid (double-click opens with system viewer)",
+    "数据网格（双击图片用系统看图打开）": "Data Grid (double-click opens with system viewer)",
     "刷新统计": "Refresh Stats",
     "删除本条训练记录（含输出文件夹）": "Delete this run (incl. output folder)",
     "打开输出目录": "Open Output Folder",
@@ -254,111 +217,81 @@ TABLE = {
     "无法开始训练": "Cannot Start Training",
     "本次训练参数": "Params of This Run",
     "点击卡片打开 →": "Click card to open →",
-    "训练加速：冻结骨干网络（快速迁移模式）":
-        "Freeze backbone (fast transfer)",
-    "AMP 混合精度（GPU 提速；CPU 自动关闭）":
-        "AMP mixed precision (GPU; auto-off on CPU)",
-    "GPU 提速：TF32 与 cuDNN 自动调优（Ampere+ 显卡；CPU 无影响）":
-        "TF32 & cuDNN autotune (Ampere+ GPUs)",
+    "训练加速：冻结骨干网络（快速迁移模式）": "Freeze backbone (fast transfer)",
+    "AMP 混合精度（GPU 提速；CPU 自动关闭）": "AMP mixed precision (GPU; auto-off on CPU)",
+    "GPU 提速：TF32 与 cuDNN 自动调优（Ampere+ 显卡；CPU 无影响）": "TF32 & cuDNN autotune (Ampere+ GPUs)",
     "AdamW（推荐）": "AdamW (recommended)",
     "SGD+动量（旧行为）": "SGD + momentum (legacy)",
     "P2 小目标检测头（仅 YOLO 家族生效）": "P2 small-object head (YOLO only)",
     "slim 头 FPN64（仅 maskrcnn18 生效）": "Slim head FPN64 (maskrcnn18 only)",
     "轻量掩码头（仅 Mask R-CNN 生效）": "Light mask head (Mask R-CNN only)",
-    "削减 RPN 候选框（仅 Faster/Mask R-CNN 生效）":
-        "Reduce RPN proposals (R-CNN only)",
-    "小目标锚框自适应（仅 R-CNN 家族生效）":
-        "Small-object anchor adapt (R-CNN only)",
-    "切图训练（大图小目标，R-CNN 家族）":
-        "Tiled training (large images, R-CNN)",
+    "削减 RPN 候选框（仅 Faster/Mask R-CNN 生效）": "Reduce RPN proposals (R-CNN only)",
+    "小目标锚框自适应（仅 R-CNN 家族生效）": "Small-object anchor adapt (R-CNN only)",
+    "切图训练（大图小目标，R-CNN 家族）": "Tiled training (large images, R-CNN)",
     "灰度训练（颜色无判别意义时防颜色干扰）": "Grayscale training",
-    "负样本训练（OK 图降误检，检测/分割）":
-        "Negative-sample training (cut FPs; det/seg)",
+    "负样本训练（OK 图降误检，检测/分割）": "Negative-sample training (cut FPs; det/seg)",
     "确定性训练（可复现，默认关）": "Deterministic training (off by default)",
-    "保存每轮权重（轮次权重文件夹，新训练覆盖）":
-        "Save per-epoch weights (overwritten next run)",
-    "迁移学习（从已有模型权重开始训练）":
-        "Transfer learning (start from existing weights)",
+    "保存每轮权重（轮次权重文件夹，新训练覆盖）": "Save per-epoch weights (overwritten next run)",
+    "迁移学习（从已有模型权重开始训练）": "Transfer learning (start from existing weights)",
     "迁移学习起始权重文件路径": "Transfer start-weights path",
-    "图像增强策略（勾选后启用；用于数据倍增与随机变化）":
-        "Augmentation policies (check to enable)",
+    "图像增强策略（勾选后启用；用于数据倍增与随机变化）": "Augmentation policies (check to enable)",
     "概率": "Prob",
     "效果预览": "Preview",
     "换一张": "Another Image",
     "保存增强策略": "Save Augmentation",
     "迁移学习": "Transfer learning",
     "数据增强": "Augmentation",
-    # ---- 体检对话框 ----
     "应用全部建议并开始训练": "Apply all and start training",
     "直接开始训练": "Start training anyway",
     "去标注平台处理": "Fix in annotator",
     "恢复默认": "Restore Defaults",
     "开发者选项（体检 / 预检阈值）": "Developer options (health/preflight)",
-    "开始训练前执行预检（推荐开启；仅有警告时才弹窗）":
-        "Preflight before training (recommended)",
-    "预检仅发现提示级问题时也弹窗提示":
-        "Also warn on hint-level preflight findings",
-    "所有检查仅分「提示 / 警告」两档，不会阻止训练。":
-        "Checks are hint/warning only and never block training.",
-    "（暂无——点击条目中的「一键应用」后在此记录）":
-        "(None — applied items will be logged here)",
-    # ---- 部署平台 ----
+    "开始训练前执行预检（推荐开启；仅有警告时才弹窗）": "Preflight before training (recommended)",
+    "预检仅发现提示级问题时也弹窗提示": "Also warn on hint-level preflight findings",
+    "所有检查仅分「提示 / 警告」两档，不会阻止训练。": "Checks are hint/warning only and never block training.",
+    "（暂无——点击条目中的「一键应用」后在此记录）": "(None — applied items will be logged here)",
     "部署平台": "Deployment",
     "推理服务": "Inference Service",
     "模型加载": "Model Loading",
     "推理服务未运行。": "Inference service not running.",
-    "请先在「部署平台 → 推理服务」启动服务后重试。":
-        "Start it under Deployment → Inference Service, then retry.",
+    "请先在「部署平台 → 推理服务」启动服务后重试。": "Start it under Deployment → Inference Service, then retry.",
     "监听地址 ": "Listen address ",
-    "允许其他机器访问推理服务：":
-        "lets other machines reach the inference service:",
-    "跨机部署时模型路径白名单将被强制启用":
-        "Cross-machine deployment force-enables the model path whitelist",
-    "当前接口为 HTTP 明文，生产环境建议置于内网/反向代理之下":
-        "HTTP is plaintext; keep it behind an intranet/reverse proxy in production",
+    "允许其他机器访问推理服务：": "lets other machines reach the inference service:",
+    "跨机部署时模型路径白名单将被强制启用": "Cross-machine deployment force-enables the model path whitelist",
+    "当前接口为 HTTP 明文，生产环境建议置于内网/反向代理之下": "HTTP is plaintext; keep it behind an intranet/reverse proxy in production",
     "确认以此地址启动吗？": "Start with this address?",
     "端口 ": "Port ",
-    "已被占用：可能是旧的推理服务残留。请更换端口，或在任务管理器结束旧 python 进程后重试":
-        "is already in use (a stale inference service?). Change the port, or "
-        "end the old python process in Task Manager and retry",
+    "已被占用：可能是旧的推理服务残留。请更换端口，或在任务管理器结束旧 python 进程后重试": "is already in use (a stale inference service?). Change the port, or end the old python process in Task Manager and retry",
     "本机IP": "your-IP",
     "访问": "access",
     "服务进程启动失败，已退出（退出码": "Service process exited (code",
     "原因（service.log 尾部）：": "Reason (service.log tail):",
-    "● 推理服务运行中：": "● Service running: ",
-    "（加载/推理在服务进程内完成，权重文件不出进程）":
-        " (load/inference inside the service process; weight files never leave it)",
+    "● 推理服务运行中：": "● Inference service running: ",
+    "（加载/推理在服务进程内完成，权重文件不出进程）": " (load/inference inside the service process; weight files never leave it)",
     "✔ 一致：本地与服务均": "✔ Consistent: both local & service found",
-    "个检出（IoU≥0.98、同类别、分数差<0.02）——加载/环境无异常":
-        "detections (IoU≥0.98, same class, score Δ<0.02) — load/env OK",
+    "个检出（IoU≥0.98、同类别、分数差<0.02）——加载/环境无异常": "detections (IoU≥0.98, same class, score Δ<0.02) — load/env OK",
     "✘ 不一致（明细）：": "✘ Inconsistent (details): ",
     "自检失败：": "Consistency check failed: ",
     "隐藏灵动岛": "Hide Island",
     "显示灵动岛": "Show Island",
     "C# 测试": "C# Test",
-    "运行 C# Demo（WinForms）：加载模型→推理→直接查看接口返回的 JSON 原文":
-        "Run the C# demo (WinForms): load model → infer → view raw JSON",
+    "运行 C# Demo（WinForms）：加载模型→推理→直接查看接口返回的 JSON 原文": "Run the C# demo (WinForms): load → infer → view raw JSON",
     "正在编译 C# Demo…（首次约数秒）": "Building C# demo… (a few seconds)",
     "正在编译 C# Demo…": "Building C# demo…",
-    "推理服务 / 模型加载 / C# 测试，均以独立进程打开":
-        "Inference Service / Model Loading / C# Test, each in its own process",
-    "推理服务窗口关闭只最小化到托盘；退出部署平台时同步停止。":
-        "Closing the service window minimizes to tray; exiting stops the service.",
-    "把训练好的模型/流程以 HTTP API 提供给上位机调用":
-        "Serve trained models/flows as HTTP APIs",
+    "推理服务 / 模型加载 / C# 测试，均以独立进程打开": "Inference Service / Model Loading / C# Test, each in its own process",
+    "推理服务窗口关闭只最小化到托盘；退出部署平台时同步停止。": "Closing the service window minimizes to tray; exiting stops the service.",
+    "把训练好的模型/流程以 HTTP API 提供给上位机调用": "Serve trained models/flows as HTTP APIs",
     "打开 →": "Open →",
     "启动服务": "Start Service",
     "停止推理服务": "Stop Service",
     "○ 未运行（正在检测…）": "○ Stopped (checking…)",
     "○ 正在检测推理服务…": "○ Checking inference service…",
     "接口文档": "API Docs",
-    "接口文档 /docs　·　鉴权：请求头 X-XCcv-Key":
-        "API docs /docs  ·  auth header X-XCcv-Key",
+    "接口文档 /docs　·　鉴权：请求头 X-XCcv-Key": "API docs /docs  ·  auth header X-XCcv-Key",
     "接口清单": "API List",
     "（无法读取接口清单）": "(API list unavailable)",
     "刷新接口": "Refresh APIs",
-    "一致性自检（本地 vs 服务同图对比）":
-        "Consistency check (local vs service)",
+    "一致性自检（本地 vs 服务同图对比）": "Consistency check (local vs service)",
     "自检中：本地与服务各推理一次…": "Checking: local & service infer once…",
     "运行洞察": "Runtime Insights",
     "GPU 显存": "GPU Memory",
@@ -369,8 +302,7 @@ TABLE = {
     "XCcv 推理服务": "XCcv Inference Service",
     "XCcv 模型加载": "XCcv Model Loading",
     "XCcv C# 测试": "XCcv C# Test",
-    "模型（.pt/.engine）或流程包（.xvap/.json）":
-        "Model (.pt/.engine) or flow package (.xvap/.json)",
+    "模型（.pt/.engine）或流程包（.xvap/.json）": "Model (.pt/.engine) or flow package (.xvap/.json)",
     "加载新模型 / 流程包（模型加载输入）": "Load model / flow package",
     "加载到服务": "Load to Service",
     "卸载": "Unload",
@@ -378,27 +310,17 @@ TABLE = {
     "API 别名": "API Alias",
     "留空默认取文件名（供 C# 侧辨识）": "Empty = file name",
     "加载后预热一次（首次推理更快）": "Warm up once after load",
-    "已加载 API（模型 + 流程，多 API 并行）":
-        "Loaded APIs (model + flow, parallel)",
+    "已加载 API（模型 + 流程，多 API 并行）": "Loaded APIs (model + flow, parallel)",
     "显示部署平台": "Show Deployment Window",
-    "隐藏灵动岛": "Hide Island",
-    "桌面悬浮状态球（灵动岛）——服务状态常驻屏幕顶部，可拖动、点击展开快捷操作":
-        "Floating status orb (Island): always-on-top service status, "
-        "draggable, click for quick actions",
-    "退出部署平台（推理服务同步停止）":
-        "Exit Deployment (stops the service)",
+    "退出部署平台（推理服务同步停止）": "Exit Deployment (stops the service)",
     "C# 测试程序": "C# Test Program",
-    "编译并运行 C# Demo：加载模型 → 推理 → 查看 JSON 返回":
-        "Build & run C# demo: load model → infer → view JSON",
+    "编译并运行 C# Demo：加载模型 → 推理 → 查看 JSON 返回": "Build & run C# demo: load model → infer → view JSON",
     "启动 C# Demo": "Start C# Demo",
-    "前提：推理服务已启动。产物输出 platform_data/csharp_demo。":
-        "Requires the inference service running. Output: platform_data/csharp_demo.",
+    "前提：推理服务已启动。产物输出 platform_data/csharp_demo。": "Requires the inference service running. Output: platform_data/csharp_demo.",
     "● 启动中：正在加载深度学习组件…": "● Starting: loading DL components…",
-    "服务进程已启动，正在加载深度学习组件…":
-        "Service process started, loading DL components…",
+    "服务进程已启动，正在加载深度学习组件…": "Service process started, loading DL components…",
     "已加载 ": "Loaded ",
     "重新生成": "Regenerate",
-    # ---- 流程图平台 ----
     "XCcv 流程图平台": "XCcv Flow Platform",
     "流程编辑与运行": "Flow Edit & Run",
     "编辑流程": "Edit Flow",
@@ -412,43 +334,15 @@ TABLE = {
     "数据路径:": "Data path:",
     "搜索文件/文件夹": "Search files/folders",
     "选择文件夹": "Choose Folder",
-    "选择包含图片的数据集文件夹（含子文件夹）":
-        "Choose a dataset folder with images (recursive)",
-    "选择左侧图片预览；「运行流程」后在「可视化」查看结果":
-        "Pick an image to preview; run the flow and check Visualization",
-    "模型目录（流程 JSON / .xvap 所在位置）":
-        "Model dir (flow JSON / .xvap location)",
-    "「打包流程」生成 .xvap 流程包，可在测试平台直接加载。":
-        "Package Flow writes a .xvap package loadable in the Testing Platform.",
+    "选择包含图片的数据集文件夹（含子文件夹）": "Choose a dataset folder with images (recursive)",
+    "选择左侧图片预览；「运行流程」后在「可视化」查看结果": "Pick an image to preview; run the flow and check Visualization",
+    "模型目录（流程 JSON / .xvap 所在位置）": "Model dir (flow JSON / .xvap location)",
+    "「打包流程」生成 .xvap 流程包，可在测试平台直接加载。": "Package Flow writes a .xvap package loadable in the Testing Platform.",
     "图片数量: 0/0": "Images: 0/0",
-    # ---- 模型工具 ----
     "XCcv 模型工具": "XCcv Model Tools",
-    "▶ 导出 TensorRT 引擎": "▶ Export TensorRT Engine",
-    "选择要加速的权重文件（.pt）":
-        "Weights to accelerate (.pt)",
-    "FP16 半精度（推荐：体积小、速度快）": "FP16 (recommended: smaller, faster)",
-    "FP32 全精度（精度优先：体积大）": "FP32 (accuracy first: larger)",
-    "剪枝模式": "Prune Mode",
-    "训练前剪枝：按项目数据集生成剪枝模型":
-        "Pre-training prune: build from project dataset",
-    "训练后剪枝（处理所选训练记录）": "Post-training prune (selected run)",
-    "训练后剪枝：处理某次训练记录的权重":
-        "Post-training prune: process a run's weights",
-    "训练前剪枝": "Pre-training Prune",
-    "选择模型": "Select Model",
-    "▶ 执行剪枝": "▶ Prune",
-    "▶ 生成剪枝模型": "▶ Generate Pruned Model",
     "▶ 执行": "▶ Run",
-    "■ 紧急终止剪枝": "■ Abort Pruning",
-    "即将上线": "Coming soon",
-    "640 或 高x宽（如 586x1920）": "640 or HxW (e.g. 586x1920)",
     "流程图编辑器": "Flow Editor",
-    "流程运行结果": "Flow Run Result",
-    "当前流程：（未打开）": "Current flow: (none)",
     "无法打包：请先解决以下问题": "Cannot package: fix the issues below",
-    "「打包流程图」生成 .xvap 流程包，可在测试平台直接加载运行。":
-        "Package writes a .xvap package loadable in the Testing Platform.",
-    # ---- 算子实验室（主界面内嵌） ----
     "单算子试跑": "Single Op Test",
     "▶ 试跑所选算子": "▶ Test Selected Op",
     "参数（选算子后自动生成）": "Params (auto after picking an op)",
@@ -459,21 +353,14 @@ TABLE = {
     "▶ 运行组合链": "▶ Run Chain",
     "运行日志（单算子试跑 / 组合链共用）": "Run log (single op / chain)",
     "清空日志": "Clear Log",
-    "每个节点的执行结果与日志（[ERROR] 算子名(#id)：原因）；几何/数值/检出等非图像结果也列在这里":
-        "Per-node results and logs ([ERROR] op(#id): reason); "
-        "non-image results (geometry/values/dets) also listed here",
+    "每个节点的执行结果与日志（[ERROR] 算子名(#id)：原因）；几何/数值/检出等非图像结果也列在这里": "Per-node results and logs ([ERROR] op(#id): reason); non-image results (geometry/values/dets) also listed here",
     "运行预览": "Run Preview",
     "点选算子查看功能说明与参数定义": "Click an op for its docs & params",
     "编辑算子": "Edit Op",
     "导入算子": "Import Op",
-    # ---- 缺陷生成 ----
     "正在启动缺陷生成服务…": "Starting defect-generation service…",
-    # ---- 语言切换按钮 ----
-    "切换界面语言，重启平台后生效": "Switch UI language (restart to apply)",
     "EN": "EN",
     "中文": "中文",
-    # ---- 全量双语适配补表（chrome+tooltip+动态） ----
-    # 阈值面板图表
     "置信度": "Confidence",
     "面积": "Area",
     "短边": "Short Edge",
@@ -481,144 +368,83 @@ TABLE = {
     "灰度差": "Gray Diff",
     "数量": "Count",
     "正确 ✓": "Correct ✓",
-    "曲线=各分组图数随阈值变化（与右侧分组同口径）；精确率/召回率=检出与GT实例口径":
-        "Curves = per-group image counts vs threshold (same scale as the "
-        "groups); precision/recall = detection/GT-instance scale",
+    "曲线=各分组图数随阈值变化（与右侧分组同口径）；精确率/召回率=检出与GT实例口径": "Curves = per-group image counts vs threshold (same scale as the groups); precision/recall = detection/GT-instance scale",
     "测试平台": "Testing",
     "已完成": "done",
     "已中断": "interrupted",
     "失败": "failed",
     "训练中": "training",
     "未知": "unknown",
-    # 主界面（app.py/workbench.py）
     "AI平台": "AI Platform",
-    "传统平台": "Classic Platform",
+    "传统平台": "Classic",
     "AI 平台": "AI Platform",
     "部署平台 ": "Deployment ",
-    "主题保存后立即生效；语言保存后重启主界面生效，各平台窗口重开后生效。":
-        "Theme applies instantly; language applies after the main window "
-        "restarts, and platforms apply when reopened.",
     "使用文档": "User Guide",
     "关于 XCcv": "About XCcv",
     "推理服务启动中…": "Starting inference service…",
     "无法启动平台": "Cannot launch platform",
     "无法打开项目": "Cannot open project",
     "点击进入部署平台": "Click to open Deployment",
-    "界面语言": "UI Language",
-    "语言偏好已保存，但无法自动重启；请手动关闭并重新打开主界面。":
-        "Language saved, but auto-restart failed; close and reopen the "
-        "main window manually.",
-    # 部署平台
-    "C# 测试": "C# Test",
+    "界面语言": "Language",
     "C# 测试程序编译失败": "C# demo build failed",
-    "XCcv 部署平台（推理服务继续运行）":
-        "XCcv Deployment (service keeps running)",
-    "○ 推理服务未运行——请先在「部署平台 → 推理服务」启动":
-        "○ Service stopped — start it in Deployment → Inference Service",
-    "○ 推理服务未运行——请先在主界面「部署平台」页点击「启动服务」":
-        "○ Service stopped — click Start Service on the main window's "
-        "Deployment page",
-    "○ 未运行（启动后供 C# 上位机调用）":
-        "○ Stopped (start to serve C# clients)",
+    "XCcv 部署平台（推理服务继续运行）": "XCcv Deployment (service keeps running)",
+    "○ 推理服务未运行——请先在「部署平台 → 推理服务」启动": "○ Service stopped — start it in Deployment → Inference Service",
+    "○ 推理服务未运行——请先在主界面「部署平台」页点击「启动服务」": "○ Service stopped — click Start Service on the main window's Deployment page",
+    "○ 未运行（启动后供 C# 上位机调用）": "○ Stopped (start to serve C# clients)",
     "● 推理服务启动中…": "● Starting inference service…",
     "● 正在停止服务…": "● Stopping service…",
-    "● 推理服务运行中：": "● Inference service running: ",
     "一致性自检": "Consistency Check",
-    "优雅停止请求失败，将直接结束进程":
-        "Graceful stop failed; the process will be terminated",
-    "停止失败：服务仍在响应（端口可能被其他进程占用），请到任务管理器结束对应 python 进程后重试":
-        "Stop failed: service still responding (port maybe used by another "
-        "process); end that python process in Task Manager and retry",
+    "优雅停止请求失败，将直接结束进程": "Graceful stop failed; the process will be terminated",
     "停止服务": "Stop Service",
     "加载": "Load",
     "加载失败": "Load failed",
     "启动服务失败": "Failed to start service",
-    "在浏览器打开 /docs 在线文档（服务运行时可用）":
-        "Open /docs in browser (while the service runs)",
+    "在浏览器打开 /docs 在线文档（服务运行时可用）": "Open /docs in browser (while the service runs)",
     "对外监听确认": "External listen confirm",
-    "拉取 /openapi.json 解析接口清单":
-        "Fetch /openapi.json for the API list",
-    "推理服务未运行，请先点击「启动服务」":
-        "Service not running; click Start Service first",
+    "拉取 /openapi.json 解析接口清单": "Fetch /openapi.json for the API list",
+    "推理服务未运行，请先点击「启动服务」": "Service not running; click Start Service first",
     "无法打开模块": "Cannot open module",
     "旧服务已退出，正在启动新服务…": "Old service exited; starting new one…",
-    "旧的 Key 将立即失效，已接入的 C# 端需要更新。服务运行中会自动重启生效。继续吗？":
-        "The old Key becomes invalid immediately; connected C# clients must "
-        "update. A running service restarts automatically. Continue?",
     "服务已停止": "Service stopped",
     "服务已在运行，无需重复启动": "Service already running",
     "正在停止服务…": "Stopping service…",
-    "正在重启服务（等待旧进程退出）…":
-        "Restarting service (waiting for the old process)…",
-    "等待健康检查超时：服务进程仍在运行但未就绪（首次加载较慢可稍候；持续不就绪请查看 platform_data/logs/service.log）":
-        "Health check timed out: process running but not ready (first load "
-        "is slow; see platform_data/logs/service.log if it persists)",
+    "正在重启服务（等待旧进程退出）…": "Restarting service (waiting for the old process)…",
+    "等待健康检查超时：服务进程仍在运行但未就绪（首次加载较慢可稍候；持续不就绪请查看 platform_data/logs/service.log）": "Health check timed out: process running but not ready (first load is slow; see platform_data/logs/service.log if it persists)",
     "请先启动推理服务": "Start the inference service first",
     "请先选择有效的模型/流程文件": "Choose a valid model/flow file first",
-    "退出前停服请求失败（将按进程兜底处理）":
-        "Pre-exit stop request failed (process kill as fallback)",
-    "重启超时：旧服务迟迟未退出，请手动停止后再启动":
-        "Restart timeout: old service not exiting; stop it manually then start",
+    "退出前停服请求失败（将按进程兜底处理）": "Pre-exit stop request failed (process kill as fallback)",
+    "重启超时：旧服务迟迟未退出，请手动停止后再启动": "Restart timeout: old service not exiting; stop it manually then start",
     "重新生成 API Key": "Regenerate API Key",
-    # 灵动岛
     "复制 Key": "Copy Key",
     "已加载模型：—": "Loaded models: —",
     "打开部署平台窗口": "Open Deployment window",
     "推理服务停止中…": "Stopping inference service…",
     "推理服务运行中": "Inference service running",
-    # 流程图平台
     "图片数量: 扫描中…": "Images: scanning…",
     "图片数量: 路径不存在": "Images: path not found",
     "新建流程图": "New Flow",
     "选择模型目录": "Choose model folder",
-    # 流程图编辑器
-    "打包流程图": "Package Flow",
-    "新算子流程需要「读入图片」节点作为图像来源":
-        "A new op flow needs a Load Image node as its image source",
+    "新算子流程需要「读入图片」节点作为图像来源": "A new op flow needs a Load Image node as its image source",
     "无法读取该图片": "Cannot read this image",
     "模型加载失败": "Model load failed",
-    "流程中没有已选择权重文件的模型节点":
-        "No model node with weights selected in the flow",
-    "解包流程图": "Unpack Flow",
-    "请先「创建流程图」或「打开流程图」": "Create or open a flow first",
+    "流程中没有已选择权重文件的模型节点": "No model node with weights selected in the flow",
     "读取失败": "Read failed",
-    "运行流程图": "Run Flow",
-    # 模型工具
-    "⚠️ 导出失败": "⚠️ Export failed",
     "任务失败": "Task failed",
     "任务进行中": "Task in progress",
-    "剪枝子进程正在执行（可点「紧急终止剪枝」取消）":
-        "Prune subprocess running (Abort Pruning to cancel)",
+    "剪枝子进程正在执行（可点「紧急终止剪枝」取消）": "Prune subprocess running (Abort Pruning to cancel)",
     "剪枝进行中": "Pruning",
     "启动失败": "Launch failed",
-    "处理中…（视文件大小约需数秒）":
-        "Processing… (seconds, depends on file size)",
-    "导出中…（构建引擎约需 1~10 分钟，取决于模型规模）":
-        "Exporting… (engine build takes 1–10 min by model size)",
+    "导出中…（构建引擎约需 1~10 分钟，取决于模型规模）": "Exporting… (engine build takes 1–10 min by model size)",
     "当前有工具任务正在执行": "A tool task is running",
-    "当前有工具任务正在执行，请等待完成后再关闭窗口":
-        "A tool task is running; wait for it before closing the window",
+    "当前有工具任务正在执行，请等待完成后再关闭窗口": "A tool task is running; wait for it before closing the window",
     "无法执行": "Cannot run",
-    "未能从源权重识别输入尺寸，可手动设置":
-        "Input size not found in weights; set it manually",
-    "模型默认": "Model default",
-    "正在读取源权重的训练输入尺寸…":
-        "Reading train input size from source weights…",
     "覆盖确认": "Overwrite confirm",
     "请先选择项目": "Select a project first",
-    "请先选择项目与训练记录（记录文件夹内需有权重文件）":
-        "Select a project & run (weights inside the run folder)",
+    "请先选择项目与训练记录（记录文件夹内需有权重文件）": "Select a project & run (weights inside the run folder)",
     "请先通过「浏览…」选择权重文件": "Pick a weights file via Browse… first",
     "请选择模型架构": "Select a model architecture",
-    "输入尺寸格式：640 或 高x宽（如 586x1920），范围 32~2048":
-        "Input size: 640 or HxW (e.g. 586x1920), range 32–2048",
-    "选择要剪枝的模型架构：按数据集类别数与输入尺寸构建预训练模型后剪枝":
-        "Architecture to prune: pretrained by dataset classes & input size",
-    "选择要处理的训练记录": "Select the training run to process",
-    "（请先选择权重文件）": "(pick a weights file first)",
-    # 算子编辑器
-    "Ctrl+S 保存：校验通过即注册，可在工作台左侧列表直接试跑":
-        "Ctrl+S saves & registers; test it from the workbench list",
+    "输入尺寸格式：640 或 高x宽（如 586x1920），范围 32~2048": "Input size: 640 or HxW (e.g. 586x1920), range 32–2048",
+    "Ctrl+S 保存：校验通过即注册，可在工作台左侧列表直接试跑": "Ctrl+S saves & registers; test it from the workbench list",
     "仅 enum 类型：选项以逗号分隔": "enum only: comma-separated options",
     "保存（Ctrl+S）": "Save (Ctrl+S)",
     "信息": "Info",
@@ -627,50 +453,29 @@ TABLE = {
     "名称": "Name",
     "实现": "Implementation",
     "导出 .xcvop…": "Export .xcvop…",
-    "小写字母开头，仅小写字母/数字/下划线，如 my_blur":
-        "Lowercase start; letters/digits/underscore, e.g. my_blur",
+    "小写字母开头，仅小写字母/数字/下划线，如 my_blur": "Lowercase start; letters/digits/underscore, e.g. my_blur",
     "必需": "Required",
     "添加": "Add",
     "编辑自定义算子": "Edit Custom Op",
     "请先保存算子再导出": "Save the op before exporting",
     "输入端口": "Input ports",
     "输出端口": "Output ports",
-    # 批量/复判对话框
     "开始批量运行": "Start Batch",
-    "渲染图 JPEG 质量（越高越清晰、占用越大）":
-        "Rendered JPEG quality (higher = clearer, larger)",
+    "渲染图 JPEG 质量（越高越清晰、占用越大）": "Rendered JPEG quality (higher = clearer, larger)",
     "回流": "Reflow",
     "回流完成": "Reflow done",
     "所选图片不存在或已失效": "Selected images missing or gone",
-    "把选中图片复制进数据集目录的「待标注」子目录：有标注的图带原标注（人工修正漏检），无标注的图带当前模型预测框（labelme 格式）":
-        "Copy selected images into the dataset's to-annotate folder: "
-        "annotated keep labels, unannotated get predicted boxes (labelme)",
     "请先在表格中选中要回流的图片": "Select images to reflow first",
-    # A/B 比对
     "保存比对结果": "Save compare result",
-    "总体优劣占比：A优 / B优 / 一致 / 未评估":
-        "Overall verdicts: A better / B better / Agree / Unevaluated",
+    "总体优劣占比：A优 / B优 / 一致 / 未评估": "Overall verdicts: A better / B better / Agree / Unevaluated",
     "比对失败": "Compare failed",
     "比对正在进行中": "Compare in progress",
-    # 复盘页
-    "复盘数据集默认为本项目的训练数据集；点此选择其他文件夹（如新一批生产图）后点「开始复盘」":
-        "Defaults to the project's training dataset; pick another folder "
-        "(e.g. new production images) then Start Review",
-    "批量推理的置信度下限（拖线调整的下限）":
-        "Confidence floor of the batch inference",
-    "拖动阈值线或键入阈值后自动重新分组，不重新推理":
-        "Drag the threshold line or type a value to regroup instantly; "
-        "never re-runs inference",
-    # 测试平台
+    "批量推理的置信度下限（拖线调整的下限）": "Confidence floor of the batch inference",
+    "拖动阈值线或键入阈值后自动重新分组，不重新推理": "Drag the threshold line or type a value to regroup instantly; never re-runs inference",
     "A/B 比对": "A/B Compare",
-    "传统算法流程批量不支持 A/B 比对（仅 AI 模型）":
-        "Flow batches do not support A/B compare (AI models only)",
+    "传统算法流程批量不支持 A/B 比对（仅 AI 模型）": "Flow batches do not support A/B compare (AI models only)",
     "复判": "Re-judge",
     "应用阈值": "Apply Threshold",
-    "当前模型未关联权重文件（无法定位模型存放文件夹）；请通过「加载模型」选择权重文件后再生成":
-        "Current model has no weights file; load weights via Load Model first",
-    "当前模型未关联训练项目（无法定位检出流程文件）；请通过「加载该项目最新模型」或权重所在项目再应用":
-        "Current model has no linked project; load its latest model first",
     "批量 GT 匹配统计失败": "Batch GT match stats failed",
     "批量推理失败": "Batch inference failed",
     "批量推理正在进行中": "Batch inference in progress",
@@ -686,118 +491,63 @@ TABLE = {
     "流程包加载失败": "Flow package load failed",
     "流程图加载失败": "Flow load failed",
     "流程缺少「读入图片」节点": "Flow lacks a Load Image node",
-    "该 JSON 为链式检出流程（模型检出后的过滤规则），会在加载对应项目的模型后自动应用，无需在此单独加载。":
-        "This JSON is a chained detection flow (post-model filters); it "
-        "applies automatically once the project's model is loaded — no need "
-        "to load it here.",
-    "该文件夹（含子文件夹）中没有图片":
-        "No images in this folder (recursive)",
-    "请先加载模型或传统算法流程，再批量运行":
-        "Load a model or classic flow before batch run",
+    "该 JSON 为链式检出流程（模型检出后的过滤规则），会在加载对应项目的模型后自动应用，无需在此单独加载。": "This JSON is a chained detection flow (post-model filters); it applies automatically once the project's model is loaded — no need to load it here.",
+    "该文件夹（含子文件夹）中没有图片": "No images in this folder (recursive)",
+    "请先加载模型或传统算法流程，再批量运行": "Load a model or classic flow before batch run",
     "请先在下拉框选择一个项目": "Select a project in the combo first",
     "请先完成一次批量推理": "Run a batch inference first",
     "请稍候": "Please wait",
     "输出目录无效": "Invalid output folder",
     "运行失败": "Run failed",
-    "选择文件夹批量推理（含检出流程），完成后可导出检出结果 JSON":
-        "Pick a folder for batch inference (with flow); export detections "
-        "afterwards",
-    # 训练平台
-    "0=自动（AdamW→1e-4；SGD→学习率字段）":
-        "0 = auto (AdamW→1e-4; SGD→lr field)",
-    "mAP/mAR：R-CNN 族为 IoU 0.10/0.25/0.50 三档平均；YOLO 族为 AP@50 与召回率；分类为 Top-1":
-        "mAP/mAR: R-CNN = mean of IoU .10/.25/.50; YOLO = AP@50 & recall; "
-        "cls = Top-1",
+    "选择文件夹批量推理（含检出流程），完成后可导出检出结果 JSON": "Pick a folder for batch inference (with flow); export detections afterwards",
+    "0=自动（AdamW→1e-4；SGD→学习率字段）": "0 = auto (AdamW→1e-4; SGD→lr field)",
     "保存失败": "Save failed",
-    "切图 tile 边长（像素，32 的倍数最佳）":
-        "Tile edge in pixels (multiples of 32 are best)",
+    "切图 tile 边长（像素，32 的倍数最佳）": "Tile edge in pixels (multiples of 32 are best)",
     "删除训练记录": "Delete Training Run",
     "删除项目": "Delete Project",
-    "勾选后通过文件选择器指定起始权重；类别需与当前数据集一致":
-        "Pick start weights via file dialog; classes must match the dataset",
-    "只呈现 6 个核心参数，档位化配置，零经验 30 秒完成":
-        "6 core params, tiered presets — 30s with zero experience",
+    "只呈现 6 个核心参数，档位化配置，零经验 30 秒完成": "6 core params, tiered presets — 30s with zero experience",
     "后台任务进行中": "Background task running",
     "展开/折叠下方全部分区": "Expand/collapse all sections below",
-    "展开完整参数表单（数据与验证 / 工业与加速）":
-        "Expand the full parameter form (data/validation, industry/accel)",
-    "工业场景优化（注意力 + 改进损失）":
-        "Industry optimization (attention + improved loss)",
-    "开发者选项：数据体检与训练前预检的阈值标准":
-        "Developer options: health check & preflight thresholds",
+    "展开完整参数表单（数据与验证 / 工业与加速）": "Expand the full parameter form (data/validation, industry/accel)",
+    "工业场景优化（注意力 + 改进损失）": "Industry optimization (attention + improved loss)",
+    "开发者选项：数据体检与训练前预检的阈值标准": "Developer options: health check & preflight thresholds",
     "打开项目失败": "Failed to open project",
-    "把 6 个核心参数恢复为打开项目时的默认值":
-        "Reset the 6 core params to project defaults",
-    "按住 Ctrl 选择 2~3 条记录后对比":
-        "Ctrl-click 2–3 runs to compare",
-    "数据体检 / 训练前预检正在进行，请稍候再关闭窗口":
-        "Health check / preflight running; close the window later",
+    "把 6 个核心参数恢复为打开项目时的默认值": "Reset the 6 core params to project defaults",
+    "按住 Ctrl 选择 2~3 条记录后对比": "Ctrl-click 2–3 runs to compare",
+    "数据体检 / 训练前预检正在进行，请稍候再关闭窗口": "Health check / preflight running; close the window later",
     "数据体检失败": "Health check failed",
     "数据集中没有可预览的图片": "No previewable images in the dataset",
     "无法创建": "Cannot create",
     "无法删除": "Cannot delete",
-    "模型默认　（未启用 resize，分类将拉伸为方形）":
-        "Model default (no resize; cls stretches to square)",
-    "正在停止（当前轮结束后保存最优权重）…":
-        "Stopping (saving best after the current epoch)…",
-    "每图候选 2000→256：工业单图目标少时几乎无精度损失，迭代更快、显存更省":
-        "2000→256 proposals per image: near-zero loss for few-object "
-        "scenes, faster and lighter",
-    "每多少轮验证一次（YOLO 家族每轮都会验证）":
-        "Validate every N epochs (YOLO validates every epoch)",
+    "正在停止（当前轮结束后保存最优权重）…": "Stopping (saving best after the current epoch)…",
+    "每图候选 2000→256：工业单图目标少时几乎无精度损失，迭代更快、显存更省": "2000→256 proposals per image: near-zero loss for few-object scenes, faster and lighter",
+    "每多少轮验证一次（YOLO 家族每轮都会验证）": "Validate every N epochs (YOLO validates every epoch)",
     "统计中…": "Scanning…",
     "统计失败": "Stats failed",
     "训练失败": "Training failed",
     "训练失败 ✘": "Training failed ✘",
     "训练完成 ✔": "Training done ✔",
-    "训练正在进行，无法关闭窗口；请先等待完成或停止训练":
-        "Training in progress; wait or stop training before closing",
-    "该算子的启用概率：每次取样独立判定是否应用":
-        "Op probability: each sample decides independently",
-    "该记录对应的训练正在进行中，无法删除":
-        "This run is training; cannot delete",
-    "连续 N 轮验证无提升则提前停止训练；0 = 关闭早停":
-        "Early stop after N validations without gain; 0 = off",
-    "验证集占整体数据的比例（为 0 时验证集复用训练集）":
-        "Validation split ratio (0 = reuse the train set)",
+    "训练正在进行，无法关闭窗口；请先等待完成或停止训练": "Training in progress; wait or stop training before closing",
+    "该算子的启用概率：每次取样独立判定是否应用": "Op probability: each sample decides independently",
+    "该记录对应的训练正在进行中，无法删除": "This run is training; cannot delete",
+    "连续 N 轮验证无提升则提前停止训练；0 = 关闭早停": "Early stop after N validations without gain; 0 = off",
+    "验证集占整体数据的比例（为 0 时验证集复用训练集）": "Validation split ratio (0 = reuse the train set)",
     "正在打开项目": "Opening project",
-    # 体检对话框
-    "分类任务：单类样本数低于该值警告":
-        "Classification: warn when a class has fewer samples",
-    "尺寸离群判定：面积偏离中位数超过 N×MAD 时提示":
-        "Size outlier: area deviates from median by N×MAD",
+    "分类任务：单类样本数低于该值警告": "Classification: warn when a class has fewer samples",
+    "尺寸离群判定：面积偏离中位数超过 N×MAD 时提示": "Size outlier: area deviates from median by N×MAD",
     "已应用": "Applied",
-    "检测/分割任务：单类实例数低于该值警告":
-        "Det/seg: warn when a class has fewer instances",
-    "疑似重复图判定：dHash 汉明距离 ≤ 该值视为高度相似":
-        "Duplicate: dHash hamming ≤ this counts as highly similar",
-    "类别不均衡判定：最小类别的实例数占整体比例低于该值时警告（默认 5%）":
-        "Class imbalance: warn when the smallest class share is below this "
-        "(default 5%)",
-    "重复图检测最多处理的图片数（大集合跳过该项保证体检速度）":
-        "Max images for duplicate detection (skipped on large sets)",
-    # 数据网格
+    "检测/分割任务：单类实例数低于该值警告": "Det/seg: warn when a class has fewer instances",
+    "疑似重复图判定：dHash 汉明距离 ≤ 该值视为高度相似": "Duplicate: dHash hamming ≤ this counts as highly similar",
+    "重复图检测最多处理的图片数（大集合跳过该项保证体检速度）": "Max images for duplicate detection (skipped on large sets)",
     "全部标签": "All labels",
     "只看 OK": "OK only",
     "只看未标注": "Unannotated only",
     "含忽略区域": "With ignore regions",
     "标签": "Label",
     "（未设置数据集目录）": "(dataset folder not set)",
-    # 参数/端口显示名（web 画布与属性面板，键=显示名）
     "结果": "result",
-    "被清除": "cleared",
-    # 流程图画布（web 页内）
-    "流程图画布": "Flow Canvas",
-    "已载入算子库：": "Op library loaded: ",
     "个传统算子": " classic ops",
-    "模型（AI）": "Models (AI)",
-    "裁图与合并": "Crop & Merge",
-    "逻辑运算": "Logic",
     "自定义算子": "Custom Ops",
-    "（无匹配算子）": "(no matching ops)",
-    "图片路径 ": "Image path ",
-    "结果": "result",
-    "被清除": "cleared",
     "CSV 文件": "CSV file",
     "IoU 阈值": "IoU",
     "JPG 质量": "JPG quality",
@@ -813,7 +563,7 @@ TABLE = {
     "保存内容": "Save content",
     "保留": "Keep",
     "保留个数 K": "Keep count K",
-    "保留区域": "Keep regions",
+    "保留区域": "Keep Region",
     "保留类别": "Keep classes",
     "保留高位": "Keep high bits",
     "内半径比": "Inner radius ratio",
@@ -821,7 +571,7 @@ TABLE = {
     "几何结果类别": "Geometry result class",
     "几何量": "Geometry quantity",
     "分块": "Tile",
-    "分类模型": "Classification model",
+    "分类模型": "Classification Model",
     "列": "column",
     "列数": "Columns",
     "前景灰度差阈值": "FG gray-diff threshold",
@@ -851,7 +601,7 @@ TABLE = {
     "对比度": "Contrast",
     "对比度上限": "Contrast max",
     "射线数": "Ray count",
-    "屏蔽区域": "Mask regions",
+    "屏蔽区域": "Mask Region",
     "序号": "Index",
     "强度": "Intensity",
     "得分下限": "Min score",
@@ -906,7 +656,6 @@ TABLE = {
     "算子/文件": "Op / file",
     "算子参数(JSON)": "Op params (JSON)",
     "算子名": "Op name",
-    "置信度": "Confidence",
     "置信度下限": "Min confidence",
     "聚合": "Aggregate",
     "背景核数": "Background kernels",
@@ -933,7 +682,6 @@ TABLE = {
     "邻域直径": "Neighborhood diameter",
     "重叠像素": "Overlap px",
     "长边下限": "Min long edge",
-    "阈值": "Threshold",
     "阻带宽度比": "Stopband ratio",
     "面积上限": "Area max",
     "面积下限": "Area min",
@@ -942,57 +690,32 @@ TABLE = {
     "高下限": "Height min",
     "高比例": "Height scale",
     "高阈值": "High threshold",
-    # 工作台/算子实验室
-    "试跑后在此显示结果——有图像输出的算子显示输出图，定位/测量/过滤等算子显示「输入+结果叠加」":
-        "Results appear here after a test run — image-output ops show the "
-        "output image; locate/measure/filter ops show input+result overlay",
     "同名算子已存在，是否覆盖？": "Op with the same name exists; overwrite?",
     "导入 .xcvop 自定义算子包": "Import an .xcvop op package",
     "已有试跑在进行，请稍候": "A test run is in progress",
-    "滚轮缩放、左键拖拽平移、双击恢复适应窗口":
-        "Wheel zoom; drag to pan; double-click to fit",
+    "滚轮缩放、左键拖拽平移、双击恢复适应窗口": "Wheel zoom; drag to pan; double-click to fit",
     "组合测试": "Chain Test",
-    "编辑所选自定义算子；选中内置算子或未选时新建":
-        "Edit the selected custom op; creates new if builtin/none",
-    "自定义算子": "Custom Ops",
+    "编辑所选自定义算子；选中内置算子或未选时新建": "Edit the selected custom op; creates new if builtin/none",
     "试跑": "Test",
     "请先加入算子": "Add ops first",
     "请先在左侧选择算子": "Select an op on the left first",
     "请先选择试跑图片": "Pick a test image first",
-    "运行组合链后，点选链中算子可在中间预览该步结果":
-        "After running the chain, click an op to preview that step",
-    "运行预览：运行失败（原因见右下角日志）":
-        "Run preview failed (see the log at bottom-right)",
-    "重新读取 platform_data/operators 下的自定义算子（热重载）":
-        "Reload custom ops from platform_data/operators (hot reload)",
-    # 闪屏/等待
-    "正在加载深度学习组件…\n首次启动约需 1~2 分钟，请耐心等待":
-        "Loading deep learning components…\nFirst start takes 1–2 minutes",
+    "运行组合链后，点选链中算子可在中间预览该步结果": "After running the chain, click an op to preview that step",
+    "重新读取 platform_data/operators 下的自定义算子（热重载）": "Reload custom ops from platform_data/operators (hot reload)",
     "正在加载…": "Loading…",
     "正在加载组件…": "Loading components…",
-    # ---- 全量双语适配（主界面卡片/训练项目窗口/创建对话框/
-    #      模型工具卡片与窗口/流程图编辑器 web/算子名/任务与模型标签/注释字） ----
-    # 主界面卡片页 + 导航 + 设置
     "标注平台": "Annotation",
-    "绘制矩形 / 多边形，自动保存 labelme json；分类模式一键归档":
-        "Rectangles / polygons with auto-saved labelme json; one-click class archiving",
-    "项目管理、数据集可视化、增强策略、参数配置与实时训练曲线":
-        "Project management, dataset visuals, augmentation policies, params & live curves",
-    "剪枝、TensorRT 加速等模型后处理工具":
-        "Post-training tools: pruning, TensorRT acceleration",
-    "加载模型推理，置信度 / IOU 实时调节，bbox 与掩码可视化":
-        "Load models and infer; live conf/IOU tuning, bbox & mask visualization",
+    "绘制矩形 / 多边形，自动保存 labelme json；分类模式一键归档": "Rectangles / polygons with auto-saved labelme json; one-click class archiving",
+    "项目管理、数据集可视化、增强策略、参数配置与实时训练曲线": "Project management, dataset visuals, augmentation policies, params & live curves",
+    "剪枝、TensorRT 加速等模型后处理工具": "Post-training tools: pruning, TensorRT acceleration",
+    "加载模型推理，置信度 / IOU 实时调节，bbox 与掩码可视化": "Load models and infer; live conf/IOU tuning, bbox & mask visualization",
     "设置": "Settings",
     "关于": "About",
-    "最近项目": "Recent Projects",
     "流程图": "Flows",
     "训练平台": "Training",
     "模型工具": "Model Tools",
-    "传统平台": "Classic",
-    # 图表（matplotlib 文本）
     "类别分布": "Class Distribution",
-    "图像尺寸分布（圆大小 = 数量）":
-        "Image Size Distribution (bubble size = count)",
+    "图像尺寸分布（圆大小 = 数量）": "Image Size Distribution (bubble size = count)",
     "宽（像素）": "Width (px)",
     "高（像素）": "Height (px)",
     "暂无数据": "No data yet",
@@ -1000,29 +723,18 @@ TABLE = {
     "背景": "background",
     "预测类别": "Predicted",
     "真实类别": "Ground Truth",
-    "已标训练": "Labeled-train",
-    "已标验证": "Labeled-val",
-    "OK训练": "OK-train",
-    "OK验证": "OK-val",
-    "统计中…": "Scanning…",
-    "请先加载模型，再打开图片或文件夹":
-        "Load a model before opening images or folders",
+    "请先加载模型，再打开图片或文件夹": "Load a model before opening images or folders",
     "置信度阈值": "Confidence",
     "IOU 阈值": "IOU",
     "刚刚": "just now",
     "分钟前": "min ago",
     "小时前": "h ago",
     "天前": "d ago",
-    "推理服务运行中": "Inference service running",
-    "推理服务": "Inference Service",
     "个模型": "models",
     "推理服务 · ": "Inference · ",
-    "打开项目「": "Opening project \"",
     "项目「": "Project \"",
-    "」打开失败：": "\" failed to open: ",
     "」启动失败：": "\" failed to launch: ",
     "XCcv 主界面": "XCcv Main Window",
-    # 任务类型 / 模型描述
     "图像分类": "Image Classification",
     "目标检测": "Object Detection",
     "实例分割": "Instance Segmentation",
@@ -1033,30 +745,21 @@ TABLE = {
     "MobileNetV3-Small 分类（轻量）": "MobileNetV3-Small classifier (light)",
     "Faster R-CNN 检测": "Faster R-CNN detector",
     "Mask R-CNN 实例分割": "Mask R-CNN segmentation",
-    "Mask R-CNN 实例分割（ResNet18 轻量）":
-        "Mask R-CNN segmentation (ResNet18 light)",
+    "Mask R-CNN 实例分割（ResNet18 轻量）": "Mask R-CNN segmentation (ResNet18 light)",
     "YOLO11n 检测（轻量）": "YOLO11n detector (light)",
     "YOLO11s 检测": "YOLO11s detector",
     "YOLO11n 分割（轻量）": "YOLO11n segmentation (light)",
     "YOLO11s 分割": "YOLO11s segmentation",
-    "PatchCore 异常检测（无监督，OK 图训练）":
-        "PatchCore anomaly (unsupervised, trains on OK images)",
+    "PatchCore 异常检测（无监督，OK 图训练）": "PatchCore anomaly (unsupervised, trains on OK images)",
     "CRNN 字符识别（OCR，行文本）": "CRNN OCR (single-line text)",
-    # 训练平台项目窗口 / 创建项目
-    "项目信息": "Project Info",
     "项目名称": "Project Name",
     "数据集路径": "Dataset Path",
     "模型储存路径": "Model Storage Path",
     "任务类型": "Task Type",
     "创建时间": "Created",
-    "保存修改": "Save Changes",
-    "数据集可视化": "Dataset Visualization",
-    "刷新统计": "Refresh Stats",
-    "数据体检": "Data Health Check",
     "基础配置": "Basic Setup",
     "数据与验证": "Data & Validation",
     "工业与加速优化": "Industry & Acceleration",
-    "训练参数": "Training Params",
     "训练轮次": "Epochs",
     "批量大小": "Batch Size",
     "学习率": "Learning Rate",
@@ -1091,7 +794,6 @@ TABLE = {
     "快速验证": "Quick Validation",
     "轮次权重": "Per-epoch Weights",
     "训练模型": "Training Model",
-    "创建项目": "Create Project",
     "选择数据集文件夹": "Choose dataset folder",
     "选择模型储存文件夹": "Choose model storage folder",
     "创建于": "Created",
@@ -1099,10 +801,7 @@ TABLE = {
     "模型：": "Model: ",
     "历史记录：": "History:",
     "暂无训练记录": "No training runs yet",
-    "完成一次训练后，记录会自动出现在这里":
-        "Finished runs appear here automatically",
-    "训练曲线": "Training Curves",
-    "训练进度": "Progress",
+    "完成一次训练后，记录会自动出现在这里": "Finished runs appear here automatically",
     "损失曲线": "Loss Curves",
     "训练损失": "Train Loss",
     "验证损失": "Val Loss",
@@ -1115,7 +814,6 @@ TABLE = {
     "开启": "on",
     "未选择": "not selected",
     "原始": "original",
-    "彩色": "Color",
     "高质量": "High Quality",
     "框/张": "boxes/img",
     "预检失败": "Preflight failed",
@@ -1142,7 +840,6 @@ TABLE = {
     "本次生效：": "Applied this time: ",
     "（随增强策略 resize 设置）": "(follows augmentation resize)",
     "模型默认尺寸": "Model default size",
-    "未启用 resize　分类将拉伸为方形": "resize off; cls stretches to square",
     "左右镜像，标注同步翻转": "Mirror left-right; labels flip in sync",
     "上下镜像，标注同步翻转": "Mirror top-bottom; labels flip in sync",
     "在 ±max_delta 内随机偏移亮度": "Random brightness within ±max_delta",
@@ -1151,44 +848,23 @@ TABLE = {
     "模拟传感器噪声": "Simulate sensor noise",
     "模拟失焦": "Simulate defocus",
     "模拟遮挡与反光": "Simulate occlusion & glare",
-    "拉伸至设定的宽×高；训练输入尺寸与这里统一":
-        "Stretch to set W×H; matches the train input size",
-    "按目标宽高比裁剪；作为旋转算子的兜底":
-        "Crop to target aspect; fallback for rotation",
-    "工件朝向增强；长宽比不一致时须配随机裁剪兜底，见下方守卫说明":
-        "Part-orientation augment; needs random-crop fallback when aspect "
-        "ratios differ (see guard note)",
-    "每多少轮验证一次（YOLO 家族每轮都会验证）":
-        "Validate every N epochs (YOLO validates every epoch)",
-    "连续 N 轮验证无提升则提前停止训练；0 = 关闭早停":
-        "Early stop after N validations without gain; 0 = off",
-    "每轮保存（": "Per-epoch save (",
+    "拉伸至设定的宽×高；训练输入尺寸与这里统一": "Stretch to set W×H; matches the train input size",
+    "按目标宽高比裁剪；作为旋转算子的兜底": "Crop to target aspect; fallback for rotation",
+    "工件朝向增强；长宽比不一致时须配随机裁剪兜底，见下方守卫说明": "Part-orientation augment; needs random-crop fallback when aspect ratios differ (see guard note)",
     "每轮重复学习": "Repeat per epoch",
     "训练中…": "Training…",
     "已取消训练": "Training cancelled",
-    "训练完成 ✔": "Training done ✔",
-    "训练失败 ✘": "Training failed ✘",
-    "最优验证 Top-1：": "Best val Top-1: ",
-    "最终验证 Top-1：": "Final val Top-1: ",
     "确定删除该条训练记录吗？": "Delete this training run?",
-    "确定删除项目「": "Delete project \"",
     "训练记录已删除": "Run deleted",
-    "无法开始训练": "Cannot Start Training",
     "读取数据集失败：": "Failed to read dataset: ",
     "数据体检报告": "Data Health Report",
-    "数据体检失败": "Health check failed",
-    "数据体检中…（大集合的重复图检测可能稍慢）":
-        "Health check running… (duplicate scan may take a while)",
+    "数据体检中…（大集合的重复图检测可能稍慢）": "Health check running… (duplicate scan may take a while)",
     "数据体检正在进行中，请稍候…": "Health check in progress…",
     "训练前预检": "Preflight",
-    "训练前预检中（数据体检 + 参数检查）…":
-        "Preflight running (health check + params)…",
-    "数据体检 / 训练前预检正在进行，请稍候再关闭窗口":
-        "Health check / preflight running; close the window later",
+    "训练前预检中（数据体检 + 参数检查）…": "Preflight running (health check + params)…",
     "最多选择 3 条同时对比": "Up to 3 runs can be compared",
     "请先选择 2~3 条已完成的训练记录": "Select 2–3 finished runs first",
     "暂无内容": "Nothing yet",
-    # 数据网格
     "已标注": "annotated",
     "已审无缺陷": "reviewed OK",
     "未标注": "unannotated",
@@ -1198,18 +874,12 @@ TABLE = {
     "显示": "showing",
     "/ 共": "/ of",
     "扫描失败：": "Scan failed: ",
-    # 体检对话框
     "一键应用": "One-click Apply",
     "建议：": "Suggestions: ",
     "未发现问题": "No issues found",
     "已应用的参数修改": "Applied param changes",
-    "分类单类样本 < ": "cls min samples < ",
-    "检测/分割单类实例 < ": "det/seg min instances < ",
     "尺寸离群 MAD 倍数": "Size outlier MAD ×",
-    "类别不均衡：最小类占比 < ": "Class imbalance: min share < ",
-    "重复图汉明距离 ≤ ": "Duplicate hamming ≤ ",
     "重复图检测上限（张）": "Duplicate scan cap (imgs)",
-    # 模型工具
     "模型剪枝": "Model Pruning",
     "模型加速（TensorRT / OpenVINO）": "Model Acceleration (TensorRT / OpenVINO)",
     "加速导出（TensorRT / OpenVINO）": "Accelerated export (TensorRT / OpenVINO)",
@@ -1225,18 +895,11 @@ TABLE = {
     "缺陷生成": "Defect Generation",
     "点击打开窗口 →": "Click to open →",
     "敬请期待": "Coming soon",
-    "结构化通道剪枝：压缩参数量、提升推理速度；剪后副本可在测试平台与原模型直接对比":
-        "Structured channel pruning: fewer params, faster inference; the "
-        "pruned copy compares head-to-head in Testing",
-    "导出 TensorRT / OpenVINO 加速模型，产线推理提速；支持分类 / YOLO / Mask R-CNN，单文件 .engine / .ovir":
-        "Export TensorRT / OpenVINO accelerated models for production "
-        "speedups; cls/YOLO/Mask R-CNN, single .engine / .ovir",
-    "DefectAugmentStudio：在背景板上合成缺陷样本（抠图/融合/批量），扩充训练集":
-        "DefectAugmentStudio: composites defect samples onto boards "
-        "(cutout/blend/batch) to expand the training set",
+    "结构化通道剪枝：压缩参数量、提升推理速度；剪后副本可在测试平台与原模型直接对比": "Structured channel pruning: fewer params, faster inference; the pruned copy compares head-to-head in Testing",
+    "导出 TensorRT / OpenVINO 加速模型，产线推理提速；支持分类 / YOLO / Mask R-CNN，单文件 .engine / .ovir": "Export TensorRT / OpenVINO accelerated models for production speedups; cls/YOLO/Mask R-CNN, single .engine / .ovir",
+    "DefectAugmentStudio：在背景板上合成缺陷样本（抠图/融合/批量），扩充训练集": "DefectAugmentStudio: composites defect samples onto boards (cutout/blend/batch) to expand the training set",
     "源权重": "Source Weights",
     "执行剪枝": "Prune",
-    "执行操作": "Run",
     "保存结果": "Save Result",
     "模型架构": "Architecture",
     "剪枝比例": "Prune Ratio",
@@ -1244,7 +907,6 @@ TABLE = {
     "选择权重文件": "Select weights file",
     "选择要加速的权重文件": "Weights to accelerate",
     "项目（来自训练平台）": "Project (from Training)",
-    "选择要处理的训练记录": "Training run to process",
     "模型档案：": "Model profile: ",
     "数据指纹": "Data fingerprint",
     "依赖锁": "Dependency lock",
@@ -1262,23 +924,15 @@ TABLE = {
     "完成：": "Done: ",
     "生成中…（": "Generating… (",
     "剪枝中…（ratio=": "Pruning… (ratio=",
-    # 部署平台模型加载 / 推理服务
     "选择模型 / 流程包": "Choose model / flow package",
-    "权重 (*.pt *.engine)": "Weights (*.pt *.engine)",
     "已加载": "Loaded ",
     "服务上暂无已加载模型/流程": "No models/flows loaded on the service",
     "服务返回": "Service returned",
     "流程": "Flow",
     "无 GPU 信息": "No GPU info",
-    "显示灵动岛": "Show Island",
     "XCcv 部署平台": "XCcv Deployment",
-    "启动/停止推理服务，GPU 与接口一览；桌面灵动岛常驻屏幕顶部":
-        "Start/stop the inference service; GPU & API overview; desktop Island",
-    "把 .pt/.engine 模型或 .xvap/.json 流程包加载为常驻 API，多 API 并行":
-        "Load .pt/.engine models or .xvap/.json packages as resident APIs",
-    "运行 C# Demo（WinForms）：加载模型→推理→直接查看接口返回的 JSON 原文":
-        "Run the C# demo (WinForms): load → infer → view raw JSON",
-    # 流程图平台（Qt 侧）
+    "启动/停止推理服务，GPU 与接口一览；桌面灵动岛常驻屏幕顶部": "Start/stop the inference service; GPU & API overview; desktop Island",
+    "把 .pt/.engine 模型或 .xvap/.json 流程包加载为常驻 API，多 API 并行": "Load .pt/.engine models or .xvap/.json packages as resident APIs",
     "原始检出": "Raw detections",
     "→ 流程过滤后": "→ after flow filter",
     "检出结果": "Detections",
@@ -1294,32 +948,18 @@ TABLE = {
     "选择模型目录（流程所在位置）": "Choose model folder (flow location)",
     "请先选择数据路径": "Choose the data folder first",
     "图片文件夹下没有图片": "No images under that folder",
-    # 流程图编辑器（web）
-    "XCcv 流程图画布": "XCcv Flow Canvas",
     "新建": "New",
     "打开": "Open",
     "打包 .xvap": "Package .xvap",
     "运行日志": "Run Log",
-    "搜索节点…": "Search nodes…",
     "从模板创建": "From Template",
-    "保存 JSON": "Save JSON",
-    "运行预览": "Run Preview",
-    "适配画布": "Fit View",
-    "新建或打开流程后开始编辑": "Create or open a flow to start editing",
     "AI 算子": "AI Ops",
     "传统算子": "Classic Ops",
     "通用算子": "Common Ops",
     "节点属性": "Node Properties",
     "节点 ": "Nodes: ",
     "完成": "Done",
-    "（未选择）": "(not selected)",
-    "选择模型文件…": "Choose model file…",
-    "已打开 ": "Opened ",
-    "预览已更新": "Preview updated",
     "运行完成": "Run finished",
-    "输入": "Input",
-    "已打开 classflow.json": "Opened classflow.json",
-    # 算子分类
     "图像源": "Image Source",
     "预处理": "Preprocess",
     "检出过滤": "Detection Filter",
@@ -1329,7 +969,6 @@ TABLE = {
     "输出": "Output",
     "自定义": "Custom",
     "通用": "Common",
-    # 算子显示名（registry/flow catalog）
     "读入图片": "Load Image",
     "检出源": "Detection Source",
     "输入图像": "Input Image",
@@ -1338,8 +977,6 @@ TABLE = {
     "位平面": "Bit Plane",
     "亮度对比度": "Brightness & Contrast",
     "Canny 边缘检测": "Canny Edge",
-    "CLANE 自适应直方图均衡": "CLAHE",
-    "FFT 域域滤波": "FFT Filter",
     "平场校正": "Flat-field Correction",
     "Gamma 校正": "Gamma Correction",
     "高斯模糊": "Gaussian Blur",
@@ -1352,8 +989,6 @@ TABLE = {
     "面积过滤": "Area Filter",
     "掩码面积过滤": "Mask Area Filter",
     "数量判定": "Count Judge",
-    "屏蔽区域": "Mask Region",
-    "保留区域": "Keep Region",
     "类别过滤": "Class Filter",
     "标签修改": "Label Edit",
     "重叠过滤": "Overlap Filter",
@@ -1364,7 +999,6 @@ TABLE = {
     "灰度差过滤": "Gray-diff Filter",
     "目标检测模型": "Object Detection Model",
     "实例分割模型": "Instance Segmentation Model",
-    "分类模型": "Classification Model",
     "二级分类复判": "Cascade Classifier",
     "检出转测量": "Dets to Measure",
     "几何转归正矩阵": "Geometry to Matrix",
@@ -1384,25 +1018,18 @@ TABLE = {
     "布尔运算": "Boolean Ops",
     "距离测量": "Distance Measure",
     "角度测量": "Angle Measure",
-    "保存结果": "Save Result",
     "输出结果": "Output Result",
     "保存图像": "Save Image",
     "保存表格": "Save Table",
-    # 工作台
-    "组合链：": "Chain: ",
     "单算子试跑：": "Single-op test: ",
-    "试跑": "Test",
     "图像列表": "Image List",
-    "图像源": "Image Source",
     "逐图结果": "Per-image Result",
     "输入+结果叠加": "Input + result overlay",
     "输出+结果叠加": "Output + result overlay",
-    "输入图（结果为数值，见右下角日志）":
-        "Input image (numeric result; see log)",
+    "输入图（结果为数值，见右下角日志）": "Input image (numeric result; see log)",
     "无预览": "No preview",
     "尚未运行": "Not run yet",
-    "无图像可预览（结果见右下角日志）":
-        "No image to preview (see log)",
+    "无图像可预览（结果见右下角日志）": "No image to preview (see log)",
     "选择试跑图片": "Pick test image",
     "导入自定义算子": "Import Custom Op",
     "几何": "Geometry",
@@ -1416,7 +1043,7 @@ TABLE = {
     "个自定义算子": " custom op(s)",
     "张": " img(s)",
     "张图片": " images",
-    "张样本": " images",
+    "张样本": "images",
     "条": " item(s)",
     "遍": " pass(es)",
     "轮": " epochs",
@@ -1447,11 +1074,7 @@ TABLE = {
     "已推荐": "Recommended",
     "已恢复默认参数": "Defaults restored",
     "全部折叠": "Collapse All",
-    "已套用预设「": "Preset applied: \"",
-    "」，并联动智能推荐 ": "\" + ",
-    "项 recommended": " item(s)",
     "，并联动智能推荐 ": " + ",
-    "项智能推荐": " item(s)",
     "⚠ 网络输入尺寸 >960：训练显存占用显著上升，": "⚠ Net input >960: training VRAM rises significantly; ",
     "请确认显卡预算（或降低该值 / 开启 AMP 与梯度检查点）": "check GPU budget (or lower it / enable AMP and gradient checkpointing)",
     "P2 小目标头：显存约 ×2，建议减小批量": "P2 small-object head: ~2x VRAM, reduce batch size",
@@ -1467,7 +1090,6 @@ TABLE = {
     "仍要直接开始训练吗？": "Start training anyway?",
     "启用随机裁剪（100%）并开始": "Enable random crop (100%) and start",
     "设为 100% 并开始": "Set to 100% and start",
-    "已启用随机裁剪兜底（宽高比 ": "Random-crop fallback enabled (aspect ",
     "概率 100%）": ", prob 100%)",
     "继续训练": ", continuing training",
     "「随机裁剪」作为旋转兜底时启用概率必须为 100%，\n否则部分样本旋转后长宽比不一致，训练输入形状混乱。": "When random crop backs up rotation its probability must be 100%;\notherwise rotated samples keep inconsistent aspect ratios and training inputs become irregular.",
@@ -1510,15 +1132,7 @@ TABLE = {
     "选择预览样图": "Select preview sample image",
     "预览：原始检出": "Preview: raw dets",
     "打包前校验未通过（不产出坏包）：": "Pre-package validation failed (no broken package is produced):",
-    "当前流程：": "Current flow: ",
     "读取失败：": "Read failed: ",
-    "流程文件无法读取：": "Flow file cannot be read: ",
-    "创建流程图（选择保存位置并命名）": "Create flow (choose location and name)",
-    "已创建空白流程": "Blank flow created",
-    "已从 .xvap 载入，内嵌模型释放到 流程模型/ 文件夹": "Loaded from .xvap; embedded models extracted to 流程模型/",
-    "流程中没有已选择权重文件的模型节点。": "No model node has a weight file selected.",
-    "请先「编辑流程图」，在模型节点属性中浏览选择权重。": "Open the editor and pick weights in the model node properties.",
-    "选择运行图片": "Select run image",
     "图片 (*.jpg *.jpeg *.png *.bmp *.webp)": "Images (*.jpg *.jpeg *.png *.bmp *.webp)",
     "流程过滤后": "after flow",
     "参数：": "Parameters:",
@@ -1539,12 +1153,10 @@ TABLE = {
     "写入流程文件失败：": "Failed to write flow file: ",
     "流程图模板已生成：": "Flow template generated: ",
     "启用维度": "enabled dims",
-    "流程图模板已生成，可在流程图平台打开使用": "Flow template generated; open it in the Flow platform",
     "当前模型未关联训练项目（无法定位检出流程文件）；": "Current model is not tied to a training project (flow file not located); ",
     "请通过「加载该项目最新模型」或权重所在项目再应用": "apply via \"Load latest model of the project\" or from the weights' project",
     "写入检出流程失败：": "Failed to write detection flow: ",
     "默认检出阈值已应用：": "Default detection threshold applied: ",
-    "已应用为项目默认检出": "Applied as project default detection",
     "选择批量推理的图片文件夹（含子文件夹）": "Select folder for batch inference (with subfolders)",
     "选择输出目录": "Select output directory",
     "选择图片文件夹": "Select image folder",
@@ -1557,7 +1169,6 @@ TABLE = {
     "已保存：": "Saved: ",
     "已存在，重新生成将覆盖它。继续吗？": "already exists; regenerating overwrites it. Continue?",
     "已存在，重新剪枝将覆盖它。继续吗？": "already exists; re-pruning overwrites it. Continue?",
-    "已存在，重新执行将覆盖它。继续吗？": "already exists; re-running overwrites it. Continue?",
     "已存在，重新导出将覆盖它。继续吗？": "already exists; re-exporting overwrites it. Continue?",
     "未找到权重文件：": "Weights file not found: ",
     "剪枝子进程仍在执行。终止剪枝并关闭窗口吗？": "The pruning subprocess is still running. Kill pruning and close?",
@@ -1582,7 +1193,7 @@ TABLE = {
     "主题保存后立即生效；语言保存后各窗口自动切换（主界面即时重建，平台窗口自动重建）。": "Theme applies immediately; language switches every window automatically (home rebuilds in place, platform windows rebuild).",
     "未找到本地文档（docs/使用文档.md）。": "Local document not found (docs/使用文档.md).",
     "接口契约见部署平台页提示。": "See the Deployment page for the API contract.",
-    "零基础工业视觉模型训练平台：": "Zero-to-hero industrial vision training platform:",
+    "零基础工业视觉平台：": "Zero-to-hero industrial vision platform:",
     "标注 → 训练 → 测试 → 部署（C# 上位机 HTTP API）": "Annotate → Train → Test → Deploy (C# client over HTTP API)",
     "打开项目": "Open project",
     "无法连接推理服务（服务可能未运行或刚退出）。": "Cannot reach the inference service (not running or just exited).",
@@ -1601,7 +1212,6 @@ TABLE = {
     "导入失败：": "Import failed: ",
     "以下文件未加载：": "These files failed to load:",
     "运行中…": "running…",
-    "运行预览：试跑后在此显示结果——有图像输出的算子显示输出图，定位/测量/过滤等算子显示「输入+结果叠加」": "Run preview: results appear here after a test run — image-output ops show the output image; locate/measure/filter ops show \"input + result overlay\"",
     "该节点未执行（上游失败被跳过，原因见右下角日志）": "Node not executed (skipped after an upstream failure; see log)",
     "运行失败（原因见右下角日志）": "Run failed (reason in the log at bottom-right)",
     "输出图像": "Output image",
@@ -1625,24 +1235,6 @@ TABLE = {
     "（如新一批生产图）后点「开始复盘」": "(e.g. a new production batch), then click Start Review",
     "选择复盘数据集文件夹": "Select review dataset folder",
     "按数据集规模与硬件给出保守建议（冻结骨干 / 工业优化 / 增强概率等）；\n应用后写回本表单并在状态栏说明理由，仍可手动调整": "Conservative suggestions from dataset size and hardware (frozen backbone / industrial opt / augment probabilities, etc.);\napplied into this form with reasons in the status bar; still hand-tunable",
-    "每轮重复学习次数：每个 epoch 中训练集被学习的遍数；\n增强策略按随机概率（约 50%）启用，与该值无关——\n设为 1 且启用增强时，训练中也会随机增强": "Times the training set is learned per epoch;\naugmentation uses its own random probabilities (~50%) regardless —\nwith 1 and augmentation on, samples are still augmented randomly",
-    "批量大小：检测/分割推荐 2~4（大分辨率下平台会按显存预算自动下调，\n必要时启用梯度检查点保证不 OOM）；分类推荐 16~32。\n建议使用默认批量大小以获得最佳性能": "Batch size: 2~4 for detection/segmentation (auto-lowered by VRAM budget on large inputs,\ngradient checkpointing when needed); 16~32 for classification.\nKeep the default for best performance",
-    "训练代数：工业小数据集建议 12~30；\n需要更多学习次数时优先调大「每轮重复学习次数」而不是代数": "Epochs: 12~30 for small industrial datasets;\nto learn more, raise \"repeats per epoch\" before raising epochs",
-    "选择模型时自动带入推荐值：YOLO 0.01 / R-CNN 0.005 / 分类 0.001；\n从已有权重继续训练（迁移学习）时建议调低为推荐值的 1/5~1/10": "Recommended values auto-fill per model: YOLO 0.01 / R-CNN 0.005 / cls 0.001;\nwhen fine-tuning from weights, lower to 1/5~1/10 of the recommendation",
-    "针对工业缺陷检测的模型与损失改进（详见 docs/工业优化说明.md）；\n关闭即为基线模型，便于消融对照": "Model and loss improvements for industrial defect detection (see docs/工业优化说明.md);\noff = baseline model for ablation",
-    "冻结预训练骨干，只训练分类头/检测头与工业模块（CBAM/ECA/DCN 仍参与训练）；\n每轮迭代提速约 40~60%，小数据集精度通常持平；\n领域差距极大（红外/医学等）时精度可能受限，可关闭回退；\n未使用预训练权重时该选项自动忽略": "Freezes the pretrained backbone; only heads and industrial modules (CBAM/ECA/DCN) train;\n~40-60% faster per epoch, accuracy usually holds on small datasets;\nwith extreme domain gaps (infrared/medical) accuracy may suffer — turn off to fall back;\nignored when no pretrained weights are used",
-    "掩码头 4 层 256 通道 → 2 层 128 通道：掩码分支更快、更省显存；\n工业缺陷不需要像素级细腻边缘时几乎无精度损失，可随时关闭回退": "Mask head 4-layer 256ch → 2-layer 128ch: faster mask branch, less VRAM;\nnear-zero accuracy loss when pixel-fine edges are not needed; toggle off anytime",
-    "锚框金字塔底径=入网短边/80（默认 32 针对大目标设计，\n工业小缺陷与最小锚 IoU 过低会导致 RPN 正样本稀少）；\n小目标数据集建议开启；切图训练时按 tile 边长取底径": "Anchor pyramid base = net short side / 80 (default 32 targets large objects;\ntiny defects score too low IoU vs the smallest anchor and starve RPN positives);\nrecommended for small-object datasets; with tiling, base follows the tile edge",
-    "slim 头：FPN 64 通道+两层 256 FC+4×64 掩码头（约 12.5M 参数），\n可加载 mmdet 预训练权重；\n显存占用约为标准头一半，小数据集收敛更快。仅在使用 maskrcnn18 时生效": "slim head: FPN 64ch + two 256 FC + 4×64 mask head (~12.5M params),\nloads mmdet pretrained weights;\nabout half the VRAM of the standard head, converges faster on small data. maskrcnn18 only",
-    "在所选 YOLO 模型（n/s，检测/分割）上增加 stride 4 的第四检测层，\n面向短边 ≤8px 的微小缺陷；骨干/颈部/原检测分支继承官方预训练，\n仅新增的 P2 分支从头学习，建议适当增加训练轮次；\n显存约为普通模型的 2 倍（1920 输入 n-seg 批量 4 约 13 GiB），\n显存不足请减小批量；训练产物自带结构，测试/部署无需再勾选；\n迁移学习/从剪枝模型继续训练时沿用起始权重的结构，本开关不生效。\nR-CNN 与分类模型忽略该选项": "Adds a stride-4 fourth detection layer to the chosen YOLO (n/s, det/seg)\nfor defects ≤8px on the short side; backbone/neck/original heads inherit official pretrain,\nonly the new P2 branch trains from scratch — consider more epochs;\n~2x VRAM of the normal model (1920 input n-seg batch 4 ≈ 13 GiB),\nreduce batch if VRAM is tight; the structure ships inside the weights — testing/deployment need no extra flag;\nignored when transferring from weights that already define the structure.\nR-CNN and classification ignore it",
-    "TF32：Ampere 及以上 NVIDIA 显卡对 FP32 计算零成本加速（约 1.5~2 倍）；\ncuDNN 自动调优：固定输入尺寸训练时自动搜索并缓存最优卷积算法（约 1.1~1.3 倍）；\n无 GPU 或较老显卡时不生效，可放心保持开启": "TF32: zero-cost FP32 speedup on Ampere+ NVIDIA GPUs (~1.5-2x);\ncuDNN autotune: searches and caches best conv algorithms for fixed-size training (~1.1-1.3x);\nno-op without a modern GPU — safe to leave on",
-    "每次训练共用「模型储存路径\\epoch_weights」文件夹，逐轮保存权重：\n训练开始时清空旧训练的轮次权重（覆盖式，只占最近一次训练的空间）；\n轮次权重可在测试平台直接加载对比": "All runs share \\epoch_weights, saving weights each epoch:\ncleared at each training start (only the latest run occupies space);\nepoch weights load directly in Testing for comparison",
-    "把原图按滑窗切成 tile 训练：小目标占画面比例更大、更易学到；\n背景 tile 按 15% 保留、10% 原图整图混入、验证集始终整图评估；\n**推理必须配合分块**：测试平台「4K 大图分块推理」或服务 tiled=true\n（与两段式缩放互斥使用更清晰：切图训练时不建议再设网络输入尺寸）": "Slices originals into tiles for training: small objects occupy a larger fraction and learn better;\n15% of background tiles kept, 10% full originals mixed in, validation always full-image;\n**Inference must tile too**: Testing's \"4K tiled inference\" or service tiled=true\n(with two-stage scaling it is clearer to pick one — avoid setting net input size together)",
-    "数据集中「OK / 良品 / 正常 / 合格 / 负样本 / 背景」等文件夹里的\n未标注图片会作为纯背景样本参与训练与验证（默认开启）：\n模型学到「这些图上什么都不该检出」，直接压低误检率；\n训练日志与历史记录会给出负样本张数与 OK 图误检率指标；\n标注图划分不受影响；负样本图数超过标注图数时会自动抽样到 1:1": "Unannotated images in OK/良品/正常/合格/负样本/背景-style folders\njoin training and validation as pure background (on by default):\nthe model learns \"nothing should fire here\", directly cutting false alarms;\nlogs and run history report negative counts and OK-image FP rate;\nlabeled splits unchanged; negatives are down-sampled to 1:1 when they outnumber labeled images",
-    "开启后训练读图统一转灰度（复制 3 通道，骨干零改动），\n推理/部署侧按权重内记录自动同口径转灰；\n适合颜色不携带判别信息、打光颜色易漂移的工业场景；\n对检测/分割/分类家族生效（YOLO 推理侧加速导出暂不透传该标记）": "Training reads images as grayscale (3-channel copy, backbone untouched),\ninference/deployment auto-grayscales from the flag stored in the weights;\nsuited to scenes where color carries no signal or lighting color drifts;\nworks for det/seg/cls (YOLO export-accelerated inference does not pass the flag yet)",
-    "开启后固定全部随机种子并启用确定性算法（CUBLAS_WORKSPACE_CONFIG\n:4096:8 + torch.use_deterministic_algorithms）：同机同种子同依赖\n版本两次训练指标一致，run_manifest.json 标记 deterministic=true；\n代价：训练速度下降、个别算子不支持确定性实现时降级告警（不中断）": "Fixes all seeds and enables deterministic algorithms (CUBLAS_WORKSPACE_CONFIG\n:4096:8 + torch.use_deterministic_algorithms): same machine/seed/deps give\nidentical metrics across runs; run_manifest.json marks deterministic=true;\ncost: slower training, degraded-op warnings (non-blocking) when an op lacks a deterministic kernel",
-    "两段式缩放（可选，默认 0=跟随增强画布=现状）：\n显式设 32 的倍数且小于画布短边时启用——画布增强保持画布口径，\n入网前按比例缩到该尺寸（小目标占画面比例更大、显存更省）；\n仅 R-CNN 家族生效；推理侧请配合测试平台「4K 大图分块推理」\n或服务 tiled=true（与切图训练配对使用效果最佳）": "Two-stage scaling (optional; 0 = follow the augment canvas = status quo):\nset a multiple of 32 below the canvas short side to enable — canvas augmentation keeps canvas scale,\nthen scales to this size before the network (small objects relatively larger, less VRAM);\nR-CNN family only; pair with Testing's \"4K tiled inference\"\nor service tiled=true (best with tiled training)",
-    "OK 负样本：": "OK negatives: ",
     "OK 负样本 ": "OK negatives ",
     "__ignore__ ": "__ignore__ ",
     "类别 ": "Classes ",
@@ -1650,17 +1242,12 @@ TABLE = {
     "分类单类样本 <": "Cls min per-class samples <",
     "检测/分割单类实例 <": "Det/seg min per-class instances <",
     "重复图汉明距离 ≤": "Duplicate dHash hamming ≤",
-    "检查类别不均衡、样本过少、验证集类别缺失、疑似重复图、尺寸离群等；\n结果仅分「提示 / 警告」两档，不会阻止训练；阈值可在右上角 ⚙ 开发者选项调整": "Checks class imbalance, tiny classes, missing val classes, near-duplicates, size outliers, etc.;\nfindings are hint/warning only and never block training; thresholds in ⚙ Developer options (top-right)",
-    "训练集占整体数据的比例。与验证集比例之和可以大于 100%：\n此时验证集从整体数据抽出后，训练集仍按占比从整体抽取（允许重叠），\n例如 训练集 100% + 验证集 20%（稀缺缺陷类别场景，验证集为训练集子集）": "Training share of all data. Train+val may exceed 100%:\nval is drawn from all data first, then the train split samples the whole (overlap allowed),\ne.g. train 100% + val 20% (rare-defect case; val is a subset of train)",
     "30 轮 · 冻结骨干": "30 epochs · frozen backbone",
     "小样本快速出结果": "Quick results on small samples",
     "100 轮 · 工业优化": "100 epochs · industrial opt",
     "精度与速度兼顾": "Balances accuracy and speed",
     "300 轮 · 全量加速": "300 epochs · full speed-ups",
     "追求最佳精度，耗时更长": "Best accuracy, longer runtime",
-    "训练模型 ": "Model ",
-    "训练设备 ": "Device ",
-    "训练轮次 ": "Epochs ",
     "批量大小 ": "Batch ",
     "学习率 ": "LR ",
     "输入尺寸 ": "Input size ",
@@ -1672,21 +1259,13 @@ TABLE = {
     "在设定比例区间内随机缩放": "Random scale within the set range",
     "生成中…（{model}，扫描数据集类别后预剪枝，视模型规模约需数秒到数分钟）": "Generating… ({model}; scans dataset classes before pre-pruning; seconds to minutes by model size)",
     "剪枝中…（ratio={r}，独立子进程执行；追踪依赖图为重负载阶段，可随时紧急终止）": "Pruning… (ratio={r}; separate subprocess; dependency tracing is the heavy stage — kill anytime)",
-    "模型与流程 (*.pt *.engine *.xvap *.json);;流程包 (*.xvap *.json);;所有文件 (*)": "Models & flows (*.pt *.engine *.xvap *.json);;Flow packages (*.xvap *.json);;All files (*)",
     "图片质量": "Image quality",
-    "「导出 JSON」与「保存渲染图片」至少勾选一项，否则批量运行没有产出": "Check at least one of \"Export JSON\" / \"Save rendered images\" — otherwise a batch run produces nothing",
     "请选择有效的图片文件夹": "Pick a valid image folder",
-    "工程优化": "Engineering optimization",
-    "选中类别后，画布与列表只显示该目标": "After picking a class, canvas and list show only that class",
-    "结果显示标签": "Show labels",
-    "整图缩到模型输入会把小目标缩没；分块推理保持模型原生口径逐块检出后合并去重（同类 NMS）。小图自动回退整图推理；分类任务不适用。\n与训练平台「切图训练」配对使用效果最佳。": "Downscaling a whole image shrinks small targets away; tiled inference keeps native scale per tile then merges with per-class NMS. Small images fall back to full-frame; not for classification.\nPairs best with the training platform's tiled training.",
-    "整体优劣占比：A优 / B优 / 一致 / 未评估": "Overall verdict share: A / B / equal / unjudged",
     "（无）": "(none)",
     "失败原因：": "Failure reason: ",
     "已打开": "Opened",
     "已启用随机裁剪兜底（宽高比": "Random-crop fallback enabled (aspect",
     "项": "item(s)",
-    "种样本": " ratio(s)",
     "说明：模型在服务进程内加载，接口不返回权重文件；每个已加载模型/流程是一个可并行的 API（按 id 寻址）。流程包内嵌的 AI 模型在首次推理时自动加载并常驻复用。输出为统一检出 JSON（schema_version=1）。": "Note: models load inside the service process; the API never returns weight files. Each loaded model/flow is a parallel API addressed by id. AI models embedded in flow packages auto-load on first inference and stay resident. Output is unified detection JSON (schema_version=1).",
     "图片数量": "Images",
     "扫描失败": "scan failed",
@@ -1713,7 +1292,6 @@ TABLE = {
     "跳过已有同名 JSON 的图片": "Skip images that already have a same-name JSON",
     "选择模型与文件夹后点「开始」": "Pick a model and a folder, then click Start",
     "取消中…（当前图完成后停止）": "Cancelling… (stops after the current image)",
-    "已重新载入流程": "Flow reloaded",
     ".pt / .engine 权重": ".pt / .engine weights",
     ".pt / .engine 权重（检测/分割/分类均可）": ".pt / .engine weights (det/seg/cls all fine)",
     "0 = 不去重；分块重叠推理建议 0.5": "0 = no dedup; 0.5 recommended for tiled overlap inference",
@@ -1728,7 +1306,6 @@ TABLE = {
     "0=最低位（噪声多），7=最高位（主体轮廓）": "0 = lowest bit (noisy), 7 = highest bit (main contour)",
     "1 = Scharr（小核高精度）": "1 = Scharr (small kernel, high precision)",
     "<1 提亮暗部；>1 压暗；1=不变": "<1 brightens shadows; >1 darkens; 1 = unchanged",
-    ">0 时启用滞回：触发需超阈+回差，保持只需不跌破阈-回差（防抖动）": ">0 enables hysteresis: trigger needs threshold+hysteresis, hold until below threshold−hysteresis (anti-jitter)",
     "CLAHE 自适应直方图均衡": "CLAHE (Adaptive Histogram Equalization)",
     "CLAHE 自适应直方图均衡：增强低对比度缺陷。": "CLAHE: enhances low-contrast defects.",
     "Canny 边缘检测。": "Canny edge detection.",
@@ -1756,7 +1333,6 @@ TABLE = {
     "mask 面积过滤（旧链 mask_area 的薄委托）；无掩码时不过滤。": "mask area filter (thin wrapper of legacy mask_area); no filtering without masks.",
     "tileGridSize 边长": "tileGridSize edge length",
     "vertical=找水平线；horizontal=找竖直线": "vertical = find horizontal lines; horizontal = find vertical lines",
-    "vertical=逐列竖扫（找水平线）；horizontal=逐行横扫（找竖直线）": "vertical = column-wise scan (horizontal lines); horizontal = row-wise scan (vertical lines)",
     "x1,y1,x2,y2 像素坐标（必填）": "x1,y1,x2,y2 pixel coords (required)",
     "x1,y1,x2,y2 像素坐标；留空=全图": "x1,y1,x2,y2 pixel coords; empty = full image",
     "x1,y1,x2,y2 像素坐标；留空=全图（大图慢）": "x1,y1,x2,y2 pixel coords; empty = full image (slow on large images)",
@@ -1808,12 +1384,6 @@ TABLE = {
     "同心卡尺数量（越多越稳、越慢）": "concentric caliper count (more = stabler, slower)",
     "否 = 不同类别的重叠框也只留一个": "off = overlapping boxes of different classes also merge to one",
     "图像2": "image 2",
-    "图像3": "image 3",
-    "图像4": "image 4",
-    "图像5": "image 5",
-    "图像6": "image 6",
-    "图像7": "image 7",
-    "图像8": "image 8",
     "圆/旋转矩形/多边形结果生成原图尺寸掩码": "circle/rotated-rect/polygon results generate full-size masks",
     "圆定位": "Circle Locate",
     "圆定位：粗定位中心 → 同心卡尺（射线）取边界点（亚像素）→ 椭圆拟合。": "Circle locate: coarse center → concentric calipers (rays) take sub-pixel edge points → ellipse fit.",
@@ -1865,16 +1435,13 @@ TABLE = {
     "模糊估背景的核边长（奇数）；取目标尺寸 3~5 倍": "kernel edge for background estimate (odd); 3-5× the target size",
     "每侧按框宽/高的百分比外扩": "expands each side by a % of box width/height",
     "每侧额外外扩的像素（与外扩百分比叠加）": "extra pixels added per side (stacks with the % expansion)",
-    "注册名，如 find_circle / blob_analysis / find_line / fit_rectangle（算子库列表里的英文名）": "registered name, e.g. find_circle / blob_analysis (the English names in the op library list)",
     "测量1": "measure 1",
     "测量2": "measure 2",
     "测量3": "measure 3",
     "测量4": "measure 4",
     "灰度差过滤：框内灰度均值与框外环形背景中位差的绝对值 ≥ min_diff": "Gray-diff filter: |in-box mean − outside-ring background median| ≥ min_diff",
     "留空 = 流程文件同目录「流程结果/results.csv」": "empty = \"流程结果/results.csv\" beside the flow file",
-    "留空 = 流程文件同目录「流程结果/」；批量运行时由批量设置决定": "empty = \"流程结果/\" beside the flow file; batch runs decide via batch settings",
     "留空 = 流程文件同目录「流程结果/图像/」": "empty = \"流程结果/图像/\" beside the flow file",
-    "留空 = 该算子第一个 result/数值类输出（如 result / score / distance）": "empty = the op's first result/number output (e.g. result / score / distance)",
     "留空不落盘；设置后保存全部分块": "empty = no disk write; set to save all tiles",
     "留空不落盘；设置后保存全部检出的裁图": "empty = no disk write; set to save every detection crop",
     "留空不落盘；设置后同时保存全部分块": "empty = no disk write; set to also save all tiles",
@@ -1888,16 +1455,8 @@ TABLE = {
     "短边（px）低于该值的检出被过滤；0=不限": "detections with short side (px) below are filtered; 0 = unlimited",
     "类别过滤（旧链 class_filter 的薄委托）。": "Class filter (thin wrapper of legacy class_filter).",
     "线对定位：两个测量区各用卡尺找一条边/线，输出两线、间距与夹角。": "Line-pair locate: each measure zone finds one edge/line via calipers; outputs both lines, spacing and angle.",
-    "结果 JSON 中 detections.label 的对外暴露名称（可自定义）": "exposed name for detections.label in the result JSON (customizable)",
     "结果2": "result 2",
-    "结果3": "result 3",
-    "结果4": "result 4",
-    "结果5": "result 5",
-    "结果6": "result 6",
-    "结果7": "result 7",
-    "结果8": "result 8",
     "结果合并：多路（图像, 结果）对 → 原图坐标下的统一检出。": "Merge results: multiple (image, result) pairs → unified detections in original-image coordinates.",
-    "统一检出结果 JSON 路径；留空时须由程序注入（ctx: inject_detection）": "unified detection JSON path; must be injected by the program when empty (ctx: inject_detection)",
     "网格全部分块：rows×cols 均分（行优先），每块四周外扩重叠像素，输出": "Grid tiles all: rows×cols even split (row-major), each tile expanded by the overlap, outputs",
     "网格分块：rows×cols 均分（行优先序号），输出所选分块，可全部落盘。": "Grid tile: rows×cols even split (row-major index), outputs the chosen tile; can save all.",
     "置信度过滤（旧链 confidence 的薄委托）。": "Confidence filter (thin wrapper of legacy confidence).",
@@ -1920,7 +1479,6 @@ TABLE = {
     "逐图执行算子：对图像列表的每一张执行同一个传统算子（如 find_circle、": "Op-per-image: runs the same classic op on every image of a list (e.g. find_circle,",
     "逐图推理：对图像列表的每一张执行同一个 AI 模型，输出逐图结果列表。": "Model-per-image: runs the same AI model on every image of a list, outputs a per-image result list.",
     "逗号分隔的类别名；留空=全部保留": "class names, comma-separated; empty = keep all",
-    "逗号分隔，可选：source,time,index,label,label_id,score,x1,y1,x2,y2,bbox_area,mask_area,value,unit,passed": "comma-separated, options: source,time,index,label,label_id,score,x1,y1,x2,y2,bbox_area,mask_area,value,unit,passed",
     "重叠度超过该值视为重复": "overlap above this counts as duplicate",
     "重叠过滤：框重叠（IoU 超阈值）时只保留一个（贪心 NMS）。": "Overlap filter: keeps one box when IoU exceeds the threshold (greedy NMS).",
     "长边（px）低于该值的检出被过滤；0=不限": "detections with long side (px) below are filtered; 0 = unlimited",
@@ -1928,7 +1486,6 @@ TABLE = {
     "高斯核边长（奇数，越大强调越粗的边缘）": "Gaussian kernel edge (odd; larger favors coarser edges)",
     "高斯核边长（奇数，越大越模糊）": "Gaussian kernel edge (odd; larger = blurrier)",
     "高斯模糊：抑制高频噪声（核数越大越平滑）。": "Gaussian blur: suppresses high-frequency noise (larger kernel = smoother).",
-    "节点 0": "Nodes: 0",
     "CIF 异常检测（少样本超图，DINO 特征）": "CIF anomaly (few-shot hypergraph, DINO features)",
     "正常": "OK",
     "未判": "Unjudged",
@@ -1941,12 +1498,8 @@ TABLE = {
     "服务已就绪：": "Service ready: ",
     "（关闭窗口即停止）": " (closes with the window)",
     "保存文件": "Save file",
-    # ---- additions9（语言切换重建提示补录） ----
-    "任务运行中，语言重开窗口后生效":
-        "Task running; reopen the window to switch language.",
-    "重建失败，语言重开窗口后生效":
-        "Rebuild failed; reopen the window to switch language.",
-    # ---- additions10（新范式适配） ----
+    "任务运行中，语言重开窗口后生效": "Task running; reopen the window to switch language.",
+    "重建失败，语言重开窗口后生效": "Rebuild failed; reopen the window to switch language.",
     "错误": "Wrong",
     "错": "W",
     "阶段": "Stage",
@@ -1955,19 +1508,13 @@ TABLE = {
     "验证评估": "validation",
     "支持集张数": "Support images",
     "增强样本数": "Augment count",
-    "免训练范式无损失曲线；下方指标曲线为 AUROC":
-        "Training-free paradigm has no loss curve; AUROC shown below",
+    "免训练范式无损失曲线；下方指标曲线为 AUROC": "Training-free paradigm has no loss curve; AUROC shown below",
     "免训练范式（单遍完成）": "Training-free (single pass)",
     "阈值 conf": "Threshold conf",
     "图像分数": "Image score",
-    "分数越高越异常（OK 分布 z 标定）":
-        "higher = more anomalous (z-calibrated on OK distribution)",
-    "SubspaceAD 异常检测（少样本 PCA 子空间）":
-        "SubspaceAD anomaly (few-shot PCA subspace)",
-    # ---- additions11（忙因细化/项目窗跟随） ----
-    "已加载模型，语言重开窗口后生效":
-        "Model loaded; reopen the window to switch language.",
-    # ---- additions12（数据体检/预检/智能推荐/Loss 判读/快速配置免训练卡） ----
+    "分数越高越异常（OK 分布 z 标定）": "higher = more anomalous (z-calibrated on OK distribution)",
+    "SubspaceAD 异常检测（少样本 PCA 子空间）": "SubspaceAD anomaly (few-shot PCA subspace)",
+    "已加载模型，语言重开窗口后生效": "Model loaded; reopen the window to switch language.",
     "项警告": " warnings",
     "项提示": " hints",
     "警告": "Warning",
@@ -1975,269 +1522,133 @@ TABLE = {
     "快速建库": "Quick Build",
     "均衡建库": "Balanced Build",
     "高质量建库": "High-Quality Build",
-    "2 张支持集 · 小增强\n最少样本快速出结果":
-        "2 support images · light augment\nfastest result from fewest samples",
-    "4 张支持集 · 标准增强\n精度与样本量兼顾":
-        "4 support images · standard augment\nbalanced accuracy and sample size",
-    "8 张支持集 · 大增强\n追求最佳精度，耗时更长":
-        "8 support images · heavy augment\nbest accuracy, longer runtime",
-    "30 轮 · 冻结骨干\n小样本快速出结果":
-        "30 epochs · frozen backbone\nquick results on small datasets",
-    "100 轮 · 工业优化\n精度与速度兼顾":
-        "100 epochs · industrial opts\nbalanced accuracy and speed",
-    "300 轮 · 全量加速\n追求最佳精度，耗时更长":
-        "300 epochs · full acceleration\nbest accuracy, longer runtime",
-    "口径说明：\n· TP/FP/FN 来自 IoU≥0.5 同类匹配混淆矩阵（训练收尾统计）；\n· 精确率=TP/检出，召回率=TP/GT 实例；检出=TP+FP，GT 实例=TP+FN；\n· AP@50 为 COCO 口径逐类平均（与汇总 mAP@50 同口径）；\n· 曲线/摘要的 mAP・mAR 为宽松口径（IoU 0.10/0.25/0.50 三档平均），\n  两套口径并存，调优时先确认目标再对号入座；\n· \"-\" 表示该类无样本或无有效评估组合。":
-        "Metric notes:\n· TP/FP/FN come from the IoU≥0.5 same-class confusion matrix "
-        "(computed at training end);\n· precision=TP/detections, recall=TP/GT instances; "
-        "detections=TP+FP, GT instances=TP+FN;\n· AP@50 is the COCO per-class average "
-        "(same as the summary mAP@50);\n· mAP・mAR in curves/summary use the loose "
-        "metric (mean of IoU 0.10/0.25/0.50); both coexist — pick by goal;\n· \"-\" means "
-        "the class has no samples or no valid evaluation combination.",
-    "训练输入尺寸与上方增强策略的 resize 宽×高一致：图像拉伸到该尺寸训练\n（比例随设定改变，预览所见即训练所见）。\n未启用 resize 时使用模型默认尺寸，由各模型自行缩放（YOLO letterbox /\nR-CNN 短边缩放 / 分类拉伸方形）——长宽比极端的图片建议保持 resize 启用":
-        "Training input size equals the resize width×height of the augmentation "
-        "strategy above: images are stretched to this size for training\n(the ratio "
-        "follows the setting; the preview is what training sees).\nWithout resize the "
-        "model default applies and each model scales its own way (YOLO letterbox / "
-        "R-CNN short-edge / classification stretch) — keep resize enabled for "
-        "extreme aspect ratios",
-    "支持集张数 k-shot：用多少张 OK 图建正常子空间（1~12，上限防止脱离免训练范畴）；仅 SubspaceAD 使用":
-        "Support size k-shot: how many OK images build the normal subspace "
-        "(1~12, capped to stay training-free); SubspaceAD only",
-    "增强样本数：每张支持图生成的随机旋转增强张数（0=关闭）；仅 SubspaceAD 使用":
-        "Augment count: random-rotation variants per support image (0=off); "
-        "SubspaceAD only",
-    # 数据体检（data_health.py）
+    "口径说明：\n· TP/FP/FN 来自 IoU≥0.5 同类匹配混淆矩阵（训练收尾统计）；\n· 精确率=TP/检出，召回率=TP/GT 实例；检出=TP+FP，GT 实例=TP+FN；\n· AP@50 为 COCO 口径逐类平均（与汇总 mAP@50 同口径）；\n· 曲线/摘要的 mAP・mAR 为宽松口径（IoU 0.10/0.25/0.50 三档平均），\n  两套口径并存，调优时先确认目标再对号入座；\n· \"-\" 表示该类无样本或无有效评估组合。": "Metric notes:\n· TP/FP/FN come from the IoU≥0.5 same-class confusion matrix (computed at training end);\n· precision=TP/detections, recall=TP/GT instances; detections=TP+FP, GT instances=TP+FN;\n· AP@50 is the COCO per-class average (same as the summary mAP@50);\n· mAP・mAR in curves/summary use the loose metric (mean of IoU 0.10/0.25/0.50); both coexist — pick by goal;\n· \"-\" means the class has no samples or no valid evaluation combination.",
+    "训练输入尺寸与上方增强策略的 resize 宽×高一致：图像拉伸到该尺寸训练\n（比例随设定改变，预览所见即训练所见）。\n未启用 resize 时使用模型默认尺寸，由各模型自行缩放（YOLO letterbox /\nR-CNN 短边缩放 / 分类拉伸方形）——长宽比极端的图片建议保持 resize 启用": "Training input size equals the resize width×height of the augmentation strategy above: images are stretched to this size for training\n(the ratio follows the setting; the preview is what training sees).\nWithout resize the model default applies and each model scales its own way (YOLO letterbox / R-CNN short-edge / classification stretch) — keep resize enabled for extreme aspect ratios",
+    "支持集张数 k-shot：用多少张 OK 图建正常子空间（1~12，上限防止脱离免训练范畴）；仅 SubspaceAD 使用": "Support size k-shot: how many OK images build the normal subspace (1~12, capped to stay training-free); SubspaceAD only",
+    "增强样本数：每张支持图生成的随机旋转增强张数（0=关闭）；仅 SubspaceAD 使用": "Augment count: random-rotation variants per support image (0=off); SubspaceAD only",
     "类别数量不均衡": "Class counts imbalanced",
-    "最少类「{lo}」{n} 个，仅占整体 {share:.1%}（阈值 {thr:.0%}）；最多类「{hi}」{m} 个。":
-        "Smallest class \"{lo}\" has {n} instances, {share:.1%} of the total "
-        "(threshold {thr:.0%}); largest class \"{hi}\" has {m}.",
-    "工业场景建议开启「工业场景优化」（会自动启用 Focal 类改进损失）；可能时补充稀少类别样本。":
-        "For industrial scenes enable \"Industrial optimization\" (applies Focal-style "
-        "improved loss); add samples for rare classes when possible.",
+    "最少类「{lo}」{n} 个，仅占整体 {share:.1%}（阈值 {thr:.0%}）；最多类「{hi}」{m} 个。": "Smallest class \"{lo}\" has {n} instances, {share:.1%} of the total (threshold {thr:.0%}); largest class \"{hi}\" has {m}.",
+    "工业场景建议开启「工业场景优化」（会自动启用 Focal 类改进损失）；可能时补充稀少类别样本。": "For industrial scenes enable \"Industrial optimization\" (applies Focal-style improved loss); add samples for rare classes when possible.",
     "部分类别样本过少": "Some classes have too few samples",
-    "建议每类至少 {n} {unit}，当前偏少：{few}。":
-        "At least {n} {unit} per class recommended; currently low: {few}.",
+    "建议每类至少 {n} {unit}，当前偏少：{few}。": "At least {n} {unit} per class recommended; currently low: {few}.",
     " 等 {n} 类": " and {n} more classes",
-    "样本过少的类别不易学好；可补充采集，或在训练设置中增大「数据倍增倍数」并配合数据增强。":
-        "Classes with few samples are hard to learn; collect more data or raise "
-        "\"Repeat per epoch\" together with augmentation in training settings.",
-    "张样本": "images",
+    "样本过少的类别不易学好；可补充采集，或在训练设置中增大「数据倍增倍数」并配合数据增强。": "Classes with few samples are hard to learn; collect more data or raise \"Repeat per epoch\" together with augmentation in training settings.",
     "个实例": "instances",
     "部分类别未进入验证集": "Some classes missing from validation set",
-    "按当前验证集比例（{ratio:.0%}）划分后，这些类别没有验证样本：{names}。":
-        "With the current validation ratio ({ratio:.0%}) these classes have no "
-        "validation samples: {names}.",
-    "验证集看不到该类别时，mAP 指标不覆盖它；可增大验证集比例，或保持「训练集 100% + 验证集 20%」的重叠划分方式。":
-        "mAP does not cover classes absent from validation; raise the validation "
-        "ratio, or keep the overlapping split \"train 100% + val 20%\".",
+    "按当前验证集比例（{ratio:.0%}）划分后，这些类别没有验证样本：{names}。": "With the current validation ratio ({ratio:.0%}) these classes have no validation samples: {names}.",
+    "验证集看不到该类别时，mAP 指标不覆盖它；可增大验证集比例，或保持「训练集 100% + 验证集 20%」的重叠划分方式。": "mAP does not cover classes absent from validation; raise the validation ratio, or keep the overlapping split \"train 100% + val 20%\".",
     "存在未标注的图片": "Unannotated images found",
-    "{n} 张图片没有同名 .json 标注，不会参与训练。":
-        "{n} images have no matching .json annotation and will not join training.",
-    "如需使用请到标注平台补标注；若为背景图/废片可忽略。":
-        "Annotate them in the annotation platform if needed; ignore if they are "
-        "background or discarded shots.",
+    "{n} 张图片没有同名 .json 标注，不会参与训练。": "{n} images have no matching .json annotation and will not join training.",
+    "如需使用请到标注平台补标注；若为背景图/废片可忽略。": "Annotate them in the annotation platform if needed; ignore if they are background or discarded shots.",
     "重复图检测已跳过": "Duplicate scan skipped",
-    "图片数 {n} 超过检测上限 {cap}（可在开发者选项调整）。":
-        "Image count {n} exceeds the scan cap {cap} (adjustable in Developer options).",
+    "图片数 {n} 超过检测上限 {cap}（可在开发者选项调整）。": "Image count {n} exceeds the scan cap {cap} (adjustable in Developer options).",
     " 等 {n} 组": " and {n} more pairs",
     "疑似重复图": "Suspected duplicate images",
-    "{n} 张图片高度相似（{example}{more}）。":
-        "{n} images look highly similar ({example}{more}).",
-    "同款工件多角度拍摄可能被误报；确认冗余后删除副本可降低过拟合风险。":
-        "Multi-angle shots of the same part can be false positives; removing "
-        "confirmed duplicates reduces overfitting risk.",
+    "{n} 张图片高度相似（{example}{more}）。": "{n} images look highly similar ({example}{more}).",
+    "同款工件多角度拍摄可能被误报；确认冗余后删除副本可降低过拟合风险。": "Multi-angle shots of the same part can be false positives; removing confirmed duplicates reduces overfitting risk.",
     "存在尺寸离群的图片": "Outlier-sized images found",
-    "{n} 张图片面积明显偏离中位数（>{k:g}×MAD）：{names}{more}。":
-        "{n} images deviate strongly from the median area (>{k:g}×MAD): "
-        "{names}{more}.",
+    "{n} 张图片面积明显偏离中位数（>{k:g}×MAD）：{names}{more}。": "{n} images deviate strongly from the median area (>{k:g}×MAD): {names}{more}.",
     " 等 {n} 张": " and {n} more",
-    "极端尺寸可能影响训练稳定性；确认是误拍/废片可删除，或启用增强策略「调整图像大小」统一输入尺寸。":
-        "Extreme sizes can destabilize training; delete confirmed mis-shots, or "
-        "enable the \"Resize\" augmentation to unify input size.",
+    "极端尺寸可能影响训练稳定性；确认是误拍/废片可删除，或启用增强策略「调整图像大小」统一输入尺寸。": "Extreme sizes can destabilize training; delete confirmed mis-shots, or enable the \"Resize\" augmentation to unify input size.",
     "存在 __ignore__ 忽略区域": "__ignore__ regions present",
-    "数据集共有 {n} 个忽略区域；训练/评估时将剔除与其重叠率>50% 的 GT 实例 {m} 个（近似语义：区域内背景仍参与学习，区域内检出不计误检）。":
-        "The dataset has {n} ignore regions; training/evaluation will drop {m} GT "
-        "instances overlapping them >50% (approximate semantics: background inside "
-        "still trains, detections inside do not count as false alarms).",
-    "适用于反光、丝纹等界限模糊区域：标注平台画矩形/多边形、标签填 __ignore__ 即可；若非故意标注请删除该标签。":
-        "For blurry-boundary areas (glare, brushed texture): draw a rectangle/"
-        "polygon in the annotation platform with label __ignore__; delete the label "
-        "if it was accidental.",
+    "数据集共有 {n} 个忽略区域；训练/评估时将剔除与其重叠率>50% 的 GT 实例 {m} 个（近似语义：区域内背景仍参与学习，区域内检出不计误检）。": "The dataset has {n} ignore regions; training/evaluation will drop {m} GT instances overlapping them >50% (approximate semantics: background inside still trains, detections inside do not count as false alarms).",
+    "适用于反光、丝纹等界限模糊区域：标注平台画矩形/多边形、标签填 __ignore__ 即可；若非故意标注请删除该标签。": "For blurry-boundary areas (glare, brushed texture): draw a rectangle/polygon in the annotation platform with label __ignore__; delete the label if it was accidental.",
     "未利用 OK 负样本": "OK negatives not used",
-    "当前 {n} 张含标注图片参与训练，OK 背景图 0 张。":
-        "Currently {n} annotated images join training, with 0 OK background images.",
-    "工业场景误检风险高：建议建一个名为 OK/良品/正常 的子文件夹放入良品图（无需标注），训练时保持「负样本训练」勾选。":
-        "False-alarm risk is high in industrial scenes: create a subfolder named "
-        "OK/良品/正常 with good-part images (no annotation needed) and keep "
-        "\"Negative-sample training\" checked.",
+    "当前 {n} 张含标注图片参与训练，OK 背景图 0 张。": "Currently {n} annotated images join training, with 0 OK background images.",
+    "工业场景误检风险高：建议建一个名为 OK/良品/正常 的子文件夹放入良品图（无需标注），训练时保持「负样本训练」勾选。": "False-alarm risk is high in industrial scenes: create a subfolder named OK/良品/正常 with good-part images (no annotation needed) and keep \"Negative-sample training\" checked.",
     "OK 图与缺陷图比例偏离建议区间": "OK:defect ratio outside the recommended range",
-    "OK 图 {a} 张、含标注缺陷图 {b} 张（约 {ratio:.1%}）；经验建议区间 OK:缺陷 ≈ 1:1~1:2。":
-        "{a} OK images vs {b} annotated defect images (about {ratio:.1%}); "
-        "rule of thumb OK:defect ≈ 1:1~1:2.",
-    "OK 过少防误检收益有限；OK 过多会稀释缺陷样本（训练侧超量自动按种子抽样、验证侧全保留用于误检率统计）。":
-        "Too few OK images limits false-alarm suppression; too many dilutes defect "
-        "samples (training side samples surplus by seed; validation keeps all for "
-        "FP-rate statistics).",
-    # 预检 + 智能推荐（preflight.py）
-    "最大类别样本仅 {n}（<500）：冻结骨干可降低过拟合并提速 40~60%":
-        "Largest class has only {n} samples (<500): freezing the backbone reduces "
-        "overfitting and speeds up 40~60%",
-    "小样本工业场景建议开启工业优化（注意力 + 改进损失）":
-        "Small-sample industrial scenes benefit from industrial optimization "
-        "(attention + improved loss)",
-    "小样本场景建议把已启用增强算子的概率提高到 0.7 增加样本多样性":
-        "For small samples, raise enabled augmentation probabilities to 0.7 for "
-        "more sample diversity",
-    "最大类别样本 {n}（<300）且当前仅 {cur} 轮：建议 60 轮（小样本收敛慢，早停耐心兜底防过训）":
-        "Largest class has {n} samples (<300) and only {cur} epochs set: 60 epochs "
-        "recommended (small samples converge slowly; early-stop patience guards "
-        "against over-training)",
-    "R-CNN 家族建议削减 RPN 候选框（工业单图目标少，几乎无精度损失且更快更省显存）":
-        "For the R-CNN family consider reduced RPN proposals (few targets per "
-        "industrial image; near-zero accuracy loss, faster and lighter on VRAM)",
-    "无 GPU：关闭 AMP 混合精度（CPU 下本不生效）":
-        "No GPU: disable AMP mixed precision (it has no effect on CPU anyway)",
-    "数据集大图占比高（P90 最长边 {n:.0f}px）：整图口径下小目标占比过小易漏检，可考虑启用「切图训练」（数据与验证分区），推理侧配合测试平台「4K 大图分块推理」或服务 tiled=true。":
-        "Large images dominate the dataset (P90 longest side {n:.0f}px): small "
-        "targets shrink too much for whole-image training and get missed — consider "
-        "\"Tiled training\" (data & validation section), with the testing platform's "
-        "\"4K tiled inference\" or service tiled=true on the inference side.",
-    "早停耐心（{p} 轮）不小于训练轮次（{e} 轮），早停不会触发，等同关闭。":
-        "Early-stop patience ({p} epochs) is not smaller than the epoch count "
-        "({e} epochs): early stopping will never trigger, same as disabled.",
+    "OK 图 {a} 张、含标注缺陷图 {b} 张（约 {ratio:.1%}）；经验建议区间 OK:缺陷 ≈ 1:1~1:2。": "{a} OK images vs {b} annotated defect images (about {ratio:.1%}); rule of thumb OK:defect ≈ 1:1~1:2.",
+    "OK 过少防误检收益有限；OK 过多会稀释缺陷样本（训练侧超量自动按种子抽样、验证侧全保留用于误检率统计）。": "Too few OK images limits false-alarm suppression; too many dilutes defect samples (training side samples surplus by seed; validation keeps all for FP-rate statistics).",
+    "最大类别样本仅 {n}（<500）：冻结骨干可降低过拟合并提速 40~60%": "Largest class has only {n} samples (<500): freezing the backbone reduces overfitting and speeds up 40~60%",
+    "小样本工业场景建议开启工业优化（注意力 + 改进损失）": "Small-sample industrial scenes benefit from industrial optimization (attention + improved loss)",
+    "小样本场景建议把已启用增强算子的概率提高到 0.7 增加样本多样性": "For small samples, raise enabled augmentation probabilities to 0.7 for more sample diversity",
+    "最大类别样本 {n}（<300）且当前仅 {cur} 轮：建议 60 轮（小样本收敛慢，早停耐心兜底防过训）": "Largest class has {n} samples (<300) and only {cur} epochs set: 60 epochs recommended (small samples converge slowly; early-stop patience guards against over-training)",
+    "R-CNN 家族建议削减 RPN 候选框（工业单图目标少，几乎无精度损失且更快更省显存）": "For the R-CNN family consider reduced RPN proposals (few targets per industrial image; near-zero accuracy loss, faster and lighter on VRAM)",
+    "无 GPU：关闭 AMP 混合精度（CPU 下本不生效）": "No GPU: disable AMP mixed precision (it has no effect on CPU anyway)",
+    "数据集大图占比高（P90 最长边 {n:.0f}px）：整图口径下小目标占比过小易漏检，可考虑启用「切图训练」（数据与验证分区），推理侧配合测试平台「4K 大图分块推理」或服务 tiled=true。": "Large images dominate the dataset (P90 longest side {n:.0f}px): small targets shrink too much for whole-image training and get missed — consider \"Tiled training\" (data & validation section), with the testing platform's \"4K tiled inference\" or service tiled=true on the inference side.",
+    "早停耐心（{p} 轮）不小于训练轮次（{e} 轮），早停不会触发，等同关闭。": "Early-stop patience ({p} epochs) is not smaller than the epoch count ({e} epochs): early stopping will never trigger, same as disabled.",
     "设为 {n} 轮": "Set to {n} epochs",
-    "已启用 P2 小目标检测头：新增 stride 4 检测层，显存占用约为普通模型的 2 倍以上（实测 1920 输入下 yolo11n-seg + P2 batch4 约 13 GiB）——显存不足时优先减小批量或输入尺寸；新增分支从零学，建议适当增加训练轮次。":
-        "P2 small-object head enabled: adds a stride-4 detection layer, VRAM about "
-        "2× a normal model (measured yolo11n-seg + P2 batch4 ≈ 13 GiB at 1920) — "
-        "reduce batch or input size first if VRAM is tight; the new branch trains "
-        "from scratch, consider more epochs.",
-    "P2 小目标检测头仅对 YOLO 家族生效，当前模型 {name} 不受影响。":
-        "The P2 small-object head only applies to the YOLO family; {name} is "
-        "unaffected.",
-    "学习率 {lr:g} 与模型推荐值 {rec:g} 相差 10 倍以上（迁移学习时可刻意调低；从零训练时易不收敛或发散）。":
-        "Learning rate {lr:g} differs from the recommended {rec:g} by 10× or more "
-        "(intentional for transfer learning; from-scratch training may diverge or "
-        "not converge).",
+    "已启用 P2 小目标检测头：新增 stride 4 检测层，显存占用约为普通模型的 2 倍以上（实测 1920 输入下 yolo11n-seg + P2 batch4 约 13 GiB）——显存不足时优先减小批量或输入尺寸；新增分支从零学，建议适当增加训练轮次。": "P2 small-object head enabled: adds a stride-4 detection layer, VRAM about 2× a normal model (measured yolo11n-seg + P2 batch4 ≈ 13 GiB at 1920) — reduce batch or input size first if VRAM is tight; the new branch trains from scratch, consider more epochs.",
+    "P2 小目标检测头仅对 YOLO 家族生效，当前模型 {name} 不受影响。": "The P2 small-object head only applies to the YOLO family; {name} is unaffected.",
+    "学习率 {lr:g} 与模型推荐值 {rec:g} 相差 10 倍以上（迁移学习时可刻意调低；从零训练时易不收敛或发散）。": "Learning rate {lr:g} differs from the recommended {rec:g} by 10× or more (intentional for transfer learning; from-scratch training may diverge or not converge).",
     "恢复推荐值 {v:g}": "Restore recommended {v:g}",
-    "验证集比例为 0：验证集复用训练集，指标曲线可能偏乐观。":
-        "Validation ratio is 0: validation reuses the training set; metric curves "
-        "may look optimistic.",
-    "批量大小 {n} 对分类任务偏小，建议 16~32。":
-        "Batch size {n} is small for classification; 16~32 recommended.",
+    "验证集比例为 0：验证集复用训练集，指标曲线可能偏乐观。": "Validation ratio is 0: validation reuses the training set; metric curves may look optimistic.",
+    "批量大小 {n} 对分类任务偏小，建议 16~32。": "Batch size {n} is small for classification; 16~32 recommended.",
     "设为 16": "Set to 16",
-    "批量大小 {n} 对检测/分割偏大，大分辨率下显存压力大（平台会自动降批量，但训练变慢）。":
-        "Batch size {n} is large for detection/segmentation; VRAM pressure is high "
-        "at large resolutions (the platform auto-reduces batch, but training slows).",
+    "批量大小 {n} 对检测/分割偏大，大分辨率下显存压力大（平台会自动降批量，但训练变慢）。": "Batch size {n} is large for detection/segmentation; VRAM pressure is high at large resolutions (the platform auto-reduces batch, but training slows).",
     "设为 8": "Set to 8",
-    "训练轮次仅 {n} 轮，模型可能欠拟合；小数据集建议 12~30 轮。":
-        "Only {n} epochs: the model may underfit; 12~30 epochs recommended for "
-        "small datasets.",
-    "数据集图片长宽比差异较大（约 {r:g}×）且未启用「调整图像大小」：各图保持原生比例进入训练，建议启用 resize 统一输入。":
-        "Aspect ratios vary a lot (about {r:g}×) and \"Resize\" is off: images "
-        "train at native ratios — enable resize to unify the input.",
+    "训练轮次仅 {n} 轮，模型可能欠拟合；小数据集建议 12~30 轮。": "Only {n} epochs: the model may underfit; 12~30 epochs recommended for small datasets.",
+    "数据集图片长宽比差异较大（约 {r:g}×）且未启用「调整图像大小」：各图保持原生比例进入训练，建议启用 resize 统一输入。": "Aspect ratios vary a lot (about {r:g}×) and \"Resize\" is off: images train at native ratios — enable resize to unify the input.",
     "启用 640×640": "Enable 640×640",
-    "训练设备指定为 GPU，但未检测到 NVIDIA GPU，训练将失败或回退 CPU。":
-        "Device is set to GPU but no NVIDIA GPU was detected; training will fail "
-        "or fall back to CPU.",
+    "训练设备指定为 GPU，但未检测到 NVIDIA GPU，训练将失败或回退 CPU。": "Device is set to GPU but no NVIDIA GPU was detected; training will fail or fall back to CPU.",
     "改回自动": "Back to auto",
-    "当前无 GPU：AMP 混合精度会自动关闭（CPU 训练不受影响）。":
-        "No GPU present: AMP mixed precision turns off automatically (CPU training "
-        "is unaffected).",
-    "数据倍增倍数 {n} 较大：训练时间近似线性增加，小数据集建议 2~5 配合增强策略。":
-        "Repeat per epoch is high ({n}): training time grows near-linearly; 2~5 "
-        "with augmentation recommended for small datasets.",
-    # Loss 判读（loss_diagnosis.py）
-    "训练损失出现 NaN/Inf——数值不稳定：建议降低学习率、检查标注数据（空/损坏样本），或在开发者选项开启「确定性训练」复现问题":
-        "Training loss hit NaN/Inf — numerically unstable: lower the learning rate, "
-        "check annotations (empty/corrupt samples), or enable \"Deterministic "
-        "training\" in Developer options to reproduce",
-    "轮次不足 {n} 轮，损失形态判读意义有限":
-        "Fewer than {n} epochs — loss shape reads are of limited value",
-    "疑似过拟合：验证指标较最佳回落 {pct:.0%}（最佳在第 {best} 轮，当前第 {cur} 轮），建议采用 best 轮次权重（默认已选）或减少轮次":
-        "Suspected overfitting: the validation metric fell {pct:.0%} from its best "
-        "(best at epoch {best}, current epoch {cur}); use the best-epoch weights "
-        "(selected by default) or reduce epochs",
-    "疑似欠拟合：训练损失末段仍在明显下降（近 {n} 轮斜率为负），建议增加训练轮次":
-        "Suspected underfitting: training loss still dropping clearly at the end "
-        "(negative slope over the last {n} epochs); consider more epochs",
-    "训练收敛正常（损失与验证指标形态无异常）":
-        "Training converged normally (no anomalies in loss or validation metric)",
-    # ---- additions13：双击渲染 + 流程图跳转 ----
+    "当前无 GPU：AMP 混合精度会自动关闭（CPU 训练不受影响）。": "No GPU present: AMP mixed precision turns off automatically (CPU training is unaffected).",
+    "数据倍增倍数 {n} 较大：训练时间近似线性增加，小数据集建议 2~5 配合增强策略。": "Repeat per epoch is high ({n}): training time grows near-linearly; 2~5 with augmentation recommended for small datasets.",
+    "训练损失出现 NaN/Inf——数值不稳定：建议降低学习率、检查标注数据（空/损坏样本），或在开发者选项开启「确定性训练」复现问题": "Training loss hit NaN/Inf — numerically unstable: lower the learning rate, check annotations (empty/corrupt samples), or enable \"Deterministic training\" in Developer options to reproduce",
+    "轮次不足 {n} 轮，损失形态判读意义有限": "Fewer than {n} epochs — loss shape reads are of limited value",
+    "疑似过拟合：验证指标较最佳回落 {pct:.0%}（最佳在第 {best} 轮，当前第 {cur} 轮），建议采用 best 轮次权重（默认已选）或减少轮次": "Suspected overfitting: the validation metric fell {pct:.0%} from its best (best at epoch {best}, current epoch {cur}); use the best-epoch weights (selected by default) or reduce epochs",
+    "疑似欠拟合：训练损失末段仍在明显下降（近 {n} 轮斜率为负），建议增加训练轮次": "Suspected underfitting: training loss still dropping clearly at the end (negative slope over the last {n} epochs); consider more epochs",
+    "训练收敛正常（损失与验证指标形态无异常）": "Training converged normally (no anomalies in loss or validation metric)",
     "检测结果": "Detection Result",
     "过阈": "above threshold",
-    "绿=过阈检出，红=被阈值过滤的检出；渲染取自复盘保存的结果，不重新推理":
-        "green = detections above threshold, red = detections filtered out by "
-        "the threshold; rendered from saved review results, no re-inference",
+    "绿=过阈检出，红=被阈值过滤的检出；渲染取自复盘保存的结果，不重新推理": "green = detections above threshold, red = detections filtered out by the threshold; rendered from saved review results, no re-inference",
     "用系统看图打开": "Open in system viewer",
     "图片读取失败": "Failed to read the image",
     "无图像分数": "No image score",
     "预测": "Predicted",
     "前往流程图界面": "Open Flow Editor",
     "知道了": "Got it",
-    "已写入项目默认检出流程 conf={v:.2f}，可前往流程图界面查看":
-        "Written to the project default detection flow conf={v:.2f}; open the "
-        "Flow Editor to inspect it",
     "流程图平台启动失败：": "Failed to start the Flow Editor: ",
-    "流程图模板已生成，可前往流程图界面打开运行":
-        "Flow template generated; open it in the Flow Editor to run",
-    # ---- 分数语义 / 复盘 / 跳转（补充） ----
-    "conf→图像分数 z=1/conf−1（0.25→z=3）":
-        "conf → image score z = 1/conf − 1 (0.25 → z = 3)",
-    "conf→图像分数 z=1/conf−1（0.25→z=3）；拖维度阈值面板调分":
-        "conf → image score z = 1/conf − 1 (0.25 → z = 3); "
-        "tune the score in the dimension threshold panel",
-    "批量推理的预测概率下限（拖线调整的下限）":
-        "Predicted-probability floor for batch inference (adjusted by dragging)",
-    "已由测试平台复盘页跳转打开":
-        "Opened via the jump from the Testing Platform review page",
-    # ---- 模型工具 / 流程图 ----
-    "OK 负样本 {} 张": "OK negatives: {} image(s)",
-    "{} × {}（随项目增强策略 resize）": "{} × {} (follows project augment resize)",
-    "{}数量判定下限 {} 大于上限 {}": "{}count lower bound {} exceeds upper bound {}",
-    "✅ 剪枝完成：{}\n参数量 {:,} → {:,}；输出：best_pruned.pt（子进程峰值 RSS {:.0f} MB）": "✅ Pruning finished: {}\nParams {:,} → {:,}; output: best_pruned.pt (subprocess peak RSS {:.0f} MB)",
-    "✅ 剪枝模型已生成：{}\n{}\n在训练平台的模型下拉中选择它即可开始迁移学习。": "✅ Pruned model generated: {}\n{}\nSelect it in the training platform's model dropdown to start transfer learning.",
-    "❌ 剪枝失败：{}": "❌ Pruning failed: {}",
-    "依赖锁 {}…": "Dependency lock {}…",
+    "流程图模板已生成，可前往流程图界面打开运行": "Flow template generated; open it in the Flow Editor to run",
+    "conf→图像分数 z=1/conf−1（0.25→z=3）": "conf → image score z = 1/conf − 1 (0.25 → z = 3)",
+    "conf→图像分数 z=1/conf−1（0.25→z=3）；拖维度阈值面板调分": "conf → image score z = 1/conf − 1 (0.25 → z = 3); tune the score in the dimension threshold panel",
+    "批量推理的预测概率下限（拖线调整的下限）": "Predicted-probability floor for batch inference (adjusted by dragging)",
+    "已由测试平台复盘页跳转打开": "Opened via the jump from the Testing Platform review page",
+    "OK 负样本 {n} 张": "OK negatives: {n} image(s)",
+    "{w} × {h}（随项目增强策略 resize）": "{w} × {h} (follows project augment resize)",
+    "{ctx}数量判定下限 {lo} 大于上限 {hi}": "{ctx}count lower bound {lo} exceeds upper bound {hi}",
+    "✅ 剪枝完成：{detail}\n参数量 {before:,} → {after:,}；输出：best_pruned.pt（子进程峰值 RSS {rss:.0f} MB）": "✅ Pruning finished: {detail}\nParams {before:,} → {after:,}; output: best_pruned.pt (subprocess peak RSS {rss:.0f} MB)",
+    "✅ 剪枝模型已生成：{name}\n{detail}\n在训练平台的模型下拉中选择它即可开始迁移学习。": "✅ Pruned model generated: {name}\n{detail}\nSelect it in the training platform's model dropdown to start transfer learning.",
+    "❌ 剪枝失败：{reason}": "❌ Pruning failed: {reason}",
+    "依赖锁 {sha}…": "Dependency lock {sha}…",
     "剪枝子进程启动失败": "Failed to start the pruning subprocess",
     "剪枝子进程启动失败（python -m xccv.engine.prune_worker）": "Failed to start the pruning subprocess (python -m xccv.engine.prune_worker)",
-    "剪枝已终止：{}": "Pruning stopped: {}",
+    "剪枝已终止：{reason}": "Pruning stopped: {reason}",
     "加载权重": "Load weights",
     "回收内存": "Free memory",
-    "子进程退出码 {}": "Subprocess exit code {}",
-    "已按源权重自动填入输入尺寸 {}x{}（矩形，可手动修改）": "Input size auto-filled from source weights: {}x{} (rectangular, editable)",
-    "已按源权重自动填入输入尺寸 {}（可手动修改）": "Input size auto-filled from source weights: {} (editable)",
+    "子进程退出码 {code}": "Subprocess exit code {code}",
+    "已按源权重自动填入输入尺寸 {w}x{h}（矩形，可手动修改）": "Input size auto-filled from source weights: {w}x{h} (rectangular, editable)",
+    "已按源权重自动填入输入尺寸 {n}（可手动修改）": "Input size auto-filled from source weights: {n} (editable)",
     "手动紧急终止": "Manual emergency stop",
     "扫描数据集": "Scan dataset",
-    "数据指纹 {}…": "Data fingerprint {}…",
-    "有 {} 个后处理节点未与模型节点连通（其参数不会生效），请检查连线": "{} post-processing node(s) are not connected to any model node (their settings will not apply); please check the connections",
-    "模型文件不是有效的 torch 权重（既非 zip 也非 pickle 格式）：{}": "Not a valid torch weights file (neither zip nor pickle format): {}",
-    "模型文件为空或损坏：{}": "Model file is empty or corrupted: {}",
-    "模型文件是旧版加密容器（.xva/.xcs），当前版本只支持明文权重，请重新训练或重新导出：{}": "Model file is a legacy encrypted container (.xva/.xcs); only plaintext weights are supported now — retrain or re-export it: {}",
-    "模型权重 (*.pt *.engine *.onnx *.ovir);;所有文件 (*)": "Model weights (*.pt *.engine *.onnx *.ovir);;All files (*)",
+    "数据指纹 {fp}…": "Data fingerprint {fp}…",
+    "有 {n} 个后处理节点未与模型节点连通（其参数不会生效），请检查连线": "{n} post-processing node(s) are not connected to any model node (their settings will not apply); please check the connections",
+    "模型文件不是有效的 torch 权重（既非 zip 也非 pickle 格式）：{path}": "Not a valid torch weights file (neither zip nor pickle format): {path}",
+    "模型文件为空或损坏：{path}": "Model file is empty or corrupted: {path}",
+    "模型文件是旧版加密容器（.xva/.xcs），当前版本只支持明文权重，请重新训练或重新导出：{path}": "Model file is a legacy encrypted container (.xva/.xcs); only plaintext weights are supported now — retrain or re-export it: {path}",
     "模型权重 (*.pt *.engine *.onnx);;所有文件 (*)": "Model weights (*.pt *.engine *.onnx);;All files (*)",
     "模型档案：　": "Model profile: ",
     "模型节点尚未选择权重文件（右键节点 → 选择模型文件）": "Model node has no weights selected (right-click the node → Select model file)",
-    "模型节点引用的权重文件不存在：{}": "Weights file referenced by the model node does not exist: {}",
-    "流程中有 {} 个模型节点，运行时只会使用第一个（请删掉多余模型节点）": "The flow contains {} model nodes; only the first one is used at runtime (remove the extra ones)",
+    "模型节点引用的权重文件不存在：{path}": "Weights file referenced by the model node does not exist: {path}",
+    "流程中有 {n} 个模型节点，运行时只会使用第一个（请删掉多余模型节点）": "The flow contains {n} model nodes; only the first one is used at runtime (remove the extra ones)",
     "流程中没有模型节点（推理无从开始）": "The flow has no model node (inference cannot start)",
     "流程为空：请先添加模型节点与后处理节点": "The flow is empty: add a model node and post-processing nodes first",
-    "流程包文件不是有效的 .xvap（缺 XVAP 头）：{}": "Not a valid .xvap flow package (missing XVAP header): {}",
-    "流程结构问题：{}": "Flow structure problem: {}",
-    "生成中…（{}，独立子进程执行，视模型规模数秒到数分钟；可随时紧急终止）": "Generating… ({}; runs in a separate subprocess, seconds to minutes depending on model size; can be stopped anytime)",
+    "流程包文件不是有效的 .xvap（缺 XVAP 头）：{path}": "Not a valid .xvap flow package (missing XVAP header): {path}",
+    "流程结构问题：{detail}": "Flow structure problem: {detail}",
+    "生成中…（{stage}，独立子进程执行，视模型规模数秒到数分钟；可随时紧急终止）": "Generating… ({stage}; runs in a separate subprocess, seconds to minutes depending on model size; can be stopped anytime)",
     "画布": "Canvas",
     "画布运行": "Canvas run",
     "硬超时 {:.0f}s": "Hard timeout {:.0f}s",
     "窗口关闭": "Window closed",
-    "类别 {} 个": "{} classes",
-    "系统内存水位 {:.0f}% ≥ {}%（子进程 RSS {:.0f} MB）": "System memory usage {:.0f}% ≥ {}% (subprocess RSS {:.0f} MB)",
-    "节点 {}（{}）：": "Node {} ({}): ",
-    "节点 {}（{}）：{}": "Node {} ({}): {}",
-    "节点 {}（{}）：尚未选择权重文件": "Node {} ({}): no weights selected yet",
-    "节点 {}（{}）：必需输入「{}」缺少连线": "Node {} ({}): required input \"{}\" is not connected",
-    "节点 {}：类型 {!r} 未注册（可能混入了旧版节点，请改用「传统算子」面板节点）": "Node {}: type {!r} is not registered (legacy nodes may be mixed in; use nodes from the Classic Operators panel)",
+    "类别 {n} 个": "{n} classes",
+    "系统内存水位 {pct:.0f}% ≥ {cap}%（子进程 RSS {rss:.0f} MB）": "System memory usage {pct:.0f}% ≥ {cap}% (subprocess RSS {rss:.0f} MB)",
+    "节点 {idx}（{kind}）：": "Node {idx} ({kind}): ",
+    "节点 {idx}（{kind}）：{detail}": "Node {idx} ({kind}): {detail}",
+    "节点 {idx}（{kind}）：尚未选择权重文件": "Node {idx} ({kind}): no weights selected yet",
+    "节点 {idx}（{kind}）：必需输入「{port}」缺少连线": "Node {idx} ({kind}): required input \"{port}\" is not connected",
+    "节点 {idx}：类型 {kind!r} 未注册（可能混入了旧版节点，请改用「传统算子」面板节点）": "Node {idx}: type {kind!r} is not registered (legacy nodes may be mixed in; use nodes from the Classic Operators panel)",
     "追踪依赖图（重）": "Trace dependency graph (heavy)",
-    "🛑 剪枝已终止：{}\n（子进程峰值 RSS {:.0f} MB；源权重不受影响，半截输出不会落盘）": "🛑 Pruning stopped: {}\n(subprocess peak RSS {:.0f} MB; source weights untouched, partial output is discarded)",
+    "🛑 剪枝已终止：{reason}\n（子进程峰值 RSS {rss:.0f} MB；源权重不受影响，半截输出不会落盘）": "🛑 Pruning stopped: {reason}\n(subprocess peak RSS {rss:.0f} MB; source weights untouched, partial output is discarded)",
     "请检查": "Please check",
     "百宝箱": "Toolbox",
     "扫描预览": "Scan preview",
@@ -2246,7 +1657,6 @@ TABLE = {
     "请先选择存在的数据集目录": "Select an existing dataset folder first",
     "旧标签": "Old label",
     "请填写输出目录": "Enter the output folder",
-    "数据工具集工作台：替换/删除标签、迁移标注数据、滑窗裁图、视频切分图片；注册表驱动，新工具注册即上架": "Data tool suite: replace/delete labels, move annotations, sliding-window tiling, video to frames; registry-driven — new tools appear once registered",
     "XCcv 百宝箱": "XCcv Toolbox",
     "确认执行": "Confirm",
     "选择目录": "Select folder",
@@ -2338,7 +1748,6 @@ TABLE = {
     "无法打开视频": "Cannot open the video",
     "源 {fps} fps / 共 {n} 帧；步长 {s} → 预计导出 {e} 帧": "Source {fps} fps / {n} frames; step {s} → about {e} frames to export",
     "抽帧完成：导出 {n} 帧，去重跳过 {d} 帧（共扫描 {s} 帧）": "Done: exported {n} frames, dedup skipped {d} ({s} scanned)",
-    # ---- 百宝箱：卡片描述/悬停说明与递归扫描提示 ----
     "按标签名批量替换数据集标注，先预览再执行": "Batch-rename dataset labels by name; preview before applying",
     "支持正则整词匹配，同步改写形状标签与 flags 键名。执行前不备份，建议先复制数据集副本。": "Supports full-word regex matching and rewrites shape labels plus flags keys. No backup is made; copy the dataset first.",
     "按标签删除形状或整图过滤，执行前可备份": "Delete shapes by label or filter whole images; optional backup",
@@ -2357,7 +1766,6 @@ TABLE = {
     "可直接输入数值后回车": "Type a value and press Enter",
     "图像分数阈值": "Image score threshold",
     "阈值范围 0~50，拖动滑条或直接输入数值皆可": "Range 0~50 - drag the slider or type a value",
-    # ---- 训练互斥闸 / 评估口径 ----
     "已有训练任务在运行": "A training task is already running",
     "项目「{name}」的训练正在进行（开始于 {started}）。\n请等待其完成，或先停止该训练，再开始新的训练。": "Training for project \"{name}\" is running (started at {started}).\nWait for it to finish, or stop it first, before starting a new training.",
     "⚠ 自评估口径：训练/验证划分重叠（验证集为训练集子集），指标只反映记忆、不反映泛化能力": "⚠ Self-evaluation: train/val split overlaps (val is a subset of train); metrics reflect memorization, not generalization",
@@ -2376,6 +1784,22 @@ TABLE = {
     "次，已停止自动重启。原因（service.log 尾部）：": " times); auto-restart disabled. Cause (service.log tail):",
     "可前往流程图界面查看": "Open the flow-chart view to inspect it",
     "已写入项目默认检出流程": "Saved to the project default detection flow",
+    "无法读取图片：": "Cannot read image: ",
+    "运行完成：{n1}/{n2} 节点成功": "Run complete: {n1}/{n2} nodes succeeded",
+    "，{n} 个失败": ", {n} failed",
+    "（运行日志已存 platform_data/logs/流程运行日志）": "(run logs saved under platform_data/logs/流程运行日志)",
+    "流程运行完成：{n1}/{n2} 节点成功": "Flow run complete: {n1}/{n2} nodes succeeded",
+    "解包流程包": "Unpack flow package",
+    "（含 {n} 个模型）": "({n} models included)",
+    "检出目标：{n} 个": "Detected targets: {n}",
+    "检出目标：{n1} 个（筛选后显示 {n2} 个）": "Detected targets: {n1} (showing {n2} after filter)",
+    "（流程移除 {n} 个）": "({n} removed by flow)",
+    "数量判定：{v}": "Count check: {v}",
+    "主界面": "Main window",
+    "XCcv 推理服务（服务继续运行）": "XCcv Inference Service (service keeps running)",
+    "显示推理服务窗": "Show inference service window",
+    "退出推理服务窗（服务同步停止）": "Quit inference service window (service stops)",
+    "已最小化到系统托盘，推理服务继续运行。\n双击托盘图标恢复窗口。": "Minimized to the system tray; the inference service keeps running.\nDouble-click the tray icon to restore the window.",
+    "自定义算子包": "Custom op package",
+
 }
-
-

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """删除指定标签：删形状 / 整图过滤两种模式；预览 + 确认后执行。
 
 备份目录作为选项暴露（默认关闭）；shapes 模式删空后按平台
@@ -8,8 +7,15 @@
 import logging
 
 from PyQt5.QtWidgets import (
-    QCheckBox, QFormLayout, QGroupBox, QLabel, QLineEdit, QMessageBox,
-    QPushButton, QRadioButton, QVBoxLayout,
+    QCheckBox,
+    QFormLayout,
+    QGroupBox,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QRadioButton,
+    QVBoxLayout,
 )
 
 from ...engine.dataops.labelops import apply_delete, plan_delete, scan_pairs
@@ -123,7 +129,9 @@ class LabelDeleteWindow(DataToolWindow):
         self.exec_btn.setEnabled(bool(self._plan))
 
     def _execute(self):
-        if not self._plan:
+        # 执行互斥——运行中重复执行同一计划=双重删除（与保护口径叠加
+        # 也应从源头阻断）
+        if self._busy() or not self._plan:
             return
         mode = self._mode()
         backup_dir = self.backup_row.path() if self.backup_box.isChecked() else None

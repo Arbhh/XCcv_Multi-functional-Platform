@@ -10,9 +10,10 @@
 """
 
 import logging
+
 log = logging.getLogger(__name__)
 from PyQt5.QtCore import QRectF, Qt, QTimer
-from PyQt5.QtGui import QColor, QFont, QPainter, QPixmap, QPainterPath
+from PyQt5.QtGui import QColor, QFont, QPainter, QPainterPath
 from PyQt5.QtWidgets import QApplication, QWidget
 
 from .ui_style import ACCENT, FG, MUTED, PANEL

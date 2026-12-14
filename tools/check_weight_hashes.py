@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """权重条目哈希覆盖审计（CI 门）：静态解析 WeightEntry 注册表。
 
 规则：
@@ -10,12 +9,10 @@
 """
 import sys
 from pathlib import Path
-from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from xccv.engine.weights.ensure_family_weights import (_is_official_url,
-                                                       entries_for)
+from xccv.engine.weights.ensure_family_weights import _is_official_url, entries_for
 
 
 def main() -> int:

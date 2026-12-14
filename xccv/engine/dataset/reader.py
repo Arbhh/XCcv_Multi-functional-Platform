@@ -4,7 +4,7 @@
 - 分类任务（文件夹结构）：数据集目录下的子目录名即类别名。
 """
 
-import json
+import logging
 from pathlib import Path
 
 from ..io_utils import read_json
@@ -117,21 +117,34 @@ def scan_negative_images(dataset_dir: Path) -> list[Sample]:
             continue
         try:
             width, height = image_size(img)
-        except Exception:  # noqa: BLE001  损坏图片不进训练
+        except Exception:  # noqa: BLE001, S112  损坏图片不进训练
             continue
         samples.append(Sample(image_path=img, width=width, height=height, shapes=[]))
     return samples
 
 
 def scan_classification_dataset(dataset_dir: Path) -> tuple[list[Sample], list[str]]:
-    """扫描分类数据集，返回 (样本列表, 类别列表)。"""
+    """扫描分类数据集（含异常检测 OK/NG 目录式数据集），返回 (样本列表, 类别列表)。
+
+    与 labelme 扫描同防线的两条容错（此前缺失）：
+    - 隐藏目录（.ipynb_checkpoints 等）不作为类别、不入样本——此前一个
+      隐藏目录就会变成幻影类别；
+    - 单张损坏图片跳过并记日志，不再让整个数据集扫描崩溃。
+    """
     dataset_dir = Path(dataset_dir)
-    classes = sorted(d.name for d in dataset_dir.iterdir() if d.is_dir())
+    classes = sorted(d.name for d in dataset_dir.iterdir()
+                     if d.is_dir() and not d.name.startswith("."))
     samples: list[Sample] = []
     for cls in classes:
         for img in sorted((dataset_dir / cls).iterdir()):
-            if img.suffix.lower() in IMAGE_EXTS:
+            if img.suffix.lower() not in IMAGE_EXTS:
+                continue
+            try:
                 w, h = image_size(img)
-                samples.append(Sample(image_path=img, width=w, height=h, label=cls))
+            except Exception:
+                logging.getLogger(__name__).debug(
+                    "skip unreadable dataset image: %s", img, exc_info=True)
+                continue
+            samples.append(Sample(image_path=img, width=w, height=h, label=cls))
     return samples, classes
 

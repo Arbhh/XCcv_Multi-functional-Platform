@@ -157,8 +157,8 @@ class RealYoloSegSmokeTest(unittest.TestCase):
     """真实权重 CPU 冒烟：加载→推理→掩码形状==原图→渲染不抛错。"""
 
     def test_predict_masks_match_original(self):
-        from xccv.engine.models.yolo import YoloModel
         from xccv.engine.dataset.base import TaskType
+        from xccv.engine.models.yolo import YoloModel
 
         model = YoloModel("yolo11n", TaskType.SEGMENTATION, 1,
                           device="cpu", use_pretrained=False)
@@ -272,10 +272,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parents[1]
 WEB_DIR = ROOT / "xccv" / "defectgen" / "web"
 
-import uvicorn  # noqa: E402
+import uvicorn
 
-from xccv.defectgen.backend.app import create_app  # noqa: E402
-
+from xccv.defectgen.backend.app import create_app
 
 _APP_HOLD = None  # QApplication 必须持引用，否则被 GC
 

@@ -23,7 +23,7 @@ from fastapi import APIRouter, WebSocket
 from starlette.concurrency import run_in_threadpool
 
 from ..security import sanitize_error, verify_key
-from .deps import get_config, get_manager, is_loopback_client, release_gate
+from .deps import get_config, is_loopback_client, release_gate
 from .routes_infer import _infer_one, decode_image
 
 log = logging.getLogger(__name__)
@@ -85,12 +85,18 @@ async def ws_infer(ws: WebSocket):
                 return
             frames.append(now)
             gate = ws.app.state.gate
-            if not gate.acquire(blocking=False):
+            wait_s = max(0.0, float(
+                getattr(ws.app.state, "queue_wait_s", 0.0) or 0.0))
+            # 有界等待放线程池执行——不阻塞事件循环（否则拖慢全部连接）
+            acquired = await asyncio.to_thread(
+                gate.acquire, True, wait_s)
+            if not acquired:
                 m = getattr(ws.app.state, "metrics", None)
                 if m is not None:
                     m.inc("rejected_total", (("reason", "queue_full"),))
                 await ws.send_text(json.dumps(
-                    {"code": 429, "message": "推理队列已满，请稍后重试"}))
+                    {"code": 429, "message": "推理队列已满，请稍后重试",
+                     "retry_after": 1}))
                 continue
             try:
                 t0 = time.perf_counter()

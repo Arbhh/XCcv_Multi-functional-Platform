@@ -18,10 +18,8 @@ Python 函数（无 code object），PyQt5 无法裁剪 → 所有无参槽方�
 
 import inspect
 import os
-from functools import wraps
 
 from PyQt5.QtCore import QObject
-
 
 _PASS_THROUGH = -1
 

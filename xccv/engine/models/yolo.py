@@ -6,6 +6,7 @@
 
 import logging
 from pathlib import Path
+from typing import Any, cast
 
 import cv2
 import numpy as np
@@ -15,14 +16,14 @@ from ultralytics import YOLO
 from ..dataset.base import TaskType
 from ..dataset.converters import _clipped_bbox
 from ..io_utils import imread_unicode
-from ..weights.ensure_weight import ensure_pretrained_weight
 from ..metrics.detection import detection_confusion_matrix
 from ..metrics.loose import loose_bbox_metrics
 from ..metrics.per_class import ultralytics_per_class_ap50
+from ..offline import WEIGHTS_DIR
+from ..weights.ensure_weight import ensure_pretrained_weight
 from .base import BaseModel, Prediction, TrainConfig, TrainReporter, negative_fp_stats
 from .modules import NWDCIoUBboxLoss
 from .yolo_data import _ValTrainerShim, make_yolo_trainer
-from ..offline import WEIGHTS_DIR
 
 log = logging.getLogger(__name__)
 
@@ -31,7 +32,7 @@ try:  # 离线环境关闭遥测上报，避免联网探测
 
     if _Y_SETTINGS.get("sync"):
         _Y_SETTINGS["sync"] = False
-except Exception:
+except Exception:  # noqa: BLE001, S110 - 离线遥测关闭失败属预期，静默
     pass
 
 
@@ -94,13 +95,20 @@ def _masks_to_original(res, orig_hw) -> list:
     gain = min(mh / oh, mw / ow)
     pad_top = (mh - oh * gain) / 2.0
     pad_left = (mw - ow * gain) / 2.0
-    y1 = max(0, int(round(pad_top)))
-    x1 = max(0, int(round(pad_left)))
-    y2 = min(mh, max(y1 + 1, int(round(pad_top + oh * gain))))
-    x2 = min(mw, max(x1 + 1, int(round(pad_left + ow * gain))))
+    y1 = max(0, round(pad_top))
+    x1 = max(0, round(pad_left))
+    y2 = min(mh, max(y1 + 1, round(pad_top + oh * gain)))
+    x2 = min(mw, max(x1 + 1, round(pad_left + ow * gain)))
     crop = mdata[:, y1:y2, x1:x2].cpu().numpy().astype(np.float32)
     return [cv2.resize(crop[i], (ow, oh), interpolation=cv2.INTER_LINEAR) > 0.5
             for i in range(crop.shape[0])]
+
+
+def _as_numpy(t) -> np.ndarray:
+    """Tensor | ndarray → ndarray（ultralytics 属性存根为联合类型，统一收口）。"""
+    if isinstance(t, torch.Tensor):
+        return t.detach().cpu().numpy()
+    return np.asarray(t)
 
 
 def _lean_yolo_ckpt(ckpt: dict, color_mode: str = "") -> dict:
@@ -149,8 +157,8 @@ def _shift_head_levels(net, src_net) -> int:
     src = src_net.float().state_dict()
     dst = net.state_dict()
     i_src, i_dst = str(len(src_net.model) - 1), str(len(net.model) - 1)
-    s_src = [int(round(float(s))) for s in src_net.model[-1].stride]
-    s_dst = [int(round(float(s))) for s in net.model[-1].stride]
+    s_src = [round(float(s)) for s in src_net.model[-1].stride]
+    s_dst = [round(float(s)) for s in net.model[-1].stride]
     targets = {i: [s_dst.index(s)] for i, s in enumerate(s_src) if s in s_dst}
     finest = min(range(len(s_src)), key=lambda i: s_src[i])
     targets.setdefault(finest, []).extend(
@@ -239,6 +247,8 @@ class YoloModel(BaseModel):
             self.init_weight = ensure_pretrained_weight(
                 self.init_weight, notify=getattr(reporter, "on_message", None))
         model = self.model if resume else YOLO(self.init_weight)
+        if model is None:
+            raise RuntimeError("恢复训练需先加载剪枝权重（self.model 为空）")
         if self.p2 and not resume and cfg.use_pretrained:
             self._p2_transfer(model, reporter)
         self._reporter = reporter
@@ -254,9 +264,10 @@ class YoloModel(BaseModel):
         model.add_callback("on_train_epoch_start", self._on_epoch_dets_reset)
         try:
             model.add_callback("on_train_batch_end", self._on_train_batch)
-        except Exception:
-            pass  # 版本差异：缺少批级回调时退回逐轮曲线
+        except Exception:  # noqa: BLE001, S110 - 版本差异：缺少批级回调时退回逐轮曲线
+            pass
         freeze = 10 if (cfg.freeze_backbone and cfg.use_pretrained and not resume) else 0
+        imgsz: int | list[int]
         if cfg.image_width > 0 and cfg.image_height > 0:
             imgsz = [cfg.image_height, cfg.image_width]  # ultralytics imgsz 支持 [高, 宽]
         else:
@@ -272,7 +283,7 @@ class YoloModel(BaseModel):
                              classes=list(data.classes))
         self._val_index = {str(s.image_path): i
                            for i, s in enumerate(data.val_samples)}
-        self._epoch_dets = []
+        self._epoch_dets: list[dict] = []
         self._det_seen = 0
         # 内存数据装配：零落盘（无 data.yaml / 无标签文件 / 无图片副本）
         trainer_cls = make_yolo_trainer(
@@ -314,12 +325,19 @@ class YoloModel(BaseModel):
             degrees=0.0, translate=0.0, scale=0.0, fliplr=0.0, flipud=0.0,
             hsv_h=0.0, hsv_s=0.0, hsv_v=0.0,
         )
+        trainer_obj = getattr(model, "trainer", None)
+        if trainer_obj is None:
+            raise RuntimeError("ultralytics 训练器缺失（trainer 为空）")
         try:  # 冻结后的可训练参数量（写入指标，历史记录可见）
-            self._trainable = sum(p.numel() for p in model.trainer.model.parameters()
+            self._trainable = sum(p.numel() for p in trainer_obj.model.parameters()
                                   if p.requires_grad)
-        except Exception:
+        except Exception:  # noqa: BLE001 - 训练器属性缺失时参数量按 0 记
             self._trainable = 0
-        best = Path(model.trainer.best)
+        # 极短训练/全部轮次未改善时 best 可能为 None，torch.load 前判空
+        best_raw = trainer_obj.best
+        if not best_raw:
+            raise RuntimeError("训练未产出最优权重（trainer.best 为空）")
+        best = Path(str(best_raw))
         # 瘦身落盘：ultralytics 原生 ckpt 携带 optimizer 状态等训练期数据
         # （体积接近网络本身），对推理无影响——只保留 model/train_args 等
         # 加载必需键，写明文 best.pt
@@ -332,12 +350,16 @@ class YoloModel(BaseModel):
                    best_pt)
         # 先把最优权重加载进内存，再清理 ultralytics 训练目录里的明文权重
         self.model = YOLO(str(best))
-        self.model.model.to(self.device)
-        for w in (Path(model.trainer.save_dir) / "weights").glob("*.pt"):
-            w.unlink(missing_ok=True)
+        net = self.model.model
+        if isinstance(net, torch.nn.Module):
+            net.to(self.device)
+        save_dir = getattr(trainer_obj, "save_dir", None)
+        if save_dir:
+            for w in (Path(str(save_dir)) / "weights").glob("*.pt"):
+                w.unlink(missing_ok=True)
 
         # 最终指标：用最优权重在内存验证集上评估（复用训练期 validator）
-        final = self._final_metrics(model.trainer)
+        final = self._final_metrics(trainer_obj)
         final.update(self._loose_metrics(data))
         final.update(negative_fp_stats(
             lambda im: self.predict(im, conf=0.25), data.val_samples))
@@ -383,13 +405,18 @@ class YoloModel(BaseModel):
                 if reporter is not None:
                     reporter.on_message(
                         "P2 基底权重迁移失败，已按随机初始化继续训练", None)
-            except Exception:  # noqa: BLE001  回调异常不影响训练
+            except Exception:  # noqa: BLE001, S110  回调异常不影响训练
                 pass
 
     def _final_metrics(self, trainer) -> dict:
         """用最优权重在内存验证集上评估（复用训练期 validator，不产生任何文件）。"""
+        if self.model is None:
+            raise RuntimeError("最优权重尚未加载（self.model 为空）")
         validator = trainer.validator
         module = self.model.model
+        if not isinstance(module, torch.nn.Module):
+            # 状态错误而非调用方类型错误（引擎元数据头/损坏 ckpt），RuntimeError 语义更准
+            raise RuntimeError("最优权重网络缺失（model.model 非网络对象）")  # noqa: TRY004
         # 重载权重（attempt_load_one_weight）的 args 是 dict，而验证期 loss 以
         # 属性访问 hyp.box/hyp.cls 等——换回训练期 namespace
         module.args = trainer.args
@@ -403,7 +430,7 @@ class YoloModel(BaseModel):
         validator(shim)
         m = validator.metrics
         ns = m.box
-        out = {
+        out: dict[str, float | list[float]] = {
             "map50": round(float(ns.map50), 4),  # 对外可视化恒为 bbox 口径
             "map50_95": round(float(ns.map), 4),
             "precision": round(float(ns.mp), 4),
@@ -443,8 +470,7 @@ class YoloModel(BaseModel):
         except Exception as e:  # noqa: BLE001
             import traceback as _tb
 
-            log.warning("YOLO 宽松口径评估失败: {}\n{}".format(
-                e, _tb.format_exc()))
+            log.warning(f"YOLO 宽松口径评估失败: {e}\n{_tb.format_exc()}")
             return {}
 
     def _on_epoch_dets_reset(self, trainer):
@@ -534,7 +560,7 @@ class YoloModel(BaseModel):
                 criterion.bbox_loss = NWDCIoUBboxLoss(
                     getattr(criterion, "reg_max", 16)).to(device)
                 self._loss_patch = "applied(NWD-CIoU 混合框损失)"
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - 损失补丁失败降级为 fallback 记录
                 self._loss_patch = f"fallback({type(e).__name__}: {e})"
             return criterion
 
@@ -603,7 +629,7 @@ class YoloModel(BaseModel):
                             gain = float(gain_by_name.get(names[i], 1.0)) or 1.0
                         total += float(v) / gain
                     train_loss = total
-                except Exception:
+                except Exception:  # noqa: BLE001 - 损失解析失败按 0（曲线缺列即可）
                     train_loss = 0.0
         logs["train_loss"] = round(train_loss, 4)
         logs.update(self._epoch_loose())
@@ -653,14 +679,30 @@ class YoloModel(BaseModel):
 
             gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
             image_bgr = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
-        kw = {"conf": conf, "iou": iou, "device": self.device, "verbose": False}
+        kw: dict[str, Any] = {"conf": conf, "iou": iou, "device": self.device,
+                              "verbose": False}
         engine_sz = getattr(self, "_engine_imgsz", None)
         if engine_sz:  # 引擎按导出形状推理（矩形引擎必须精确匹配）
             kw["imgsz"] = engine_sz
         res = self.model.predict(image_bgr, **kw)[0]
-        boxes = res.boxes.xyxy.cpu().numpy().tolist() if res.boxes is not None else []
-        scores = res.boxes.conf.cpu().numpy().tolist() if res.boxes is not None else []
-        labels = res.boxes.cls.cpu().numpy().astype(int).tolist() if res.boxes is not None else []
+        # 分类权重（YOLO-cls，外部来源 .pt/.engine）：输出类别概率而非检出框
+        # ——此前只读 boxes，分类权重恒得空 Prediction
+        if self.task is TaskType.CLASSIFICATION:
+            p = getattr(res, "probs", None)
+            data = getattr(p, "data", None)
+            if data is None:
+                return Prediction()
+            arr = _as_numpy(data)
+            top = int(np.argmax(arr))
+            return Prediction(labels=[top], scores=[round(float(arr[top]), 4)],
+                              probs=[round(float(v), 6) for v in arr])
+        bb = res.boxes
+        if bb is not None:
+            boxes = _as_numpy(bb.xyxy).tolist()
+            scores = _as_numpy(bb.conf).tolist()
+            labels = _as_numpy(bb.cls).astype(int).tolist()
+        else:
+            boxes, scores, labels = [], [], []
         masks = None
         if res.masks is not None:
             masks = _masks_to_original(res, image_bgr.shape[:2])
@@ -669,7 +711,7 @@ class YoloModel(BaseModel):
     # ---- 权重 ----
     def load_weights(self, path: Path) -> None:
         """加载 ultralytics 训练产出的 .pt（.engine 的容器头回填见 apply_engine_meta）。"""
-        self._engine_imgsz = None  # .pt 直载无引擎几何约束
+        self._engine_imgsz: list[int] | None = None  # .pt 直载无引擎几何约束
         if str(path).lower().endswith(".engine"):
             import torch
 
@@ -701,7 +743,7 @@ class YoloModel(BaseModel):
             ck = _torch.load(path, map_location="cpu", weights_only=False) \
                 if not str(path).lower().endswith(".engine") else None
             self.color_mode = str((ck or {}).get("color_mode") or "color")
-        except Exception:
+        except Exception:  # noqa: BLE001 - color_mode 缺失/旧权重按 color
             self.color_mode = "color"
         names = self.model.names
         self.num_classes = len(names)
@@ -724,27 +766,42 @@ class YoloModel(BaseModel):
         """
         if not meta:
             return
+        if self.model is None:
+            raise RuntimeError("模型尚未加载（apply_engine_meta 需在 load_weights 之后）")
+        mdl = self.model
         task = meta.get("task")
         if task:
-            t = TaskType(task)
+            # 外部引擎容器可能携带平台未支持的任务（pose/obb 等）：加载前
+            # 明确报错（此前 TaskType(task) 直接 ValueError 裸崩）
+            try:
+                t = TaskType(task)
+            except ValueError as e:
+                # 引擎层错误串走英文（不引入壳层 i18n；引擎日志/诊断串口径）
+                raise ValueError(
+                    f"engine container task {task!r} is not supported; "
+                    "supported tasks: detection / segmentation / classification"
+                ) from e
             self.task = t if t is not None else self.task
             utask = ("segment" if self.task is TaskType.SEGMENTATION
+                     else "classify" if self.task is TaskType.CLASSIFICATION
                      else "detect")
             try:
-                self.model.task = utask
-            except Exception:  # noqa: BLE001
+                mdl.task = utask
+            except Exception:  # noqa: BLE001, S110 - ultralytics 版本差异兜底
                 pass
             try:
-                self.model.overrides["task"] = utask
-            except Exception:  # noqa: BLE001
+                mdl.overrides["task"] = utask
+            except Exception:  # noqa: BLE001, S110 - ultralytics 版本差异兜底
                 pass
         classes = meta.get("classes")
         if classes:
             self.num_classes = len(classes)
             self.classes = list(classes)
             try:
-                self.model.names = {i: n for i, n in enumerate(classes)}
-            except Exception:  # noqa: BLE001
+                # names 在 ultralytics 存根中是只读 property——运行期赋值本就
+                # 依赖 try/except 兜底（AttributeError→pass），setattr 等价
+                setattr(mdl, "names", {i: n for i, n in enumerate(classes)})  # noqa: B010
+            except Exception:  # noqa: BLE001, S110 - ultralytics 版本差异兜底
                 pass
         imgsz = meta.get("imgsz")
         if imgsz:
@@ -752,8 +809,9 @@ class YoloModel(BaseModel):
                     else [int(imgsz[0]), int(imgsz[1])])
             self._engine_imgsz = pair  # predict 按导出形状 letterbox
             try:
-                self.model.overrides["imgsz"] = list(pair)
-            except Exception:  # noqa: BLE001
+                ov = cast(dict[str, Any], mdl.overrides)
+                ov["imgsz"] = list(pair)
+            except Exception:  # noqa: BLE001, S110 - ultralytics 版本差异兜底
                 pass
         # 构建算力随 meta 留存（测试平台"推理形态"行显示）
         cc = meta.get("cc_build")
@@ -762,4 +820,3 @@ class YoloModel(BaseModel):
         trt = meta.get("trt_build")
         if trt:
             self._meta_trt_build = str(trt)
-

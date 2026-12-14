@@ -11,9 +11,9 @@
 import logging
 
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
-from torchvision.ops import DeformConv2d, sigmoid_focal_loss
+from torch import nn
+from torchvision.ops import DeformConv2d
 
 log = logging.getLogger(__name__)
 

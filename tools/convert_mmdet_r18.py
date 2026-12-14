@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """mmdet r18-FPN → xccv slim 权重转换器。
 
 用法：
@@ -8,7 +7,7 @@
 源支持：明文 torch 文件（导出的 .pth，含 "state_dict" 或直接是 state_dict）：
 mmdet 2.x/3.x 键名 → torchvision slim 结构 strict 加载。
 
-映射表依据结构取证：
+映射表依据结构比对：
 R18 + FPN(lateral 64/128/256/512→64) + RPN(64) + Shared2FC(256) + mask 4×64
 ——与 xccv rcnn.py maskrcnn18+slim_head 结构一一对应（键名见 _MAP）。
 
@@ -181,7 +180,6 @@ def selftest() -> None:
     逆映射构造源（全部键可逆）→ convert 语义（map→strict load）必须零缺失
     零未匹配——证明映射表覆盖且无歧义。
     """
-    import torch
 
     from xccv.engine.dataset.base import TaskType
     from xccv.engine.models.rcnn import RCNNModel

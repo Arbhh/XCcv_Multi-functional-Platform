@@ -41,11 +41,11 @@ from xccv.engine.flow.node_base import RunContext
 from xccv.engine.models.base import Prediction
 
 ops.load_all()
-import xccv.engine.flow.legacy_adapter as la  # noqa: E402  过滤节点注册
-from xccv.engine.flow.ops import crop as cr  # noqa: E402
-from xccv.engine.flow.ops import ai_bridge as ab  # noqa: E402
-from xccv.engine.flow.ops import logic as lg  # noqa: E402
-from xccv.engine.flow.ops import output as out  # noqa: E402
+import xccv.engine.flow.legacy_adapter as la
+from xccv.engine.flow.ops import ai_bridge as ab
+from xccv.engine.flow.ops import crop as cr
+from xccv.engine.flow.ops import logic as lg
+from xccv.engine.flow.ops import output as out
 
 
 def _img(h=100, w=200, ch=3):
@@ -427,8 +427,6 @@ class RegistryCountP3Test(unittest.TestCase):
 import random
 import unittest
 
-import numpy as np
-
 from xccv.engine.flow import regions as rg
 
 
@@ -643,12 +641,8 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import numpy as np
 
-from xccv.engine.flow.executor import Executor
-from xccv.engine.flow.ir import (PORT_TYPES, Geometry, ImageData, ImageList,
-                                 NumberVal, ResultItem, ResultList)
-from xccv.engine.flow.node_base import RunContext, VisionNode
+from xccv.engine.flow.ir import PORT_TYPES, Geometry, ImageList, ResultItem, ResultList
 from xccv.engine.flow.port_migrate import SCHEMA, migrate_ports
 from xccv.engine.flow.registry import get_node_class, list_nodes
 from xccv.modeltools.flow_session import ensure_ops_registered
@@ -861,16 +855,12 @@ class MigrateSchema3Test(unittest.TestCase):
 
 import os
 import unittest
-from pathlib import Path
 
 import cv2
-import numpy as np
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import xccv.engine.flow.ops.preprocess as pp  # noqa: F401  触发注册
-from xccv.engine.flow.ir import Geometry, ImageData
-from xccv.engine.flow.node_base import RunContext
+import xccv.engine.flow.ops.preprocess as pp
 
 CTX = lambda: RunContext()  # noqa: E731
 
@@ -1158,26 +1148,16 @@ class EndToEndThroughExecutorTest(unittest.TestCase):
 
 import math
 import os
-import tempfile
 import unittest
-from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import cv2
-import numpy as np
 
 from xccv.engine.flow import ops
-from xccv.engine.flow.executor import Executor
-from xccv.engine.flow.ir import Geometry, ImageData
-from xccv.engine.flow.node_base import RunContext
-from xccv.engine.models.base import Prediction
 
 ops.load_all()
-from xccv.engine.flow.ops import ai_bridge as ab  # noqa: E402
-from xccv.engine.flow.ops import locate as lc  # noqa: E402
-from xccv.engine.flow.ops import measure as ms  # noqa: E402
-from xccv.engine.flow.ops import preprocess as pp  # noqa: E402
+from xccv.engine.flow.ops import locate as lc
+from xccv.engine.flow.ops import measure as ms
 
 
 def _run(cls, img, ctx=None, **params):
@@ -1450,14 +1430,16 @@ class OperatorCountTest(unittest.TestCase):
         "op_on_list", "merge_results", "mask_to_box", "external_op",
         # （+1，输出结果节点——不落盘出口）
         "result_view",
-        # 扩展（+3，追加多维阈值——短长边/前景占比/灰度差；
+        # 多维阈值扩展（+3——短长边/前景占比/灰度差；
         # 面积过滤沿用 legacy 薄委托 filter_bbox_area，不在本清单重复）
         "filter_bbox_side", "filter_foreground", "filter_gray_diff",
+        # 模型种类适配批（+2，无监督异常检测 / OCR 模型节点）
+        "model_anomaly", "model_ocr",
     }
 
     def test_p4_operator_inventory(self):
         """算子总数对账：
-        …63+3 + 输出结果 1 = 67 内置（不含 custom/）。"""
+        …63+3 + 输出结果 1 = 67 + 2（异常/OCR 模型节点）= 69 内置（不含 custom/）。"""
         from xccv.engine.flow import legacy_adapter  # noqa: F401
         from xccv.engine.flow.registry import list_nodes
 
@@ -1486,22 +1468,16 @@ class OperatorCountTest(unittest.TestCase):
 template_match 金字塔降级路径在 2400×1500 大图上验证。
 """
 
-import math
 import os
-import tempfile
 import unittest
-from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import cv2
 import numpy as np
 
-import xccv.engine.flow.ops.locate  # noqa: F401  触发注册
+import xccv.engine.flow.ops.locate
 from xccv.engine.flow.ir import Geometry
-from xccv.engine.flow.node_base import RunContext
 from xccv.engine.io_utils import imwrite_unicode
-from xccv.engine.models.base import Prediction
 
 CTX = RunContext
 
@@ -1815,7 +1791,7 @@ class TemplateMatchTest(unittest.TestCase):
 class RegistrySmokeTest(unittest.TestCase):
     def test_locate_nodes_registered_with_geometry_contracts(self):
         """定位分类 5 算子齐备；几何输出形状符合 IR 契约（注册即校验端口类型）。"""
-        from xccv.engine.flow.registry import get_node_class, list_nodes
+        from xccv.engine.flow.registry import list_nodes
 
         names = {n["name"] for n in list_nodes(category="定位")}
         # 原 5 算子齐备（本组另有 fit_rectangle/find_line_pair，故断言子集）
@@ -1830,7 +1806,6 @@ class RegistrySmokeTest(unittest.TestCase):
 # == 来源模块：test_flow_ops_logic ==
 """逻辑 4 算子测试（每算子 ≥2 例）。"""
 
-import math
 import os
 import unittest
 
@@ -1839,7 +1814,6 @@ import numpy as np
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import xccv.engine.flow.ops.logic  # noqa: F401  触发注册
-from xccv.engine.flow.ir import ImageData, MeasureResult, NumberVal
 from xccv.engine.flow.node_base import RunContext
 
 CTX__flow_ops_logic = lambda: RunContext()  # noqa: E731

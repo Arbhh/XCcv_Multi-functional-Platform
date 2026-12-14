@@ -42,15 +42,24 @@ def load_all() -> None:
     自定义算子（platform_data/operators/*.op.json）在此首次读盘
     注册（懒加载同一时机）；之后由工作台「刷新」显式热重载。
     """
-    from . import (  # noqa: F401
-        ai_bridge, crop, det_filters, external_ops, listops, locate, logic,
-        measure, output, preprocess, source,
-    )
     from .. import custom_ops
+    from . import (  # noqa: F401
+        ai_bridge,
+        crop,
+        det_filters,
+        external_ops,
+        listops,
+        locate,
+        logic,
+        measure,
+        output,
+        preprocess,
+        source,
+    )
 
     try:
         custom_ops.ensure_loaded()
-    except Exception:  # noqa: BLE001  坏的自定义算子不得拖垮内置算子库
+    except Exception:
         import logging
 
         logging.getLogger(__name__).warning("自定义算子加载失败", exc_info=True)

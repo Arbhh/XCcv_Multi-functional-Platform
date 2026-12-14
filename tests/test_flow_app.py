@@ -38,7 +38,6 @@ from xccv.engine.models.base import Prediction
 def _wait_scan(page, timeout_s: float = 30.0):
     """目录扫描已后台化——泵事件直到扫描线程收尾。"""
     from PyQt5.QtCore import QEventLoop, QTimer
-
     from PyQt5.QtWidgets import QApplication
 
     deadline = time.monotonic() + timeout_s
@@ -194,14 +193,14 @@ class FlowBatchThreadTest(unittest.TestCase):
 
         class _FakeModel:
             task = TaskType.DETECTION
-            classes = ["缺陷"]
+            classes: ClassVar[list[str]] = ["缺陷"]
 
             def predict(self, img):
                 return Prediction(labels=[0], scores=[0.9],
                                   boxes=[[2.0, 2.0, 30.0, 20.0]])
 
-        import xccv.engine.models.registry as registry
         import xccv.flow_platform as fpl
+        from xccv.engine.models import registry
 
         orig = registry.load_model
         registry.load_model = lambda path: _FakeModel()
@@ -230,17 +229,12 @@ class FlowBatchThreadTest(unittest.TestCase):
 自定义算子目录用临时目录（替换 custom_ops.operators_dir），不触碰真实 platform_data。
 """
 
-import json
 import os
-import tempfile
-import time
 import unittest
-from pathlib import Path
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import numpy as np
 from PyQt5.QtCore import Qt
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication
@@ -367,30 +361,29 @@ class OperatorEditorE2ETest(unittest.TestCase):
 节点库 desc 下发、Q4 全平台按钮固定宽度源码审计。"""
 
 import os
-import tempfile
 import unittest
-from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import cv2
-import numpy as np
+import tempfile as _tempfile
 
-import xccv.engine.flow.legacy_adapter  # noqa: F401  过滤节点注册
-import xccv.engine.flow.ops.ai_bridge  # noqa: F401  触发注册
-import xccv.engine.flow.ops.locate  # noqa: F401
-import xccv.engine.flow.ops.logic  # noqa: F401
-import xccv.engine.flow.ops.preprocess  # noqa: F401  触发注册
+# FlowSession 运行日志重定向到临时目录（避免测试污染仓库 platform_data）
+from typing import ClassVar
+
+import cv2
+
+import xccv.engine.flow.legacy_adapter
+import xccv.engine.flow.ops.ai_bridge
+import xccv.engine.flow.ops.locate
+import xccv.engine.flow.ops.logic
+import xccv.engine.flow.ops.preprocess
 import xccv.engine.flow.ops.source  # noqa: F401
 from xccv.engine.flow.executor import Executor
 from xccv.engine.flow.node_base import RunContext
 from xccv.engine.flow.registry import list_nodes
 from xccv.engine.flow.snapshot import SnapshotStore
-
-# FlowSession 运行日志重定向到临时目录（避免测试污染仓库 platform_data）
 from xccv.modeltools import flow_session as _fs
-
-import tempfile as _tempfile
+from xccv.modeltools.flow_session import FlowSession
 
 _fs._RUN_LOG_DIR = Path(_tempfile.gettempdir()) / "xccv_test_flow_logs"
 
@@ -434,7 +427,6 @@ class FlowSessionTest(unittest.TestCase):
             "links": [[1, 1, 0, 2, 0]]}
 
     def test_run_and_rerun_with_logs_and_snapshot(self):
-        from xccv.modeltools.flow_session import FlowSession
 
         with tempfile.TemporaryDirectory() as tmp:
             s = FlowSession()
@@ -451,7 +443,6 @@ class FlowSessionTest(unittest.TestCase):
             self.assertEqual(again["errors"], {})
 
     def test_run_error_isolated_in_summary(self):
-        from xccv.modeltools.flow_session import FlowSession
 
         g = {"nodes": [
             {"id": 1, "type": "image_loader", "properties": {"path": "Z:/缺失.png"}},
@@ -464,7 +455,6 @@ class FlowSessionTest(unittest.TestCase):
         self.assertEqual(summary["snapshot_ids"], [])
 
     def test_rerun_without_run_raises(self):
-        from xccv.modeltools.flow_session import FlowSession
 
         with self.assertRaises(RuntimeError):
             FlowSession().rerun(1)
@@ -472,8 +462,8 @@ class FlowSessionTest(unittest.TestCase):
 
 class NodeLibraryPayloadTest(unittest.TestCase):
     def test_list_nodes_has_desc_and_groups(self):
+        import xccv.engine.flow.legacy_adapter
         import xccv.engine.flow.ops.ai_bridge  # noqa: F401
-        import xccv.engine.flow.legacy_adapter  # noqa: F401
 
         nodes = list_nodes()
         by_name = {n["name"]: n for n in nodes}
@@ -491,23 +481,16 @@ class NodeLibraryPayloadTest(unittest.TestCase):
 # == 来源模块：test_batch12 ==
 """测试：实验对比视图、.xvap 打包前校验、流程-模型匹配、批量运行设置与渲染图。"""
 
-import json
 import os
-import sys
-import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt5.QtCore import QEventLoop
-from PyQt5.QtWidgets import QApplication
 
 from tests.synthetic import make_labelme_dataset
 from xccv.engine import detection_flow as df
-from xccv.engine.dataset.base import TaskType
-from xccv.engine.models.base import Prediction
 from xccv.training.runs import RunRecord
 
 _APP = QApplication.instance() or QApplication(sys.argv)
@@ -810,7 +793,7 @@ class BatchThreadImageSaveTest(unittest.TestCase):
         out_dir = root / "out"
 
         class _FakeModel:
-            classes = ["cat", "dog"]
+            classes: ClassVar[list[str]] = ["cat", "dog"]
 
             def predict(self, img, conf=0.25, iou=0.45):
                 h, w = img.shape[:2]
@@ -887,7 +870,7 @@ _BAD_IMPORT = re.compile(
     r"^\s*(?:from\s+(?:PyQt5|PySide6|QtWidgets|QtCore|QtGui)(?:\s|\.)"
     r"|import\s+(?:PyQt5|PySide6|QtWidgets|QtCore|QtGui)\b)")
 
-# 架构解耦护栏：engine/jobs 禁反向依赖应用壳层（app_paths）。应用根能力
+# 解耦护栏：engine/jobs 禁反向依赖应用壳层（app_paths）。应用根能力
 # 经 xccv/engine/app_bridge.py 单向注入（app_paths 被导入时自动接线）。
 # 判定口径：import/from 语句行内出现 app_paths 字样即违规（宽松，无误放行）。
 _APP_IMPORT_LINE = re.compile(r"^\s*(?:from|import)\s")
@@ -935,7 +918,8 @@ class EnginePurityTest(unittest.TestCase):
               "print('BAD:'+','.join(bad) if bad else 'CLEAN')"
         )
         proc = subprocess.run([sys.executable, "-c", code],
-                              capture_output=True, text=True, timeout=120)
+                              capture_output=True, text=True, timeout=120,
+                              check=False)
         self.assertEqual(proc.returncode, 0,
                          f"引擎子模块导入失败：{proc.stderr[-2000:]}")
         tail = proc.stdout.strip().splitlines()[-1] if proc.stdout else ""
@@ -945,7 +929,7 @@ class EnginePurityTest(unittest.TestCase):
                          f"引擎子模块间接拉起 Qt：{tail}")
 
     def test_no_app_layer_imports_in_engine_tree(self):
-        """架构解耦护栏：engine 树禁反向依赖应用壳层（app_paths）。
+        """解耦护栏：engine 树禁反向依赖应用壳层（app_paths）。
 
         应用根能力经 xccv/engine/app_bridge.py 单向注入；本断言防回流。
         """
@@ -965,24 +949,19 @@ class EnginePurityTest(unittest.TestCase):
 fitView、统一流程结果 JSON（剔除无效信息）、保存结果节点、
 纯传统流程批量、测试平台明确提示、流程下拉实时刷新。"""
 
-import json
 import os
-import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import cv2
-import numpy as np
 
+from xccv.engine.flow.ir import Geometry, MeasureResult
 from xccv.engine.io_utils import imwrite_unicode  # cv2.imwrite 中文路径不可靠
-from xccv.modeltools.flow_session import (
-    FlowSession, _normalize_types, node_library_payload,
-)
 from xccv.modeltools import flow_session as _fs
-from xccv.engine.flow.ir import Geometry, ImageData, MeasureResult
+from xccv.modeltools.flow_session import (
+    node_library_payload,
+)
 
 node_library_payload()  # 注册全部算子（含 output.result_output）
 
@@ -996,7 +975,7 @@ _fs._RUN_LOG_DIR = Path(_tempfile.gettempdir()) / "xccv_test_v043_logs"
 try:
     from xccv.modeltools.flowgraph_web_window import _Bridge as _RealBridge
     _BRIDGE_OK = True
-except Exception:
+except Exception:  # noqa: BLE001 - QtWebEngine 依赖缺失时降级跳过桥接用例
     _RealBridge = None
     _BRIDGE_OK = False
 
@@ -1091,7 +1070,6 @@ class ResultOutputNodeTest(unittest.TestCase):
     def test_saves_unified_json(self):
         from xccv.engine.flow.executor import Executor
         from xccv.engine.flow.node_base import RunContext
-        from xccv.engine.models.base import Prediction
 
         with tempfile.TemporaryDirectory() as tmp:
             img = np.zeros((40, 50, 3), np.uint8)
@@ -1137,8 +1115,8 @@ class XcvBatchThreadTest(unittest.TestCase):
     """Q5：纯传统流程批量运行 → 统一 JSON + 蒙版可视化 + 摘要。"""
 
     def test_batch_outputs_unified_json(self):
+
         from xccv.flow_platform import _XcvBatchThread
-        from PyQt5.QtCore import QEventLoop
 
         _app()
         with tempfile.TemporaryDirectory() as tmp:
@@ -1211,7 +1189,8 @@ class TestingPlatformHintTest(unittest.TestCase):
             )
             env = dict(os.environ, PYTHONIOENCODING="utf-8")
             r = subprocess.run([_sys.executable, "-c", code], capture_output=True,
-                               text=True, encoding="utf-8", timeout=180, env=env)
+                               text=True, encoding="utf-8", timeout=180, env=env,
+                               check=False)
             self.assertIn("MSG:", r.stdout, r.stdout + r.stderr[-500:])
             self.assertIn("流程图」页", r.stdout)
 
@@ -1256,7 +1235,8 @@ class WatcherTest(unittest.TestCase):
                 "print('NAME:', page.flow_combo.itemText(0))\n")
             env = dict(os.environ, PYTHONIOENCODING="utf-8")
             r = subprocess.run([_sys.executable, "-c", code], capture_output=True,
-                               text=True, encoding="utf-8", timeout=180, env=env)
+                               text=True, encoding="utf-8", timeout=180, env=env,
+                               check=False)
             self.assertIn("COUNT: 1", r.stdout, r.stdout + r.stderr[-500:])
             self.assertIn("NAME: 新流程.json", r.stdout)
 

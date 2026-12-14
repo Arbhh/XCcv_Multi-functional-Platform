@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """视频抽帧导出（OpenCV）。
 
 - 抽帧方式三选一：interval（间隔帧数）/ target_fps（目标帧率）/ 时长上限；

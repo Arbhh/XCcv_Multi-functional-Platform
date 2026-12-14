@@ -187,7 +187,7 @@ class ResultViewModuleTest(unittest.TestCase):
                                    "anomaly")
         img = pm2.toImage()
         dark = sum(1 for x in range(0, img.width(), 4)
-                   for y in range(0, min(40, img.height()))
+                   for y in range(min(40, img.height()))
                    if img.pixelColor(x, y).lightness() < 90)
         self.assertGreater(dark, 10, "anomaly 结果无横幅显示")
 

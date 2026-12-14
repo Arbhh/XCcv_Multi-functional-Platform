@@ -203,14 +203,12 @@ class HeavyStaticDeclarationTest(unittest.TestCase):
                 mock.patch("xccv.single_instance.already_running",
                            return_value=False), \
                 mock.patch.object(LoadingSplash, "show_splash",
-                                  side_effect=_spy):
-            with self.assertRaises(RuntimeError):
-                platform_entry.run_platform("testing", "测试平台", _boom,
-                                            heavy=heavy, enable_logging=False)
+                                  side_effect=_spy), self.assertRaises(RuntimeError):
+            platform_entry.run_platform("testing", "测试平台", _boom,
+                                        heavy=heavy, enable_logging=False)
         return captured
 
     def test_heavy_splash_shown_even_if_torch_imported(self):
-        from xccv import platform_entry
 
         splashes = self._run_platform_until_splash(heavy=True)
         self.assertEqual(len(splashes), 1)          # torch 已导入也照样显示
@@ -218,7 +216,6 @@ class HeavyStaticDeclarationTest(unittest.TestCase):
         self.assertFalse(splashes[0].isVisible())   # build 失败路径已收尾
 
     def test_light_platform_splash_message(self):
-        from xccv import platform_entry
 
         splashes = self._run_platform_until_splash(heavy=False)
         self.assertEqual(len(splashes), 1)
@@ -417,10 +414,8 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import time
 import unittest
-from pathlib import Path
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -640,7 +635,6 @@ class CrossProcessWatcherTest(unittest.TestCase):
 """
 
 import os
-import time
 import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -730,24 +724,21 @@ class FailRecoveryTest(unittest.TestCase):
 旧链兼容、批量期间禁并发推理。
 """
 
-import json
 import os
-import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import cv2
-
-from xccv.engine.io_utils import imwrite_unicode
 import numpy as np
 
-from xccv.modeltools.flow_session import (
-    FlowSession, _normalize_types, node_library_payload,
-)
+from xccv.engine.io_utils import imwrite_unicode
 from xccv.modeltools import flow_session as _fs
+from xccv.modeltools.flow_session import (
+    FlowSession,
+    node_library_payload,
+)
 
 node_library_payload()  # 注册全部算子
 
@@ -1072,9 +1063,7 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import numpy as np
 import PIL.Image
-
 
 
 def _app__v042_fixes():
@@ -1118,9 +1107,6 @@ class BrightnessContrastDialogTest(unittest.TestCase):
 
     def test_buffer_held_for_qimage(self):
         """QImage 不拷贝字节：缓冲必须被对话框持有（否则释放后绘制即崩）。"""
-        from labelme.widgets.brightness_contrast_dialog import (
-            BrightnessContrastDialog,
-        )
 
         dlg, _ = self._dialog("RGB")
         dlg.onNewValue(None)
@@ -1131,8 +1117,8 @@ class OverlayMaskTest(unittest.TestCase):
     """修复：几何/检出叠加为半透明蒙版（大面积变化，非细线）。"""
 
     def test_circle_mask_fills_area(self):
-        from xccv.engine.flow.snapshot import overlay_result
         from xccv.engine.flow.ir import Geometry
+        from xccv.engine.flow.snapshot import overlay_result
 
         img = np.zeros((80, 80, 3), np.uint8)
         circle = Geometry(kind="circle", data=np.array([40.0, 40.0, 15.0]))
@@ -1153,8 +1139,8 @@ class OverlayMaskTest(unittest.TestCase):
         self.assertGreater(int(vis[25, 25, 2]), 30)    # 框内橙色蒙版
 
     def test_line_thick_with_endpoints(self):
-        from xccv.engine.flow.snapshot import overlay_result
         from xccv.engine.flow.ir import Geometry
+        from xccv.engine.flow.snapshot import overlay_result
 
         img = np.zeros((50, 50, 3), np.uint8)
         line = Geometry(kind="line", data=np.array([[5.0, 25.0], [45.0, 25.0]]))

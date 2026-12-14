@@ -7,20 +7,29 @@
 """
 
 import logging
+
 log = logging.getLogger(__name__)
 
 from pathlib import Path
 
 import numpy as np
+from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
+from matplotlib.figure import Figure
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (
-    QApplication, QFrame, QHBoxLayout, QHeaderView, QLabel, QMainWindow,
-    QScrollArea, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QApplication,
+    QFrame,
+    QHeaderView,
+    QLabel,
+    QMainWindow,
+    QScrollArea,
+    QSizePolicy,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
     QWidget,
 )
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
-from matplotlib.figure import Figure
 
 from ..engine.dataset.prepare import dataset_fingerprint
 from ..i18n import tr  # 模块级：动态文案站点直接用
@@ -199,8 +208,8 @@ class _AdaptiveFigure(FigureCanvasQTAgg):
         if abs(prev[0] - now[0]) > 0.01 or abs(prev[1] - now[1]) > 0.01:
             try:
                 self.figure.tight_layout()
-            except Exception:
-                pass  # 布局计算在极端尺寸下可能失败，下一轮 resize 会再试
+            except Exception:  # noqa: BLE001  极端尺寸下布局失败，下一轮 resize 再试
+                log.debug("tight_layout failed (skip this round)")
             self.draw_idle()
 
 
@@ -236,7 +245,7 @@ class CompareWindow(QMainWindow):
         try:
             QApplication.setOverrideCursor(Qt.WaitCursor)
             current_fp = dataset_fingerprint(Path(project.dataset_dir))
-        except Exception:
+        except Exception:  # noqa: BLE001  指纹辅助面：按无指纹提示
             log.debug("数据集指纹读取失败（按无指纹提示）")
             current_fp = None
         finally:
@@ -411,7 +420,7 @@ class CompareWindow(QMainWindow):
 
 
 # ---- Cython 编译态槽包装（信号槽参数裁剪修复，见 xccv/qt_slots.py）----
-from xccv.qt_slots import apply_auto_slot_module  # noqa: E402
+from xccv.qt_slots import apply_auto_slot_module
 
 apply_auto_slot_module(globals())
 

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """视频切分图片：OpenCV 抽帧（间隔帧数 / 目标帧率 / 时长上限）。
 
 输出命名 <视频名>_f<序号>.png；可选感知哈希去重（dHash，跳过与上一张
@@ -9,15 +8,25 @@ import logging
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
-    QCheckBox, QFormLayout, QGroupBox, QLabel, QMessageBox, QProgressBar,
-    QPushButton, QVBoxLayout,
+    QCheckBox,
+    QFormLayout,
+    QGroupBox,
+    QLabel,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QVBoxLayout,
 )
 
 from ...engine.dataops.video_frames import FramePlan, export_frames, plan_estimate
 from ...i18n import tr
 from .base import DataToolWindow
 from .common import (
-    DirRow, FileRow, NoWheelDoubleSpin, NoWheelSpin, confirm_execute,
+    DirRow,
+    FileRow,
+    NoWheelDoubleSpin,
+    NoWheelSpin,
+    confirm_execute,
 )
 from .registry import ToolSpec, register
 

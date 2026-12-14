@@ -1,11 +1,19 @@
-# -*- coding: utf-8 -*-
 """百宝箱子功能窗口公共控件：目录/文件选择行、预览表格、执行确认。"""
 
 from pathlib import Path
 
 from PyQt5.QtWidgets import (
-    QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
-    QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QWidget,
+    QDoubleSpinBox,
+    QFileDialog,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QSpinBox,
+    QTableWidget,
+    QTableWidgetItem,
+    QWidget,
 )
 
 from ...i18n import tr

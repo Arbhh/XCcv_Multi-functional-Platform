@@ -59,14 +59,19 @@ class ThemeTokenTest(unittest.TestCase):
     def test_version_bumped(self):
         import xccv
 
-        self.assertEqual(xccv.__version__, "0.8.7")
+        self.assertEqual(xccv.__version__, "0.8.8")
 
     def test_launcher_has_deploy_family(self):
         from xccv.launcher import PLATFORMS
 
-        for key in ("deploy", "model_load", "csharp_test"):
-            self.assertIn(key, PLATFORMS)
-            self.assertEqual(PLATFORMS[key][1], "xccv.deploy_platform")
+        # 十九轮起部署族主键并入 Web 主界面（部署页内嵌主窗，不再单独
+        # 开部署 Web 窗）；*_qt 为 Qt 降级回退键；C# 独立键暂仍指 Qt 窗
+        self.assertEqual(PLATFORMS["deploy"][1], "xccv.main_web_window")
+        self.assertEqual(PLATFORMS["model_load"][1], "xccv.main_web_window")
+        self.assertEqual(PLATFORMS["deploy_qt"][1], "xccv.deploy_platform")
+        self.assertEqual(PLATFORMS["model_load_qt"][1],
+                         "xccv.deploy_platform")
+        self.assertEqual(PLATFORMS["csharp_test"][1], "xccv.deploy_platform")
         self.assertEqual(PLATFORMS["deploy"][0], "XCcv推理服务.exe")
 
     def test_canvas_page_recolored(self):
@@ -149,7 +154,7 @@ class UiWidgetsTest(unittest.TestCase):
 
         from xccv.ui_widgets import toast
 
-        app = QApplication.instance() or QApplication([])
+        QApplication.instance() or QApplication([])
         host = QWidget()
         t1 = toast(host, "第一条", "info")
         t1._closing = True
@@ -278,15 +283,6 @@ class RecentProjectsTest(unittest.TestCase):
 
 class HomeWindowShellTest(unittest.TestCase):
     """期1：主界面骨架（图标导航 / 顶栏 / 搜索过滤 / 状态胶囊）。"""
-
-    @classmethod
-    def setUpClass(cls):
-        import os
-
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PyQt5.QtWidgets import QApplication
-
-        cls.app = QApplication.instance() or QApplication([])
 
     def _window(self):
         from xccv.app import HomeWindow
@@ -498,7 +494,7 @@ class HomeWindowShellTest(unittest.TestCase):
         self.assertIn("斑点", island.models_label.text())
 
     def test_hover_expands_and_leave_collapses(self):
-        """交互修正回归：悬停自动展开，移走自动收起。"""
+        """悬停自动展开、移走自动收起的交互回归。"""
         from PyQt5.QtCore import QEvent
 
         poller = self._poller()
@@ -512,7 +508,7 @@ class HomeWindowShellTest(unittest.TestCase):
         self.assertFalse(island.panel.isVisibleTo(island))
 
     def test_button_texts_shortened(self):
-        """按钮文案：「打开部署平台」显示不全 → 缩短为「部署平台」。"""
+        """「打开部署平台」显示不全 → 缩短为「部署平台」回归。"""
         poller = self._poller()
         island = self._island(poller)
         self.assertEqual(island.btn_open.text(), "部署平台")
@@ -570,7 +566,6 @@ class _TrainEnv(unittest.TestCase):
 
     def setUp(self):
         import tempfile
-        from unittest import mock
 
         from tests import synthetic
         from xccv.training import project as project_mod
@@ -690,7 +685,7 @@ class Phase4PolishTest(_TrainEnv):
         self.assertIsInstance(card, _ProjectCard)
         self.assertTrue(hasattr(card, "_shadow"))   # HoverCard 悬停阴影
         labels = card.findChildren(QLabel)
-        self.assertTrue(any(l.text().startswith("更新于") for l in labels))
+        self.assertTrue(any(lb.text().startswith("更新于") for lb in labels))
 
     def test_run_item_has_status_dot(self):
         from xccv.training.runs import RunRecord
@@ -825,11 +820,10 @@ class TaskbarAumidTest(unittest.TestCase):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PyQt5.QtWidgets import QApplication, QSystemTrayIcon
 
-        app = QApplication.instance() or QApplication([])
+        QApplication.instance() or QApplication([])
         from unittest import mock
 
-        from xccv.deploy_platform import (
-            CSharpWindow, ModelServiceWindow, ServiceWindow)
+        from xccv.deploy_platform import CSharpWindow, ModelServiceWindow, ServiceWindow
 
         mem: dict = {}
         with mock.patch("xccv.ui_widgets.load_prefs", lambda: dict(mem)),                 mock.patch("xccv.ui_widgets.save_prefs",
@@ -874,7 +868,7 @@ class ServiceWindowTest(unittest.TestCase):
     def test_window_contains_page_and_island(self):
         from PyQt5.QtCore import Qt
 
-        from xccv.deploy_platform import ServicePanel, ServiceWindow
+        from xccv.deploy_platform import ServicePanel
 
         win = self._window()
         self.assertIsInstance(win._page, ServicePanel)
@@ -975,14 +969,12 @@ class StoppingStateMachineTest(unittest.TestCase):
 - YOLO（anchor-free）独立工业损失 NWD-CIoU / 宽松口径逐轮指标（validator 检出收集）。
 """
 
-import json
 import os
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -1332,7 +1324,7 @@ class DefectgenPortTest(unittest.TestCase):
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
         r = subprocess.run([sys.executable, "-c", code], cwd=str(ROOT),
                            env=env, capture_output=True, text=True,
-                           timeout=180)
+                           timeout=180, check=False)
         self.assertEqual(r.returncode, 0, r.stderr[-800:])
         a, b, c = (int(x) for x in r.stdout.split()[-3:])
         self.assertTrue(39771 <= a < 39771 + 48)
@@ -1425,7 +1417,7 @@ class NWDLossTest(unittest.TestCase):
         ts[0, 0, 0] = ts[1, 1, 0] = 0.9
         fg = torch.tensor([[True, False, False, False],
                            [False, True, False, False]])
-        li, ld = self.loss(torch.full((2, 4, 64), 8.0), pb, anchors, tb, ts,
+        li, _ld = self.loss(torch.full((2, 4, 64), 8.0), pb, anchors, tb, ts,
                            torch.tensor(1.8), fg,
                            torch.tensor([960.0, 960.0]), stride)
         li.backward()
@@ -1541,24 +1533,24 @@ class YoloLooseMetricTest(unittest.TestCase):
 """
 
 import os
-import re
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(ROOT))
 
-from xccv.engine.dataset.base import TaskType
-from xccv.engine.dataset.reader import (
-    NEGATIVE_DIR_NAMES, is_negative_dir_name, scan_negative_images)
-from xccv.engine.dataset.prepare import prepare
-from xccv.engine.models.base import negative_fp_stats
-from xccv.engine.models.registry import MODEL_SPECS, create_model
-from xccv.training.preflight import param_findings
-
 import numpy as np
 
 from tests.synthetic import make_labelme_dataset
+from xccv.engine.dataset.base import TaskType
+from xccv.engine.dataset.prepare import prepare
+from xccv.engine.dataset.reader import (
+    is_negative_dir_name,
+    scan_negative_images,
+)
+from xccv.engine.models.base import negative_fp_stats
+from xccv.engine.models.registry import MODEL_SPECS, create_model
+from xccv.training.preflight import param_findings
 
 
 def _write_min_jpg(path: Path, w: int = 64, h: int = 48):
@@ -1586,7 +1578,7 @@ class YoloGeometryTest(unittest.TestCase):
                 setattr(hyp, k, 0.0)
         cls._hyp = hyp
         tmp = cls._tmp = __import__("tempfile").TemporaryDirectory()
-        root, classes = make_labelme_dataset(
+        root, _classes = make_labelme_dataset(
             Path(tmp.name) / "ds", n_images=2, size=(128, 64),
             shape_type="rectangle", classes=("cat",))
         samples, cls.classes, _ = __import__(
@@ -1815,8 +1807,8 @@ class P2HeadTest(unittest.TestCase):
         torch = __import__("torch")
         from ultralytics import YOLO
 
-        from xccv.engine.offline import WEIGHTS_DIR
         from xccv.engine.models.yolo import _shift_head_levels
+        from xccv.engine.offline import WEIGHTS_DIR
 
         cfg_dir = ROOT / "xccv" / "engine" / "models" / "configs"
         for base_name in ("yolo11n", "yolo11n-seg"):
@@ -1877,20 +1869,16 @@ class P2CheckboxTest(_TrainEnv):
 
 import os
 import sys
-import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt5.QtWidgets import QApplication
 
-from tests.synthetic import make_labelme_dataset
-from xccv.engine.dataset.base import TaskType
 from xccv.training import dev_options as dev_mod
 from xccv.training import project as project_mod
-from xccv.training.data_health import HealthIssue, LEVEL_INFO, LEVEL_WARN
+from xccv.training.data_health import LEVEL_INFO, LEVEL_WARN, HealthIssue
 from xccv.training.dev_options import DevOptions
 from xccv.training.preflight import Finding
 from xccv.training.project import create_project, load_project
@@ -2022,8 +2010,8 @@ class PreflightWiringTest(_TempEnv):
         """开发者选项关闭"提示级弹窗"时：仅提示不弹窗直接开始。"""
         # 0.7.6 页级拆分：预检对话框装配随 _on_preflight_done 迁入
         # panels/train_page.py，patch 目标随迁
-        import xccv.training.training_window as tw
         import xccv.training.panels.train_page as tp
+        import xccv.training.training_window as tw
 
         pw = self._window()
         result = {"issues": [HealthIssue(LEVEL_INFO, "val_zero", "验证集比例为 0")],
@@ -2038,8 +2026,8 @@ class PreflightWiringTest(_TempEnv):
 
     def test_info_only_preflight_pops_when_enabled(self):
         """默认开启"提示级弹窗"：仅提示也弹预检窗。"""
-        import xccv.training.training_window as tw
         import xccv.training.panels.train_page as tp
+        import xccv.training.training_window as tw
 
         pw = self._window()
         result = {"issues": [HealthIssue(LEVEL_INFO, "val_zero", "验证集比例为 0")],
@@ -2052,8 +2040,8 @@ class PreflightWiringTest(_TempEnv):
             begin.assert_called_once()
 
     def test_warn_preflight_shows_dialog_then_starts(self):
-        import xccv.training.training_window as tw
         import xccv.training.panels.train_page as tp
+        import xccv.training.training_window as tw
 
         pw = self._window()
         result = {"issues": [HealthIssue(LEVEL_WARN, "imbalance", "类别不均衡")],
@@ -2125,10 +2113,10 @@ class CompareEntryTest(_TempEnv):
         self.assertFalse(item4.isSelected())
 
     def test_open_compare_with_stub(self):
-        import xccv.training.compare_window as cw
-        import xccv.training.training_window as tw
         from PyQt5.QtCore import Qt
         from PyQt5.QtWidgets import QListWidgetItem
+
+        import xccv.training.compare_window as cw
 
         pw, recs = self._window_with_runs()
         for rec in recs[:2]:
@@ -2144,7 +2132,7 @@ class CompareEntryTest(_TempEnv):
 
 class LauncherArgTest(unittest.TestCase):
     def test_launch_with_arg_appends(self):
-        import xccv.launcher as launcher
+        from xccv import launcher
 
         captured = {}
         with mock.patch.object(launcher, "is_installed", return_value=False), \
@@ -2156,7 +2144,7 @@ class LauncherArgTest(unittest.TestCase):
         self.assertIn("-m", captured["cmd"])
 
     def test_launch_without_arg(self):
-        import xccv.launcher as launcher
+        from xccv import launcher
 
         captured = {}
         with mock.patch.object(launcher, "is_installed", return_value=False), \

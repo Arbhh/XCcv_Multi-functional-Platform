@@ -111,3 +111,50 @@ def system_open_path(be, args):
 def system_reveal_path(be, args):
     raise BridgeError("unsupported", "当前宿主不支持该操作")
 
+
+@command("system.launch_annotation", optional=("dataset",), gui=True,
+         desc="拉起标注平台并定位到数据集目录（数据体检「去标注平台处理」"
+              "闭环；对齐 Qt launcher.launch_platform 透传）")
+def system_launch_annotation(be, args):
+    raise BridgeError("unsupported", "当前宿主不支持拉起其他平台")
+
+
+@command("system.launch_platform", required=("key",), optional=("arg",), gui=True,
+         desc="拉起平台独立进程（主界面分发枢纽；key=launcher 平台键，"
+              "arg 为可选定位参数，对齐 Qt 主界面卡片 launch_platform）")
+def system_launch_platform(be, args):
+    raise BridgeError("unsupported", "当前宿主不支持拉起其他平台")
+
+
+def recent_projects(limit: int = 4) -> list[dict]:
+    """最近项目（按 project.json 修改时间倒序；镜像 Qt app.recent_projects）。
+
+    主界面轻量直读 JSON（项目名=目录名，task 来自 project.json，
+    mtime 供前端格式化相对时间），零 Qt 依赖。
+    """
+    base = app_root() / "platform_data" / "projects"
+    rows = []
+    if base.is_dir():
+        for d in base.iterdir():
+            pf = d / "project.json"
+            if not (d.is_dir() and pf.is_file()):
+                continue
+            try:
+                data = json.loads(pf.read_text(encoding="utf-8"))
+                mtime = pf.stat().st_mtime
+            except (OSError, ValueError):
+                continue
+            rows.append({"name": d.name, "task": str(data.get("task") or ""),
+                         "mtime": mtime})
+    rows.sort(key=lambda r: -r["mtime"])
+    return rows[:limit]
+
+
+@command("home.recent_projects", optional=("limit",),
+         desc="主界面最近项目（platform_data/projects 按 project.json "
+              "mtime 倒序；对齐 Qt HomeWindow.recent_projects）")
+def home_recent_projects(be, args):
+    limit = args.get("limit")
+    n = int(limit) if limit else 4
+    return {"projects": recent_projects(max(1, min(n, 12)))}
+

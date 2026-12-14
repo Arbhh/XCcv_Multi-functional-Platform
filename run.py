@@ -3,7 +3,9 @@
 用法：python run.py <平台名> [平台参数...]
 平台名：main / annotation / training / testing / deploy / flow /
         modeltools / service / defectgen
-testing_qt 为测试平台 Qt 版回退入口（降级冻结，不对外暴露）
+main/deploy 已并入 Web 主界面（主界面=全平台分发枢纽，部署平台页内嵌
+主窗）；testing/training/modeltools 已切 Web 承载窗口（QtWebEngine 内嵌
+Web 版）；对应 *_qt 键为 Qt 版回退入口（降级冻结，不对外暴露）
 
 解释器探测（与历史 bat 同序，候选须可 import PyQt5.QtWebEngineWidgets）：
 XCCV_PY 环境变量 → python_path.txt → python → py -3 → venv-shell → venv → .venv。
@@ -21,18 +23,32 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 
 PLATFORMS = {
-    "main": "xccv.app",
+    # 主界面入口 = Web 承载窗口（分发枢纽 + 部署平台页内嵌）
+    "main": "xccv.main_web_window",
+    # 主界面 Qt 版降级冻结：仅作回退入口保留，不对外暴露
+    "main_qt": "xccv.app",
     "annotation": "xccv.annotation.annotator_window",
     "defectgen": "xccv.defectgen.defectgen_window",
-    "deploy": "xccv.deploy_platform",
+    # 部署族入口 = Web 主界面直达部署页（不再单独开部署 Web 窗）
+    "deploy": "xccv.main_web_window",
+    "deploy_qt": "xccv.deploy_platform",
     "flow": "xccv.flow_platform",
-    "modeltools": "xccv.modeltools.modeltools_window",
+    # 模型工具入口 = Web 承载窗口（Qt 版降级冻结，仅回退用）
+    "modeltools": "xccv.modeltools.modeltools_web_window",
+    "modeltools_qt": "xccv.modeltools.modeltools_window",
     "service": "xccv.service.main",
     # 测试平台入口 = Web 承载窗口（QtWebEngine 内嵌 Web 版）
     "testing": "xccv.testing.testing_web_window",
     # 测试平台 Qt 版降级冻结：仅作回退入口保留，不对外暴露
     "testing_qt": "xccv.testing.testing_window",
-    "training": "xccv.training.training_window",
+    # 训练平台入口 = Web 承载窗口（Qt 版降级冻结，仅回退用）
+    "training": "xccv.training.training_web_window",
+    "training_qt": "xccv.training.training_window",
+}
+
+# 直达页缺省参数（模块解析 argv：deploy=部署页）
+DEFAULT_PLATFORM_ARGS = {
+    "deploy": ["deploy"],
 }
 
 
@@ -78,6 +94,8 @@ def main(argv: list[str]) -> int:
         print("平台: " + "/".join(sorted(PLATFORMS)))
         return 2
     platform, rest = args[0], args[1:]
+    if not rest:
+        rest = list(DEFAULT_PLATFORM_ARGS.get(platform, []))
     found = probe_interpreter()
     if found is None:
         lines = [

@@ -9,7 +9,6 @@
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Optional
 
 from .ir import PORT_TYPES
 
@@ -45,8 +44,8 @@ class ParamSpec:
     label: str                 # 中文标签
     type: str                  # PARAM_TYPES 的 key
     default: object
-    range: Optional[tuple] = None      # 数值范围（含端点）
-    options: Optional[list] = None     # enum 选项
+    range: tuple | None = None      # 数值范围（含端点）
+    options: list | None = None     # enum 选项
     tooltip: str = ""
     folder: bool = False               # path 参数：浏览时选目录而非文件
 
@@ -54,7 +53,7 @@ class ParamSpec:
         if self.type not in PARAM_TYPES:
             raise ValueError(f"参数 {self.key!r} 类型 {self.type!r} 不在 PARAM_TYPES")
 
-    def validate(self, value) -> Optional[str]:
+    def validate(self, value) -> str | None:
         """校验一个参数值；返回错误文本或 None（默认 schema 校验）。"""
         if self.type in ("int", "float"):
             if isinstance(value, bool) or not isinstance(value, (int, float)):

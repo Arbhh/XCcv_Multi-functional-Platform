@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """XCcv 权重一键下载 CLI（纯命令行，不依赖 Qt）。
 
 需求：用户装好环境后一条命令补齐全链路权重——YOLO 预训练 / SAM 系列（AI 智能标注）
@@ -29,12 +28,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from xccv.engine.offline import WEIGHTS_DIR  # noqa: E402
-from xccv.engine.weights.ensure_family_weights import (  # noqa: E402
-    _entry_ok, dino_entries, dinov2_discovered_dir, download_named,
-    entries_for, ensure_dinov2, hf_local_dir)
-from xccv.engine.weights.ensure_weight import (  # noqa: E402
-    ensure_pretrained_weight)
+from xccv.engine.offline import WEIGHTS_DIR
+from xccv.engine.weights.ensure_family_weights import (
+    _entry_ok,
+    dino_entries,
+    dinov2_discovered_dir,
+    download_named,
+    ensure_dinov2,
+    entries_for,
+    hf_local_dir,
+)
+from xccv.engine.weights.ensure_weight import ensure_pretrained_weight
 
 YOLO_NAMES = ("yolo11n.pt", "yolo11s.pt", "yolo11n-seg.pt", "yolo11s-seg.pt")
 
@@ -169,7 +173,7 @@ def _list_all() -> None:
     print("XCcv 权重清单（--family yolo|sam|dino|rcnn 按族下载；"
           "全部权重不随包分发，统一落引擎权重目录 "
           f"{WEIGHTS_DIR}，许可以各发布方官方页面为准）")
-    print("")
+    print()
     print("yolo 族（训练用 YOLO 预训练，落 ultralytics/）")
     for name in YOLO_NAMES:
         dest = WEIGHTS_DIR / "ultralytics" / name
@@ -179,7 +183,7 @@ def _list_all() -> None:
             ("sam", "sam 族（AI 智能标注，落 sam/）"),
             ("dino", "dino 族（CIF / SubspaceAD 特征底座，落 dino/ 与 dinov2/）"),
             ("rcnn", "rcnn 族（R-CNN / 分类骨干初始权重，落 torch/hub/checkpoints/）")):
-        print("")
+        print()
         print(title)
         for e in entries_for(fam):
             if e.kind == "hf":
@@ -193,7 +197,7 @@ def _list_all() -> None:
                     pass
             print(f"  [{'已就绪' if e.is_ready() else '缺失'}] {e.key or e.label}"
                   f"  {e.label}  -> {target}")
-    print("")
+    print()
     print("  maskrcnn18_slim_init.pt 由 tools/build_maskrcnn18_init.py 自建"
           f"（落引擎权重目录，当前{'已就绪' if (WEIGHTS_DIR / 'maskrcnn18_slim_init.pt').is_file() else '缺失'}）")
 

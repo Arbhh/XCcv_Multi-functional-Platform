@@ -10,11 +10,13 @@
   **运行日志**（单算子试跑与组合链共用：节点级日志 + 非图像结果）。
   组合链运行后预览末节点；点选链中算子可切换预览该步结果。
 
-实现纪律：纯逻辑都在 engine.flow（本文件只做 Qt 壳 + 预览取图）；所有 UI
-方法结尾统一经 qt_slots 包装（模块末尾 apply_auto_slot_module）。
+实现纪律：图构建与预览取图的纯逻辑在 modeltools.flow_web（与 Web 工作台
+同一份实现，本文件不另留副本）；本文件只做 Qt 壳。所有 UI 方法结尾统一
+经 qt_slots 包装（模块末尾 apply_auto_slot_module）。
 """
 
 import logging
+
 log = logging.getLogger(__name__)
 import time
 
@@ -22,156 +24,48 @@ import numpy as np
 from PyQt5.QtCore import QRectF, Qt, QThread, pyqtSignal
 from PyQt5.QtGui import QImage, QPainter, QPixmap
 from PyQt5.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
-    QGraphicsScene, QGraphicsView, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
-    QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton,
-    QScrollArea, QSpinBox, QSplitter, QVBoxLayout, QWidget,
+    QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFormLayout,
+    QGraphicsScene,
+    QGraphicsView,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QScrollArea,
+    QSpinBox,
+    QSplitter,
+    QVBoxLayout,
+    QWidget,
 )
 
 from .engine.flow.ir import (
-    Geometry, ImageData, ImageList, MeasureResult, NumberVal, ResultList,
+    Geometry,
+    ImageData,
+    ImageList,
+    MeasureResult,
+    NumberVal,
+    ResultList,
 )
 from .i18n import tr
+from .modeltools import flow_web
 from .modeltools.flow_session import FlowSession, node_library_payload
 
-_PREVIEW_MAX_SIDE = 4096   # 预览图长边上限（超大图降采样，防显存/内存暴涨）
+# 预览取图与图构建：纯逻辑层 flow_web 的同一份实现（此处再导出，既有
+# 调用方/测试按 xccv.workbench.build_preview 旧名访问）
+build_preview = flow_web.build_preview
+_to_bgr_u8 = flow_web._to_bgr_u8
+
 _PREVIEW_HINT = ("运行预览：试跑后在此显示结果——有图像输出的算子显示输出图，"
                  "定位/测量/过滤等算子显示「输入+结果叠加」")
-
-
-def _to_bgr_u8(mat) -> np.ndarray:
-    """预览显示用：ImageData 矩阵 → 连续 BGR uint8（契约外位深/通道的防御）。"""
-    import cv2
-
-    m = np.asarray(mat)
-    if m.dtype == bool:
-        m = m.astype(np.uint8) * 255
-    elif m.dtype != np.uint8:
-        m = cv2.normalize(m.astype(np.float32), None, 0, 255,
-                          cv2.NORM_MINMAX).astype(np.uint8)
-    if m.ndim == 3 and m.shape[2] == 1:
-        m = m[:, :, 0]
-    if m.ndim == 2:
-        m = cv2.cvtColor(m, cv2.COLOR_GRAY2BGR)
-    elif m.ndim == 3 and m.shape[2] == 4:
-        m = cv2.cvtColor(m, cv2.COLOR_BGRA2BGR)
-    return np.ascontiguousarray(m)
-
-
-def _first_image(outputs: dict):
-    """输出字典中第一个非空图像：(端口名, ndarray) 或 (None, None)。"""
-    for name, v in outputs.items():
-        if isinstance(v, ImageData) and v.mat is not None and v.mat.size:
-            return name, v.mat
-    return None, None
-
-
-def build_preview(executor, node_id: int):
-    """节点运行预览（纯逻辑，可在工作线程调用）→ (BGR uint8 ndarray | None, 说明)。
-
-    - 节点有图像输出 → 首个图像输出；
-    - 无图像输出（定位/测量/过滤/逻辑类）→ 结果叠加到其输入图上。工作台的
-      图恒为线性链（#1 图像头，#2.. 依次串接），向上游逐个节点找最近的
-      图像输出即为该节点的输入底图。
-    不依赖快照仓：同参数重跑整链命中会话缓存时执行器不重存快照。
-    """
-    from .engine.flow.snapshot import downscale, overlay_result
-
-    if executor is None:
-        return None, tr("尚未运行")
-    results = executor.results
-    res = results.get(int(node_id))
-    if res is None or getattr(res, "skipped", False):
-        return None, tr("该节点未执行（上游失败被跳过，原因见右下角日志）")
-    if not res.ok:
-        return None, tr("运行失败（原因见右下角日志）")
-    name, mat = _first_image(res.outputs)
-    if mat is not None:
-        # 图像直通节点（检出/定位类）结果仍有价值：有几何/检出输出时优先
-        # 展示「输出+结果叠加」（语义在端口统一后保持）
-        drawable = any(
-            isinstance(v, Geometry)
-            or (getattr(v, "boxes", None) is not None and not isinstance(v, type(None)))
-            for v in res.outputs.values())
-        if drawable:
-            try:
-                vis = overlay_result(_to_bgr_u8(mat), res.outputs)
-                n_boxes = sum(len(v.boxes) for v in res.outputs.values()
-                              if getattr(v, "boxes", None) is not None)
-                h, w = mat.shape[:2]
-                note = (f"{tr('输出+结果叠加')}（{n_boxes} {tr('个目标')}）" if n_boxes
-                        else tr("输出+结果叠加")) + f" {w}×{h}"
-                return np.ascontiguousarray(downscale(vis, _PREVIEW_MAX_SIDE)), note
-            except Exception:
-                log.debug("预览叠加渲染失败（回退纯输出预览）")
-        h, w = mat.shape[:2]
-        return (np.ascontiguousarray(downscale(_to_bgr_u8(mat), _PREVIEW_MAX_SIDE)),
-                f"{tr('输出图像')}「{name}」 {w}×{h}")
-    list_preview = _list_preview(results, int(node_id), res)
-    if list_preview is not None:
-        return list_preview
-    base = None
-    for nid in range(int(node_id) - 1, 0, -1):
-        r = results.get(nid)
-        if r is not None and r.ok:
-            _n, base = _first_image(r.outputs)
-            if base is not None:
-                break
-    if base is None:
-        return None, tr("无图像可预览（结果见右下角日志）")
-    n_boxes = 0
-    drawable = False
-    for v in res.outputs.values():
-        if isinstance(v, Geometry):
-            drawable = True
-        else:
-            boxes = getattr(v, "boxes", None)
-            if boxes is not None:
-                drawable = True
-                n_boxes += len(boxes)
-    vis = overlay_result(_to_bgr_u8(base), res.outputs)
-    h, w = base.shape[:2]
-    if not drawable:
-        note = f"{tr('输入图（结果为数值，见右下角日志）')} {w}×{h}"
-    elif n_boxes:
-        note = f"{tr('输入+结果叠加')}（{n_boxes} {tr('个目标')}） {w}×{h}"
-    else:
-        note = f"{tr('输入+结果叠加')} {w}×{h}"
-    return np.ascontiguousarray(downscale(vis, _PREVIEW_MAX_SIDE)), note
-
-
-def _list_preview(results: dict, node_id: int, res):
-    """列表端口预览：图像列表 → 拼图；结果列表 → 叠加到上游对应裁图后拼图。
-
-    返回 (ndarray, 说明) 或 None（非列表输出，交回常规路径）。
-    """
-    from .engine.flow.snapshot import mosaic, overlay_result
-
-    for name, v in res.outputs.items():
-        if isinstance(v, ImageList):
-            vis = mosaic([_to_bgr_u8(it.mat) for it in v.items if it.mat.size])
-            return (np.ascontiguousarray(vis),
-                    f"{tr('图像列表')}「{name}」{len(v)} {tr('张')}"
-                    f"（{tr('拼图预览，最多显示 16 张')}）")
-    rl = next((v for v in res.outputs.values() if isinstance(v, ResultList)), None)
-    if rl is None:
-        return None
-    src = None
-    for nid in range(node_id - 1, 0, -1):
-        r = results.get(nid)
-        if r is not None and r.ok:
-            src = next((v for v in r.outputs.values() if isinstance(v, ImageList)), None)
-            if src is not None:
-                break
-    kinds = sorted({it.kind for it in rl.items})
-    summary = f"{tr('逐图结果')} {len(rl)} {tr('条')}（{'/'.join(kinds) or tr('空')}）"
-    if src is None or not len(src):
-        return None, f"{summary}（{tr('无对应图像列表可预览')}）"
-    by_index = {it.meta.get("index", i): it for i, it in enumerate(rl.items)}
-    vis = mosaic([overlay_result(_to_bgr_u8(img.mat), {"r": by_index[k].value})
-                  if k in by_index else _to_bgr_u8(img.mat)
-                  for k, img in enumerate(src.items)])
-    return np.ascontiguousarray(vis), f"{summary}，{tr('逐张叠加拼图')}"
 
 
 def _to_pixmap(img: np.ndarray) -> QPixmap:
@@ -205,7 +99,9 @@ class _RunWorker(QThread):
             self.failed.emit(str(e))
             return
         try:
-            summary["preview"] = build_preview(self._session.executor, self._focus)
+            # 说明文案经界面替换层翻译（纯逻辑层的文案钩子）
+            summary["preview"] = flow_web.build_preview(
+                self._session.executor, self._focus, tr=tr)
         except Exception as e:  # 预览失败不影响运行结果
             summary["preview"] = (None, f"{tr('预览生成失败：')}{e}")
         self.done.emit(summary)
@@ -595,7 +491,7 @@ class OperatorWorkbench(QWidget):
     # ---------- 自定义算子 ----------
     def _custom_root(self):
         """自定义算子目录（None=platform_data/operators；测试可替换 custom_ops.operators_dir）。"""
-        return None
+        return
 
     def _import_op(self):
         from .engine.flow import custom_ops
@@ -722,11 +618,7 @@ class OperatorWorkbench(QWidget):
                 f"「{info['name']}」{tr('没有必需的图像输入，请在右侧组合测试中搭建链路')}")
             return
         params = self._collect_params(info)
-        graph = {"nodes": [
-            {"id": 1, "type": "xccv2/image_loader",
-             "properties": {"path": img_path, "is_grayscale": False}},
-            {"id": 2, "type": "xccv2/" + info["name"], "properties": params}],
-            "links": [[1, 1, 0, 2, slot]]}
+        graph = flow_web.single_op_graph(info["name"], img_path, params)
         self._single_title = f"{info['name']}(#2)"
         self._run_async(graph, f"工作台单算子:{info['name']}",
                         self._after_run_single, focus=2,
@@ -770,7 +662,7 @@ class OperatorWorkbench(QWidget):
             return
         nid = row + 2
         try:
-            preview = build_preview(self._session.executor, nid)
+            preview = flow_web.build_preview(self._session.executor, nid, tr=tr)
         except Exception as e:  # noqa: BLE001
             preview = (None, f"{tr('预览生成失败：')}{e}")
         self._set_preview(f"{self._chain_types[row]['name']}(#{nid})", preview)
@@ -820,52 +712,15 @@ class OperatorWorkbench(QWidget):
         self._preview_owner = ("chain", self._pending_chain_sig)
 
     def _build_chain_graph(self, img_path: str):
-        """图像头 + 依次串链（类型化端口的组合规则）：
-
-        - 下游每个输入端口：上一步有同类型输出 → 连上一步；同类输出按
-          **消耗配对**（result/result2 各连一个不同输出，避免两路接同一处）；
-        - 仍未连上的**图像**输入（必需或可选）→ 连图像头（原图）。例如
-          「区域保留 → 按检出裁图」：检出连上一步、图像连原图；
-        - 必需输入两者都连不上 → 报错（不生成跑不过的图）；下游与上一步一条线
-          都没连上也报错（否则链断开）。
-        """
-        nodes = [{"id": 1, "type": "xccv2/image_loader",
-                  "properties": {"path": img_path, "is_grayscale": False}}]
-        links = []
-        prev_type = "xccv2/image_loader"
-        prev_id = 1
-        nid = 2
-        for info in self._chain_types:
-            required = [p for p in info["inputs"] if p["required"]]
-            if not required and not info["inputs"]:
-                return None, f"「{info['name']}」{tr('没有输入端口，无法串链')}"
-            prev_info = self._lib.get(prev_type)
-            free_outputs: dict = {}    # 类型 -> 尚未被本节点消耗的输出槽列表
-            linked_prev = False
-            for slot, port in enumerate(info["inputs"]):
-                pt = port["type"]
-                pool = free_outputs.setdefault(
-                    pt, [i for i, p in enumerate(prev_info["outputs"]) if p["type"] == pt])
-                if pool:
-                    out_slot = pool.pop(0)
-                    links.append([len(links) + 1, prev_id, out_slot, nid, slot])
-                    linked_prev = True
-                elif port["type"] == "image" and prev_id != 1:
-                    links.append([len(links) + 1, 1, 0, nid, slot])   # 原图
-                elif port["required"]:
-                    return None, (f"「{prev_info['name']}」{tr('没有')} {port['type']}"
-                                  f" {tr('类型输出，无法连接')}「{info['name']}」")
-            if not linked_prev:
-                return None, (f"「{prev_info['name']}」{tr('的输出无法连接')}「{info['name']}」"
-                              f"（{tr('端口类型不匹配')}）")
-            params = self._collect_params(info) if info is self._current_info() \
-                else {k: s["default"] for k, s in info["params"].items()}
-            nodes.append({"id": nid, "type": "xccv2/" + info["name"],
-                          "properties": dict(params)})
-            prev_type, prev_id = "xccv2/" + info["name"], nid
-            nid += 1
-        # 新建图按当前端口布局生成：带 schema 标记，载入侧跳过旧布局迁移
-        return {"schema": 3, "nodes": nodes, "links": links}, None
+        """组合链图构建：委托纯逻辑层 flow_web.chain_graph（端口类型化串接，
+        规则见该函数）；当前所选算子若在链中，该步带入参数表单里的实参，
+        其余步骤取 schema 默认值。"""
+        current = self._current_info()
+        steps = [{"op": info["name"],
+                  "params": (self._collect_params(info) if info is current
+                             else None)}
+                 for info in self._chain_types]
+        return flow_web.chain_graph(steps, img_path, tr=tr)
 
     @staticmethod
     def _show_summary(summary: dict, textbox: QPlainTextEdit):
@@ -892,7 +747,8 @@ if __name__ == "__main__":  # 独立调试入口
     sys.exit(app.exec_())
 
 # ---- Cython 编译态槽包装（信号槽参数裁剪修复，见 xccv/qt_slots.py）----
-from xccv.qt_slots import apply_auto_slot_module  # noqa: E402
+from xccv.qt_slots import apply_auto_slot_module
+
 apply_auto_slot_module(globals())
 
 

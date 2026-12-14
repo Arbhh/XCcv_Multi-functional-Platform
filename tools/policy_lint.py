@@ -25,7 +25,9 @@ def check_legacy_wording() -> list[str]:
     hits = []
     for start in ("xccv", "tests"):
         for dp, dn, fn in os.walk(ROOT / start):
-            dn[:] = [d for d in dn if d not in ("__pycache__",)]
+            dn[:] = [d for d in dn if d not in (
+                "__pycache__", "node_modules", "dist", "playwright-report",
+                "test-results")]
             for f in fn:
                 if not f.endswith((".py", ".html", ".js", ".qss")):
                     continue
@@ -51,6 +53,9 @@ def check_button_fixed_width() -> list[str]:
 def check_bare_sip() -> list[str]:
     hits = []
     for p in (ROOT / "xccv").rglob("*.py"):
+        # 统一出口本体（xccv/qt_sip.py）按定义必须 import sip——规则只查其余文件
+        if p.name == "qt_sip.py":
+            continue
         for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
             if line.strip() == "import sip":
                 hits.append(f"{p.relative_to(ROOT)}:{i}")

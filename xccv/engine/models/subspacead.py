@@ -41,7 +41,6 @@ from pathlib import Path
 import cv2
 import numpy as np
 import torch
-import torch.nn.functional as F
 
 from ..dataset.base import TaskType
 from ..dataset.reader import is_negative_dir_name
@@ -268,7 +267,7 @@ class SubspaceAdModel(BaseModel):
 
             self._proc = AutoImageProcessor.from_pretrained(self._bb_id)
             bb = AutoModel.from_pretrained(self._bb_id)
-        except Exception as e:  # noqa: BLE001  网络/依赖问题 → 用户可读信息
+        except Exception as e:
             raise RuntimeError(
                 "SubspaceAD 需要 DINOv2-with-registers 特征骨干（当前源："
                 f"{self._bb_id}）。加载失败：{type(e).__name__}: {e}；"
@@ -376,6 +375,14 @@ class SubspaceAdModel(BaseModel):
                 if ok_labels else list(data.train_samples))
         if not pool:
             pool = list(data.train_samples)
+        ok_source = "negative_dirs"
+        if not ok_labels:
+            # 与 patchcore/CIF 同口径：无 OK 目录时显式告警再回退
+            ok_source = "all_images_fallback"
+            log.warning(
+                "no OK/negative dir found; SubspaceAD samples its support set "
+                "from ALL %d train images — put normal samples into an OK dir "
+                "to avoid contamination", len(pool))
         if not pool:
             raise ValueError("异常检测需要 OK/良品图（NEGATIVE_DIR_NAMES 目录）"
                              "或至少一组正常样本图")
@@ -507,6 +514,7 @@ class SubspaceAdModel(BaseModel):
             "support_images": len(support),
             "feature_dim": feat_dim,
             "train_ok_images": len(pool),
+            "ok_source": ok_source,
             "val_ng_images": len(val_ng), "val_ok_images": len(val_ok),
             "image_size": self.image_size,
             "backbone": self._bb_id, "backbone_fingerprint": self._bb_sha,

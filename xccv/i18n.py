@@ -9,16 +9,19 @@
   动态创建的对话框在自己 __init__ 末尾各接一行；
 - 动态文本（状态栏消息、分组计数等）由调用点显式 tr()；
 - 语言持久化 platform_data/ui_lang.json（各平台进程共享）；
-- 切换免重启：保存偏好后由 install_language_watcher 同进程重建窗口
-  （QFileSystemWatcher 主通道 + 1.5s 轮询兜底，SHA-1 签名防抖；
-  部署三窗与 defectgen 例外，重开窗口生效）。
+- 切换免重启：保存偏好后由 install_language_watcher 同进程生效——Web 壳
+  下发页面钩子（i18next 原地切换），Qt 原生窗页内实时换语
+  （retranslate_widget_tree：动态文本随下次刷新生效），整窗重建仅兜底；
+  部署三窗与 defectgen 例外，重开窗口生效。
 
 标注平台（labelme 子目录，上游代码为主）不接入；流程算子名/参数名是 IR 数据键，
 不参与翻译，仅翻译其展示层文案。
 """
 
 from __future__ import annotations
+
 import logging
+
 log = logging.getLogger(__name__)
 
 import hashlib
@@ -32,6 +35,28 @@ from .app_paths import app_root
 
 _LANG_FILE = app_root() / "platform_data" / "ui_lang.json"
 _lang_cache: str | None = None
+
+# 中文原值捕获属性（挂在控件/QAction 上；页内实时换语的还原依据）
+_ORIG_PROP = "_xc_i18n_orig"
+
+_rev_table: dict[str, str] | None = None
+
+
+def _rev() -> dict[str, str]:
+    """反查表（英文→中文）：EN 态构建的窗口捕获中文原值用。"""
+    global _rev_table
+    if _rev_table is None:
+        from .i18n_en import TABLE
+
+        _rev_table = {v: k for k, v in TABLE.items()}
+    return _rev_table
+
+
+def _zh_of(text: str) -> str:
+    """归一成中文源串：EN 态下构建出的英文文案经反查表回中文。"""
+    if lang() != "en" or not text:
+        return text
+    return _rev().get(text, text)
 
 
 def lang() -> str:
@@ -48,7 +73,7 @@ def lang() -> str:
             return _lang_cache
         try:
             v = json.loads(_LANG_FILE.read_text(encoding="utf-8")).get("lang")
-        except Exception:  # noqa: BLE001（缺文件/坏 JSON → 默认中文）
+        except Exception:  # noqa: BLE001 - 缺文件/坏 JSON → 默认中文
             v = None
         _lang_cache = v if v in ("zh", "en") else "zh"
     return _lang_cache
@@ -76,72 +101,171 @@ def tr(s: str) -> str:
 
 
 def localize_widget_tree(root) -> int:
-    """一次性遍历控件树替换静态文本（仅英文模式生效）。返回替换条数。"""
-    if lang() != "en":
+    """窗口构建完成后一次性遍历控件树：捕获中文原值 + 按当前语言替换。
+
+    英文模式做静态文本替换（与既有口径一致）；中文模式只补原值捕获
+    不替换（返回 0）。原值捕获（_ORIG_PROP）供运行期页内实时换语
+    （retranslate_widget_tree）；幂等，重复调用不覆盖既有捕获。"""
+    return _walk_widget_tree(root, capture=True)
+
+
+def retranslate_widget_tree(root) -> int:
+    """页内实时换语（不重建窗口）：还原中文原值后按当前语言替换。
+
+    仅改写「中文原值」或「其已登记英文译值」两类仍由替换层管理的
+    文本；运行期写入的动态文本（状态栏消息、进度/计数标签）跳过，
+    随下次刷新生效。整窗重建保留为兜底路径（platform_entry 换语回调）。
+    返回改写条数。"""
+    return _walk_widget_tree(root, capture=False)
+
+
+def _walk_widget_tree(root, *, capture: bool) -> int:
+    """控件树遍历器：构建期本地化与运行期页内换语共用一套归属判定。
+
+    每控件把捕获到的中文原值存 _ORIG_PROP（dict，键=属性代号；QAction
+    存自身属性）。仅当当前值等于原值或原值译值时才改写——运行期被
+    写入动态内容（路径/计数/状态）的文本原样保留。"""
+    if root is None:
         return 0
-    from PyQt5.QtWidgets import (QCheckBox, QComboBox, QGroupBox, QLabel,
-                                 QLineEdit, QMenu, QPushButton, QRadioButton,
-                                 QTableWidget, QTabWidget, QToolButton,
-                                 QTreeWidget, QWidget)
+    from PyQt5.QtWidgets import (
+        QCheckBox,
+        QComboBox,
+        QGroupBox,
+        QLabel,
+        QLineEdit,
+        QMenu,
+        QPushButton,
+        QRadioButton,
+        QTableWidget,
+        QTabWidget,
+        QToolButton,
+        QTreeWidget,
+        QWidget,
+    )
 
     from .i18n_en import TABLE
 
-    n = 0
+    en_mode = lang() == "en"
+    cnt = [0]
 
-    def _sub(t: str) -> str:
-        nonlocal n
-        en = TABLE.get(t)
-        if en is not None:
-            n += 1
-            return en
-        return t
+    def _decide(cur: str, zh: str) -> str | None:
+        """单条换语决策：返回新值（可等于现值）；None=该条不动。"""
+        if capture:
+            if not en_mode:
+                return cur
+            if zh == cur or TABLE.get(zh) == cur:
+                return TABLE.get(zh, cur)
+            return None
+        if cur == zh:
+            return tr(zh)
+        if en_mode:
+            return None  # 非原值且非已登记译值 → 动态文本
+        return zh if TABLE.get(zh) == cur else None
+
+    def _store(store: dict, key: str, cur: str) -> str:
+        zh = store.get(key)
+        if not isinstance(zh, str):
+            zh = _zh_of(cur)
+            store[key] = zh
+        return zh
+
+    def _single(store: dict, key: str, cur: str, apply) -> None:
+        if not cur:
+            return
+        new = _decide(cur, _store(store, key, cur))
+        if new is not None and new != cur:
+            cnt[0] += 1
+            apply(new)
+
+    def _many(store: dict, key: str, cur: list, apply) -> None:
+        if not cur:
+            return
+        zh = store.get(key)
+        if not isinstance(zh, list):
+            zh = [_zh_of(c) for c in cur]
+            store[key] = zh
+        elif not capture and len(zh) != len(cur):
+            return  # 构建后条目增删：动态组不接管
+        news = []
+        changed = False
+        for c, z in zip(cur, zh):
+            new = _decide(c, z)
+            if new is None:
+                new = c
+            elif new != c:
+                changed = True
+            news.append(new)
+        if changed:
+            cnt[0] += 1
+            apply(news)
 
     for w in [root] + root.findChildren(QWidget):
         try:
+            orig = w.property(_ORIG_PROP)
+            store = dict(orig) if isinstance(orig, dict) else {}
             tt = w.toolTip()
             if tt:
-                w.setToolTip(_sub(tt))
+                _single(store, "tt", tt, w.setToolTip)
             wt = w.windowTitle()
             if wt:
-                w.setWindowTitle(_sub(wt))
-        except Exception:  # noqa: BLE001（个别控件属性异常不阻断整体）
-            log.debug("控件语言适配属性异常（跳过该控件）")
-        if isinstance(w, (QLabel, QPushButton, QCheckBox, QRadioButton,
-                          QToolButton)):
-            t = w.text()
-            if t:
-                w.setText(_sub(t))
-        if isinstance(w, QGroupBox):
-            w.setTitle(_sub(w.title()))
-        if isinstance(w, QComboBox):
-            for i in range(w.count()):
-                w.setItemText(i, _sub(w.itemText(i)))
-        if isinstance(w, QTabWidget):
-            for i in range(w.count()):
-                w.setTabText(i, _sub(w.tabText(i)))
-        if isinstance(w, QTreeWidget):
-            hdr = w.headerItem()
-            if hdr is not None:
-                for c in range(w.columnCount()):
-                    hdr.setText(c, _sub(hdr.text(c)))
-        if isinstance(w, QTableWidget):
-            for c in range(w.columnCount()):
-                it = w.horizontalHeaderItem(c)
-                if it is not None:
-                    it.setText(_sub(it.text()))
-        if isinstance(w, QLineEdit):
-            pt = w.placeholderText()
-            if pt:
-                w.setPlaceholderText(_sub(pt))
-        if isinstance(w, QMenu):
-            w.setTitle(_sub(w.title()))
-        try:
+                _single(store, "wt", wt, w.setWindowTitle)
+            if isinstance(w, (QLabel, QPushButton, QCheckBox, QRadioButton,
+                              QToolButton)):
+                t = w.text()
+                if t:
+                    _single(store, "text", t, w.setText)
+            if isinstance(w, QGroupBox):
+                _single(store, "gt", w.title(), w.setTitle)
+            if isinstance(w, QComboBox):
+                _many(store, "cmb",
+                      [w.itemText(i) for i in range(w.count())],
+                      lambda items, w=w: [
+                          w.setItemText(i, s) for i, s in enumerate(items)])
+            if isinstance(w, QTabWidget):
+                _many(store, "tab",
+                      [w.tabText(i) for i in range(w.count())],
+                      lambda items, w=w: [
+                          w.setTabText(i, s) for i, s in enumerate(items)])
+            if isinstance(w, QTreeWidget):
+                hdr = w.headerItem()
+                if hdr is not None:
+                    _many(store, "tree",
+                          [hdr.text(c) for c in range(w.columnCount())],
+                          lambda texts, hdr=hdr: [
+                              hdr.setText(c, s)
+                              for c, s in enumerate(texts)])
+            if isinstance(w, QTableWidget):
+                items = [w.horizontalHeaderItem(c)
+                         for c in range(w.columnCount())]
+                if items and all(i is not None for i in items):
+                    _many(store, "tbl", [i.text() for i in items],
+                          lambda texts, items=items: [
+                              it.setText(s)
+                              for it, s in zip(items, texts)])
+            if isinstance(w, QLineEdit):
+                pt = w.placeholderText()
+                if pt:
+                    _single(store, "ph", pt, w.setPlaceholderText)
+            if isinstance(w, QMenu):
+                _single(store, "mnu", w.title(), w.setTitle)
             for act in w.actions():
-                if act.text():
-                    act.setText(_sub(act.text()))
-        except Exception:  # noqa: BLE001
-            log.debug("菜单语言适配异常（跳过）")
-    return n
+                t = act.text()
+                if not t:
+                    continue
+                zh = act.property(_ORIG_PROP)
+                if not isinstance(zh, str):
+                    zh = _zh_of(t)
+                    act.setProperty(_ORIG_PROP, zh)
+                new = _decide(t, zh)
+                if new is not None and new != t:
+                    cnt[0] += 1
+                    act.setText(new)
+            if store:
+                w.setProperty(_ORIG_PROP, store)
+        except Exception:  # noqa: BLE001 - 个别控件属性异常不阻断整体
+            log.debug("控件语言适配属性异常（跳过该控件）")
+            continue
+    return cnt[0]
 
 
 def restart_current_platform(delay_s: float = 1.6) -> bool:
@@ -177,7 +301,10 @@ def restart_current_platform(delay_s: float = 1.6) -> bool:
 
 
 class _LangWatcher:
-    """语言偏好监听器：偏好文件变化 → 400ms 防抖 → 调 rebuild 重建界面。
+    """语言偏好监听器：偏好文件变化 → 400ms 防抖 → 调 rebuild 切换界面。
+
+    rebuild 语义由宿主决定：页内实时换语优先（retranslate_widget_tree），
+    整窗重建兜底（见 platform_entry / app.main 接线）。
 
     双通道检测：QFileSystemWatcher 文件通知为主（即时生效），1.5s 轮询
     stat 兜底——Qt 在 Windows 上文件监听已知不可靠（静默丢路径、偶发丢
@@ -257,7 +384,7 @@ class _LangWatcher:
         global _lang_cache
         try:
             new_lang = json.loads(_LANG_FILE.read_text(encoding="utf-8")).get("lang")
-        except Exception:  # noqa: BLE001（坏文件/缺失：放弃本次，防抖再等）
+        except Exception:  # noqa: BLE001 - 坏文件/缺失：放弃本次，防抖再等
             return
         if new_lang not in ("zh", "en"):
             return
@@ -279,7 +406,7 @@ def install_language_watcher(rebuild, parent=None):
     返回 None=文件不可监听，重开生效）。"""
     try:
         return _LangWatcher(rebuild, parent=parent)
-    except Exception:  # noqa: BLE001（无 Qt 环境/监听失败 → 重开生效）
+    except Exception:  # noqa: BLE001 - 无 Qt 环境/监听失败 → 重开生效
         return None
 
 

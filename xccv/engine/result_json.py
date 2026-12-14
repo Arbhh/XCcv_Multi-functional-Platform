@@ -84,7 +84,6 @@ def build_result_json(*, task, source: dict, model: dict | None = None,
     - score_semantics：模型分数语义元数据（追加契约键，None 不输出；
       名称/范围/阈值映射——消费方按此解释 score 与 conf 字段语义）。
     """
-    from .dataset.base import TaskType
 
     task_v = getattr(task, "value", task) or ""
     classes = list(classes or [])
@@ -99,8 +98,12 @@ def build_result_json(*, task, source: dict, model: dict | None = None,
         boxes = [] if boxes is None else boxes   # 判空不用真值（ndarray 歧义）
         # 分类样预测（携带类别概率且无检出框）按分类口径导出——流程链
         # task="flow" 的分类模型此前走 detections 分支，classifications
-        # 恒为空（resnet18 九色分类 json 空）
-        if task_v == "classification" or (probs and not boxes):
+        # 恒为空（resnet18 九色分类 json 空）。
+        # 异常检测排除：其 probs=[图像级 z 分数]（无上界，非类别概率），
+        # 零检出图此前被误导出为 classifications[{label:异常, score:z}]，
+        # 消费端把 z 误读为概率——anomaly 一律走 detections + image_score。
+        if task_v == "classification" or \
+                (probs and not boxes and task_v != "anomaly"):
             classifications = classification_topk(prediction, classes)
         else:
             detections = detection_rows(prediction, classes)
@@ -279,7 +282,7 @@ def to_coco(payloads: list, classes: list | None = None,
             name: str = "XCcv batch export") -> dict:
     """多张统一检出 JSON → 合并 COCO dict（第三方工具生态通用格式）。
 
-    categories 完整性：传入 classes 时全量包含（含零检出类别，验收点）；
+    categories 完整性：传入 classes 时全量包含（含零检出类别）；
     未传时取 payloads 中出现过的 label 并集。category_id=classes 下标+1；
     bbox 转 COCO 的 [x, y, w, h]；score 作为扩展字段保留。
     """
@@ -399,9 +402,7 @@ def verdict_from_node_results(results: dict) -> dict | None:
             continue
         name = str(getattr(r, "name", ""))
         for key, v in (getattr(r, "outputs", None) or {}).items():
-            if key == "passed" and isinstance(v, bool):
-                flags.append((name, v))
-            elif key == "result" and isinstance(v, bool) and name in judges:
+            if key == "passed" and isinstance(v, bool) or key == "result" and isinstance(v, bool) and name in judges:
                 flags.append((name, v))
             else:
                 ev = getattr(v, "extra", None)
