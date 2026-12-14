@@ -46,6 +46,7 @@ class BridgeBackend:
         self._batch_state = None     # 标准批量在途标记
         self._review_job = None      # 复盘作业句柄（在途时非空）
         self._compare_job = None     # A/B 比对复推作业句柄（在途时非空）
+        self._train_job = None       # 训练作业句柄（在途时非空；并发闸兜底）
         self._compare_cache: dict = {}   # A/B 复推缓存：(B权重,conf,iou,数据集)→B 逐图检出
         self._compare_key_of_job = None  # 在途比对作业的缓存键（完成时写入）
         self._lock = threading.Lock()
@@ -68,6 +69,9 @@ class BridgeBackend:
 
     def compare_alive(self) -> bool:
         return self._compare_job is not None
+
+    def training_alive(self) -> bool:
+        return self._train_job is not None
 
     def shutdown(self) -> None:
         """宿主关闭：停状态订阅与线程池（不动进程级推理会话）。"""
@@ -94,7 +98,9 @@ class BridgeBackend:
         if spec.gui:
             hook = self.gui.get(cmd)
             if hook is None:
-                respond(_err(req_id, "unsupported", "当前宿主不支持该操作"))
+                # 宿主未承载该 gui 命令：回退到登记函数的「不支持」应答
+                # （各命令族自己的文案）——宿主不必逐条改写别家域的命令
+                self._run(req_id, respond, lambda: get_handler(cmd)(self, args))
                 return
             self._run(req_id, respond, lambda: hook(args))
             return
@@ -109,8 +115,10 @@ class BridgeBackend:
             data = fn()
         except BridgeError as e:
             respond(_err(req_id, e.code, str(e)))
+            return
         except SessionError as e:
             respond(_err(req_id, e.code, str(e)))
+            return
         except Exception as e:
             log.exception("桥命令失败: %s", e)
             respond(_err(req_id, "internal", f"{type(e).__name__}: {e}"))
