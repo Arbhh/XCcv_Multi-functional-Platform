@@ -14,8 +14,16 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(ROOT))
 
 from PyQt5.QtCore import Qt  # noqa: F401  Qt 供分支扩展使用
-from PyQt5.QtWidgets import (QApplication, QCheckBox, QGroupBox, QLabel,
-                             QPushButton, QRadioButton, QToolButton, QWidget)
+from PyQt5.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QGroupBox,
+    QLabel,
+    QPushButton,
+    QRadioButton,
+    QToolButton,
+    QWidget,
+)
 
 _APP = QApplication.instance() or QApplication(sys.argv)
 

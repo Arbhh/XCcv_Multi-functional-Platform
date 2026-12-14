@@ -15,14 +15,14 @@ from pathlib import Path
 import qtawesome as qta
 from PIL import Image, ImageDraw, ImageFilter
 
-from xccv.qt_slots import apply_auto_slot_module  # noqa: F401,E402
+from xccv.qt_slots import apply_auto_slot_module  # noqa: F401
 
 HERE = Path(__file__).resolve().parent
 S = 1024          # 字形渲染/合成画布
 OUT = 512
 RADIUS = 0.24
 
-from PyQt5.QtWidgets import QApplication  # noqa: E402
+from PyQt5.QtWidgets import QApplication
 
 _app = QApplication.instance() or QApplication([])
 

@@ -19,8 +19,7 @@ from pathlib import Path
 
 import qtawesome as qta
 from PIL import Image, ImageDraw, ImageFilter
-
-from PyQt5.QtWidgets import QApplication  # noqa: E402
+from PyQt5.QtWidgets import QApplication
 
 HERE = Path(__file__).resolve().parent
 S = 1024

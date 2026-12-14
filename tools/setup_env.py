@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """XCcv 一键环境安装器（根目录 install.bat 的逻辑承载，纯 CLI、不依赖 Qt）。
 
 需求：零基础用户双击 bat 即可完成"探测 GPU/驱动 → 选 torch 安装源 → 创建 venv →
@@ -18,7 +17,7 @@
 
 使用：python tools/setup_env.py [--root DIR] [--index NAME|URL] [--offline]
       [--torch VER] [--torchvision VER] [--venv-name NAME] [--skip-check]
-      [--engine-dir NAME] [--engine-only]
+      [--engine-dir NAME] [--engine-only] [--skip-web]
       （install.bat 默认带 --engine-dir venv-engine：常规 venv 与引擎 venv
        双环境一次装齐；--engine-only 只补建引擎环境）"""
 
@@ -226,6 +225,9 @@ OFFLINE_GUIDE = """\
   4. 写解释器路径：
        <仓库根>\\venv-shell\\Scripts\\python.exe  -> python_path.txt
        <仓库根>\\venv-engine\\Scripts\\python.exe -> python_engine_path.txt
+  4.5 前端产物（Web 平台启动前置）：在联网机 xccv\\webapp 执行
+       pnpm install --frozen-lockfile && pnpm build
+      把 xccv\\webapp\\dist 一并拷到离线机同路径（离线机无需 Node）。
   5. 双击 run_main.bat 启动主界面（或运行 tools\\env_check.py 体检）。
   详细说明见 docs/FAQ.md 与 README「安装」一节。
 """
@@ -241,13 +243,13 @@ def _safe_console() -> None:
 
 
 def _step(title: str) -> None:
-    print("")
+    print()
     print(f"===== {title} =====")
 
 
 def _fail(title: str, lines: list) -> None:
     """失败分支统一出口：标题 + 逐条中文指引，退出码 1。"""
-    print("")
+    print()
     print(f"[失败] {title}")
     for line in lines:
         print(f"  - {line}")
@@ -497,7 +499,7 @@ def write_python_path(venv_py: Path, root: Path) -> None:
 
 
 def write_engine_python_path(venv_py: Path, root: Path) -> None:
-    """写 python_engine_path.txt（引擎 venv 解释器，双 venv 拆分）。
+    """写 python_engine_path.txt（引擎 venv 解释器；双 venv 拆分）。
 
     jobs 域任务子进程（训练/剪枝/加速导出）经 app_paths.engine_python()
     读取本文件，运行于引擎环境（UI 壳层无需装 torch 全家）。
@@ -547,7 +549,7 @@ def setup_engine_venv(root: Path, engine_dir: str, index_url: str,
                                 torch_version, torchvision_version,
                                 local_segment)
     write_engine_python_path(engine_py, root)
-    print("")
+    print()
     print(f"引擎环境就绪：{engine_py}")
     print("jobs 任务子进程（训练/剪枝/加速导出）将运行于本环境"
           "（app_paths.engine_python 解析 python_engine_path.txt）。")
@@ -566,6 +568,78 @@ def run_env_check(root: Path) -> None:
         print("Environment check FAILED - see the Chinese diagnosis above; "
               "run install.bat again after fixing.")
         raise SystemExit(1)
+
+
+def _node_major(node: str) -> int:
+    try:
+        out = subprocess.run([node, "--version"], capture_output=True,
+                             text=True, timeout=30, check=False).stdout.strip()
+        return int(out.lstrip("v").split(".")[0])
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 0
+
+
+def build_webapp(root: Path) -> None:
+    """构建 Web 前端产物（webapp/dist）——克隆后各 Web 平台启动的前置。"""
+    web = root / "xccv" / "webapp"
+    dist_index = web / "dist" / "index.html"
+    _step("前端构建（webapp）")
+    if not (web / "package.json").is_file():
+        _fail("前端源码缺失", [f"{web} 下没有 package.json",
+                            "请确认仓库完整（xccv/webapp/ 目录随源码分发）"])
+    node = shutil.which("node")
+    if not node:
+        if dist_index.is_file():
+            print("[跳过] 未找到 Node.js，沿用仓库内既有 xccv/webapp/dist")
+            return
+        _fail("未找到 Node.js（Web 界面构建必需）", [
+            ("安装 Node.js LTS（>=18，本项目 .nvmrc=24）："
+             "https://nodejs.org/ 或 https://npmmirror.com/mirrors/node/"),
+            "安装后重跑 install.bat；或在 xccv/webapp 目录手工执行：",
+            "  corepack prepare pnpm@10.34.9 --activate",
+            "  pnpm install --frozen-lockfile && pnpm build",
+            "若使用带 xccv/webapp/dist 的发行包，可加 --skip-web 跳过本步",
+        ])
+    major = _node_major(node)
+    if major and major < 18:
+        _fail("Node.js 版本过低", [f"当前 {node} 主版本 {major}，要求 >=18",
+                                 "请升级 Node.js 后重跑 install.bat"])
+    pnpm = shutil.which("pnpm")
+    pnpm_cmd: list[str]
+    if pnpm:
+        pnpm_cmd = [pnpm]
+    else:
+        corepack = shutil.which("corepack")
+        if corepack:
+            print("  未找到 pnpm，经 corepack 激活 pnpm@10.34.9 ...")
+            subprocess.run([corepack, "prepare", "pnpm@10.34.9", "--activate"],
+                           cwd=str(web), check=False)
+            pnpm = shutil.which("pnpm")
+        if pnpm:
+            pnpm_cmd = [pnpm]
+        else:
+            npx = shutil.which("npx")
+            if not npx:
+                _fail("未找到 pnpm/npx", [
+                    "请安装 pnpm（npm install -g pnpm@10.34.9）后重跑 install.bat"])
+            pnpm_cmd = [npx, "--yes", "pnpm@10.34.9"]
+
+    def _run(cmd: list[str]) -> None:
+        print("  $ " + " ".join(cmd))
+        p = subprocess.run(cmd, cwd=str(web), check=False)
+        if p.returncode != 0:
+            _fail("前端构建失败", [
+                "请检查 Node/pnpm 版本与网络（npm 镜像可用 npm config set registry）",
+                f"可手工在 {web} 执行：pnpm install --frozen-lockfile && pnpm build",
+                "构建通过后重跑 install.bat（或 --skip-check 单跑体检）"])
+
+    _run(pnpm_cmd + ["install", "--frozen-lockfile"])
+    _run(pnpm_cmd + ["build"])
+    if not dist_index.is_file():
+        _fail("前端构建产物缺失", [
+            f"构建完成但未找到 {dist_index}",
+            "请检查 xccv/webapp/package.json 的 build 脚本与 vite 输出目录"])
+    print(f"  [OK] Web 构建产物：{dist_index}")
 
 
 def print_offline_guide(index_name: str) -> None:
@@ -605,6 +679,9 @@ def main(argv: list | None = None) -> int:
                          "补建引擎环境时使用，需与 --engine-dir 同跑")
     ap.add_argument("--skip-check", action="store_true",
                     help="最后不运行 env_check.py 体检")
+    ap.add_argument("--skip-web", action="store_true",
+                    help="跳过 Web 前端构建（适用于发行包已自带 xccv/webapp/dist，"
+                         "或无 Node 环境的手工场景）")
     args = ap.parse_args(argv)
 
     # 防御性清洗：命令行展开可能让尾反斜杠转义闭引号（如 --root "E:\dir\"），
@@ -662,6 +739,13 @@ def main(argv: list | None = None) -> int:
     if args.engine_dir:
         engine_py = setup_engine_venv(root, args.engine_dir, index_url,
                                       args.torch, args.torchvision, segment)
+    if not args.skip_web:
+        # 克隆即用：install.bat 一并装前端依赖并产出 xccv/webapp/dist——Web 承载
+        # 的主界面/训练/测试/模型工具没有产物会在启动时直接 FileNotFound。
+        build_webapp(root)
+    elif not (root / "xccv" / "webapp" / "dist" / "index.html").is_file():
+        print("[warn] 已跳过前端构建且 xccv/webapp/dist 缺失："
+              "Web 平台将无法启动（发行包应自带 dist）。")
     if not args.skip_check:
         if not args.engine_only:
             # 壳层去 torch：导入链不得要求 torch

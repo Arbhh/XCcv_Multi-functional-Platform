@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """自建 maskrcnn18 slim 初始权重（纯 torch 初始化配方）。
 
 结构 = xccv rcnn.py maskrcnn18 + slim_head（与 mmdetection 的 r18-FPN 同构，
@@ -54,7 +53,7 @@ def build_init_net(num_classes: int = NC, imagenet: bool = True,
         # _build 已载入 IMAGENET1K_V1；尝试升级 V2（top-1 73.3 vs 69.8）
         if v2:
             try:
-                from torchvision.models import resnet18, ResNet18_Weights
+                from torchvision.models import ResNet18_Weights, resnet18
                 from torchvision.ops.misc import FrozenBatchNorm2d
 
                 last = None
@@ -89,8 +88,7 @@ def build_init_net(num_classes: int = NC, imagenet: bool = True,
 
 def _apply_recipe(net) -> dict:
     """初始化配方；返回各规则覆盖的参数键前缀组（审计用）。"""
-    import torch
-    import torch.nn as nn
+    from torch import nn
 
     audit = {"fpn": [], "rpn": [], "box_pred": [], "mask_head": [],
              "mask_pred": []}

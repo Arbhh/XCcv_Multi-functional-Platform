@@ -1,5 +1,7 @@
 {
- "date": "2026-11-30",
- "entry_rate": 0.4829,
- "wrapped_rate": 0.2214
+ "date": "2026-12-14",
+ "entry_rate": 0.5325,
+ "wrapped_rate": 0.189,
+ "unwrapped_total": 4102,
+ "a_total": 6
 }
