@@ -1,8 +1,9 @@
 """训练平台窗口共享件（0.7.6 页级拆分）：模块级助手/控件类/预检线程/项目卡。
 
-内容与拆分前 training_window.py 完全一致（逐行搬运）：
-- 常量：_TASK_MODEL_ICON/_TASK_BADGES、DEFAULT_LR、AUGMENT_ROWS、
-  _CURVE_COLORS、_PRESET_DEFS(_FREE)、_ILLEGAL_NAME_CHARS、_TICK_FONT
+内容与拆分前 training_window.py 一致（逐行搬运）：
+- 常量：_TASK_MODEL_ICON/_TASK_BADGES、DEFAULT_LR（再导出，单一来源在
+  training.preflight）、AUGMENT_ROWS、_CURVE_COLORS、_PRESET_DEFS(_FREE)、
+  _ILLEGAL_NAME_CHARS、_TICK_FONT
 - 助手：_cuda_available/_safe_run_tag/_apply_theme/_t2/_t3/_project_mtime/
   _status_dot_icon/_make_badge/_style_plot/_add_legend
 - 控件类：_IntAxis/_NoWheel/_Spin/_DoubleSpin/_Combo/_PagePlot/_PlotHover/
@@ -12,7 +13,6 @@
 """
 
 import re
-from pathlib import Path
 
 import pyqtgraph as pg
 from PyQt5.QtCore import QPointF, Qt, QThread, pyqtSignal
@@ -28,13 +28,16 @@ from PyQt5.QtWidgets import (
 )
 
 from ...engine.dataset.base import TaskType
-from ...engine.dataset.reader import scan_classification_dataset, scan_labelme_dataset
 from ...i18n import tr
 from ...ui_style import icon_path, token
 from ...ui_widgets import HoverCard, relative_time
-from ..data_health import run_health_check
 from ..dev_options import load_options
-from ..preflight import dataset_facts, param_findings
+from ..preflight import (  # noqa: F401  DEFAULT_LR 为兼容再导出（单一来源在 preflight）
+    DEFAULT_LR,
+    dataset_facts,
+    param_findings,
+    project_health_issues,
+)
 from ..project import (
     Project,
 )
@@ -56,13 +59,9 @@ def _cuda_available() -> bool:
     import torch
 
     return torch.cuda.is_available()
-# 各模型的建议默认值（选择模型时自动带入，仍可修改）
-DEFAULT_LR = {
-    "resnet18": 0.001, "resnet50": 0.001, "mobilenet_v3_small": 0.001,
-    "yolo11n": 0.01, "yolo11s": 0.01,
-    "yolo11n-seg": 0.01, "yolo11s-seg": 0.01,
-    "fasterrcnn": 0.005, "maskrcnn": 0.005, "maskrcnn18": 0.005,
-}
+# 各模型的建议默认值（选择模型时自动带入，仍可修改）——单一来源在
+# training.preflight.DEFAULT_LR（桥命令 project.create 同源），此处再导出
+# 供训练窗口/信息页按旧路径导入
 
 # 图像增强策略行：(算子名, 中文名, [(参数名, 默认值, 最小, 最大, 是否整数)], 提示)
 # UI 文案约定：界面文字简短精确、不用括号补充，详细说明放 tooltip
@@ -142,8 +141,8 @@ _PRESET_DEFS = [
      {"epochs": 300, "freeze_backbone": False, "use_amp": True,
       "tf32": True, "patience": 20}, "#1d8a53"),
 ]
-# 免训练范式（free）预设卡：训练轮数对免训练模型是歧义——
-# 按支持集张数/增强样本数给档位（k_shot 上限 12 既定约束）
+# 免训练范式（free）预设卡：轮次语义对免训练
+# 模型是歧义——按支持集张数/增强样本数给档位（k_shot 上限 12 既定约束）
 _PRESET_DEFS_FREE = [
     ("fast", "快速建库", "2 张支持集 · 小增强\n最少样本快速出结果",
      {"k_shot": 2, "aug_count": 6}, "#b45309"),
@@ -438,39 +437,9 @@ class _PreflightWorker(QThread):
     def run(self):
         try:
             p = self._project
-            opt = load_options()
-            task = TaskType(p.task)
-            d = Path(p.dataset_dir)
-            if task in (TaskType.CLASSIFICATION, TaskType.ANOMALY):
-                # 异常检测数据集=OK/NG 子目录纯图，与体检 is_anomaly 同口径
-                samples, classes = scan_classification_dataset(d)
-                scan = (samples, classes)
-            else:
-                samples, classes, _ = scan_labelme_dataset(d)
-                scan = (samples, classes, False)
-            report = run_health_check(
-                task, d, opt, val_ratio=float(p.val_ratio), seed=42,
-                train_ratio=getattr(p, "train_ratio", None) or None, scan=scan)
-            issues = list(report.issues)
-            # 缩放后实例像素尺寸校验（YOLO=letterbox、R-CNN=stretch）
-            if task in (TaskType.DETECTION, TaskType.SEGMENTATION):
-                from ..data_health import LEVEL_WARN, HealthIssue
-                from ..scale_guard import scale_issue, scale_issue_text
-
-                resize = (p.augment_ops or {}).get("resize") or {}
-                w = int(resize.get("width", 0) or 0)
-                h = int(resize.get("height", 0) or 0)
-                if str(p.model_name or "").startswith("yolo"):
-                    mode = "letterbox"   # YOLO 忽略 resize 增强只取长边
-                    w = h = (max(w, h) or 640)
-                else:
-                    mode = "stretch"
-                stat = scale_issue(samples, mode, w, h)
-                txt = scale_issue_text(stat) if stat else None
-                if txt:
-                    issues.append(HealthIssue(
-                        LEVEL_WARN, "small_instance",
-                        "缩放后过小实例占比偏高", txt[0], txt[1]))
+            # 数据体检 + 缩放后过小实例校验：与桥命令 dataset.health 同一实现
+            # （training.preflight.project_health_issues）
+            issues, report, samples = project_health_issues(p, load_options())
             findings = param_findings(p, dataset_facts(samples),
                                       _cuda_available())
             self.done.emit({"issues": issues, "findings": findings,

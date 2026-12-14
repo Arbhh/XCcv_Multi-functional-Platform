@@ -76,7 +76,7 @@ from .panels.common import (  # noqa: F401  兼容再导出（外部/历史脚�
     _t3,
 )
 from .panels.history_view import HistoryViewMixin
-from .panels.info_page import InfoPageMixin, rotate_guard_decision  # noqa: F401
+from .panels.info_page import InfoPageMixin, rotate_guard_decision  # noqa: F401  兼容再导出
 from .panels.quick_panel import QuickPanelMixin
 from .panels.train_page import TrainPageMixin
 from .project import (
@@ -368,7 +368,8 @@ class TrainingWindow(QMainWindow):
         self._pending_open = ""
         try:
             self._open_project(name)
-        except Exception as e:   # 项目不存在/损坏：回退项目列表 + 人话提示
+        except Exception as e:   # noqa: BLE001  项目不存在/损坏：弹窗提示不中断
+            log.warning("project open failed (fall back to list): %s", e)
             QMessageBox.warning(self, tr("打开项目失败"),
                                 f"{tr('项目')}「{name}」{tr('无法打开')}：{e}")
 
@@ -484,7 +485,8 @@ class TrainingWindow(QMainWindow):
     def _safe_open(self, name: str):
         try:
             self._open_project(name)
-        except Exception as e:   # 项目不存在/损坏：人话提示
+        except Exception as e:   # noqa: BLE001  项目不存在/损坏：弹窗提示不中断
+            log.warning("project open failed: %s", e)
             QMessageBox.warning(self, tr("打开项目失败"),
                                 f"{tr('项目')}「{name}」{tr('无法打开')}：{e}")
 
@@ -533,7 +535,7 @@ class TrainingWindow(QMainWindow):
             busy = False
             try:
                 busy = bool(old.i18n_rebuild_blocked())
-            except Exception:  # noqa: BLE001（钩子异常按空闲处理）
+            except Exception:  # noqa: BLE001 - 钩子异常按空闲处理
                 log.debug("语言重建忙判定钩子异常（按空闲处理）")
             if busy:
                 old.on_renamed = new_host._on_project_renamed
@@ -542,7 +544,7 @@ class TrainingWindow(QMainWindow):
                 try:
                     old.statusBar().showMessage(
                         tr("任务运行中，语言重开窗口后生效"), 10000)
-                except Exception:  # noqa: BLE001（无状态栏不提示）
+                except Exception:  # noqa: BLE001 - 无状态栏不提示
                     log.debug("旧窗状态栏提示失败")
                 continue
             try:
@@ -556,7 +558,8 @@ class TrainingWindow(QMainWindow):
                 old.on_closed = None  # 旧窗关闭不再回调（项目窗已在册）
                 old.close()
                 old.deleteLater()
-            except Exception:  # noqa: BLE001（重建失败保旧窗，对齐宿主语义）
+            except Exception:  # noqa: BLE001 - 重建失败保旧窗（对齐宿主语义）
+                log.debug("project window rebuild failed (keep old window)")
                 old.on_renamed = new_host._on_project_renamed
                 old.on_closed = new_host._on_project_closed
                 new_host._project_windows[name] = old

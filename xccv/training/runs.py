@@ -81,41 +81,42 @@ def _time_from_dirname(name: str) -> str:
 
 
 def load_run(run_dir: Path) -> RunRecord | None:
-    """读取一次训练记录；目录为空（尚无任何产出）时返回 None。"""
+    """读取一次训练记录；非训练记录目录（无 metrics.json）返回 None。
+
+    白名单口径：metrics.json 是训练记录的唯一标识——模型储存目录下的
+    其他产出文件夹（检出结果/对比数据等）一律不进训练列表，与删除
+    防呆（handlers/training.py 的 metrics.json 标识判定）同源；
+    指标文件存在但损坏仍按失败留档。
+    """
     run_dir = Path(run_dir)
     rec = RunRecord(run_dir=run_dir, start_time=_time_from_dirname(run_dir.name))
     metrics_path = run_dir / "metrics.json"
-    if metrics_path.is_file():
-        try:
-            m = read_json(metrics_path)
-        except Exception:
-            m = None  # 指标文件损坏：按失败留档
-        if m is None:
-            rec.status = "failed"
-            return rec
-        rec.metrics = m
-        rec.status = m.get("status", "completed")
-        rec.start_time = m.get("start_time") or rec.start_time
-        rec.end_time = m.get("end_time", "")
-        rec.duration_sec = m.get("duration_sec")
-        history = m.get("history") or []
-        rec.epochs_done = history[-1].get("epoch", len(history)) if history else 0
-        rec.epochs_planned = m.get("epochs_planned") or (m.get("config") or {}).get("epochs", 0)
+    if not metrics_path.is_file():
+        return None
+    try:
+        m = read_json(metrics_path)
+    except Exception:
+        m = None  # 指标文件损坏：按失败留档
+    if m is None:
+        rec.status = "failed"
         return rec
-    if (run_dir / "best.pt").is_file():
-        rec.status = "interrupted"  # 有最优权重但没有指标：训练被中途停止
-        return rec
-    if any(run_dir.iterdir()):
-        rec.status = "failed"       # 有残留文件但没有任何产出：训练失败
-        return rec
-    return None
+    rec.metrics = m
+    rec.status = m.get("status", "completed")
+    rec.start_time = m.get("start_time") or rec.start_time
+    rec.end_time = m.get("end_time", "")
+    rec.duration_sec = m.get("duration_sec")
+    history = m.get("history") or []
+    rec.epochs_done = history[-1].get("epoch", len(history)) if history else 0
+    rec.epochs_planned = m.get("epochs_planned") or (m.get("config") or {}).get("epochs", 0)
+    return rec
 
 
 def scan_runs(model_dir) -> list[RunRecord]:
     """按时间倒序（目录名含时间戳前缀）列出全部训练记录。
 
-    跳过保留子目录（RESERVED_DIR_NAMES：轮次权重共用文件夹与流程图
-    模板目录，非训练记录）与隐藏目录。
+    白名单机制：仅列含 metrics.json 的目录（load_run 判定），跳过保留
+    子目录（RESERVED_DIR_NAMES：轮次权重/流程图模板/剪枝输出，非训练
+    记录）、隐藏目录与模型储存目录下的其他产出文件夹。
     """
     root = Path(model_dir)
     if not root.is_dir():
@@ -130,7 +131,7 @@ def scan_runs(model_dir) -> list[RunRecord]:
     return sorted(runs, key=lambda r: r.run_dir.name, reverse=True)
 
 
-def format_duration(seconds: int | float | None) -> str:
+def format_duration(seconds: float | None) -> str:
     """时长展示：x时x分x秒 / x分x秒。"""
     if seconds is None:
         return "—"

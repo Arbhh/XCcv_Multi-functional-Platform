@@ -63,8 +63,7 @@ class TrainThread(QThread):
 
     def run(self) -> None:
         try:
-            from .train_spec import (prepare_training, training_done_log,
-                                     training_start_log)
+            from .train_spec import prepare_training, training_done_log, training_start_log
 
             training_start_log(self.project, self.run_dir)
             model, cfg = prepare_training(self.project, self.run_dir)

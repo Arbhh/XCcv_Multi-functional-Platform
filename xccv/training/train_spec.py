@@ -91,15 +91,15 @@ def prepare_training(project: Project, run_dir) -> tuple:
             project.model_name, task, len(stats.classes),
             device=project.device, use_pretrained=project.use_pretrained,
         )
-        if getattr(project, "p2_head", False):
-            # P2 小目标检测头仅 YOLO 家族有效，其他家族无该能力即忽略
-            enable_p2 = getattr(model, "enable_p2", None)
-            if enable_p2 is not None:
-                enable_p2()
-                log.info("已启用 P2 小目标检测头: %s", project.model_name)
-            else:
-                log.info("P2 小目标检测头仅对 YOLO 家族生效，%s 忽略该选项",
-                         project.model_name)
+    if project.p2_head:
+        # P2 小目标检测头仅 YOLO 家族有效，其他家族无该能力即忽略
+        enable_p2 = getattr(model, "enable_p2", None)
+        if enable_p2 is not None:
+            enable_p2()
+            log.info("已启用 P2 小目标检测头: %s", project.model_name)
+        else:
+            log.info("P2 小目标检测头仅对 YOLO 家族生效，%s 忽略该选项",
+                     project.model_name)
     resize = (project.augment_ops or {}).get("resize") or {}
     resize_w, resize_h = int(resize.get("width", 0) or 0), int(resize.get("height", 0) or 0)
     cfg = TrainConfig(
@@ -112,13 +112,13 @@ def prepare_training(project: Project, run_dir) -> tuple:
         learning_rate=project.learning_rate,
         weight_decay=project.weight_decay,
         val_ratio=project.val_ratio,
-        train_ratio=getattr(project, "train_ratio", 0.0),
+        train_ratio=project.train_ratio,
         eval_interval=project.eval_interval,
         multiply_factor=project.multiply_factor,
         augment_ops=dict(project.augment_ops),
-        augment_probs=dict(getattr(project, "augment_probs", None) or {}),
-        color_mode=getattr(project, "color_mode", "color"),
-        deterministic=bool(getattr(project, "deterministic", False)),
+        augment_probs=dict(project.augment_probs),
+        color_mode=project.color_mode,
+        deterministic=project.deterministic,
         # 训练输入尺寸与增强 resize 统一（归一化）；未启用 resize 时走模型默认
         image_width=resize_w,
         image_height=resize_h,
@@ -128,28 +128,33 @@ def prepare_training(project: Project, run_dir) -> tuple:
         industrial_opt=project.industrial_opt,
         patience=project.patience,
         freeze_backbone=project.freeze_backbone,
-        rpn_reduced=project.rpn_reduced,
         use_amp=project.use_amp,
-        mask_head_light=project.mask_head_light,
-        slim_head=getattr(project, "slim_head", False),
-        anchor_small=getattr(project, "anchor_small", False),
-        rcnn_optimizer=getattr(project, "rcnn_optimizer", "adamw"),
-        rcnn_learning_rate=getattr(project, "rcnn_learning_rate", 0.0),
-        rcnn_weight_decay=getattr(project, "rcnn_weight_decay", 0.05),
         tf32=project.tf32,
-        train_input=getattr(project, "train_input", 0),
-        tiling=bool(getattr(project, "tiling", False)),
-        tile_size=int(getattr(project, "tile_size", 640) or 640),
-        use_negatives=bool(getattr(project, "use_negatives", True)),
-        group_split=bool(getattr(project, "group_split", False)),
-        p2_head=bool(getattr(project, "p2_head", False)
-                     and getattr(model, "p2", False)),
-        save_epoch_weights=getattr(project, "save_epoch_weights", True),
+        use_negatives=project.use_negatives,
+        save_epoch_weights=project.save_epoch_weights,
         resume_from_pruned=resume_path is not None,
-        # 免训练范式自有参数（k-shot/增强样本数；轮次式范式忽略）
+        # TrainConfig 瘦身：家族专属参数收进 model_params（主配置留
+        # 通用项）；Project 字段保持顶层，project.json 格式不变=旧项目零
+        # 迁移。k_shot/aug_count 为免训练范式自有参数（轮次式范式忽略）
         model_params={
-            "k_shot": int(getattr(project, "k_shot", 4) or 4),
-            "aug_count": int(getattr(project, "aug_count", 30) or 30),
+            "k_shot": int(project.k_shot or 4),
+            "aug_count": int(project.aug_count or 30),
+            # R-CNN 家族
+            "rpn_reduced": bool(project.rpn_reduced),
+            "anchor_small": bool(project.anchor_small),
+            "rcnn_optimizer": str(project.rcnn_optimizer),
+            "rcnn_learning_rate": float(project.rcnn_learning_rate),
+            "rcnn_weight_decay": float(project.rcnn_weight_decay),
+            "train_input": int(project.train_input or 0),
+            # Mask R-CNN / maskrcnn18
+            "mask_head_light": bool(project.mask_head_light),
+            "slim_head": bool(project.slim_head),
+            # YOLO 家族（模型无 P2 能力时忽略）
+            "p2_head": bool(project.p2_head and getattr(model, "p2", False)),
+            # 切图训练 + 划分口径
+            "tiling": bool(project.tiling),
+            "tile_size": int(project.tile_size or 640),
+            "group_split": bool(project.group_split),
         },
     )
     return model, cfg
