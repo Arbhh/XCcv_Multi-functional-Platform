@@ -92,13 +92,25 @@ def draw_predictions(image_bgr: np.ndarray, prediction, classes: list[str],
                                            cv2.CHAIN_APPROX_SIMPLE)
             cv2.drawContours(out, contours, -1, color, 2)
 
-    for box, idx, score in zip(prediction.boxes, prediction.labels, prediction.scores):
+    texts = getattr(prediction, "texts", None)
+    for i, (box, idx, score) in enumerate(
+            zip(prediction.boxes, prediction.labels, prediction.scores)):
         color = class_color(idx)
         x1, y1, x2, y2 = (round(v) for v in box)
         cv2.rectangle(out, (x1, y1), (x2, y2), color, 2)
         if show_labels:
-            name = classes[idx] if idx < len(classes) else str(idx)
-            out = _draw_text(out, f"{name}  {score:.2f}", (x1, max(y1 - 22, 0)), color)
+            if texts is not None and i < len(texts) and texts[i]:
+                tag = f"{texts[i]}  {score:.2f}"
+            else:
+                name = classes[idx] if idx < len(classes) else str(idx)
+                tag = f"{name}  {score:.2f}"
+            out = _draw_text(out, tag, (x1, max(y1 - 22, 0)), color)
+    # 异常检测图像级分数横幅（左上角常驻，无检出框的 OK 图同样可见图像分）
+    if task == "anomaly" and show_labels:
+        probs = list(getattr(prediction, "probs", None) or [])
+        if probs:
+            out = _draw_text(out, f"z = {float(probs[0]):.2f}", (8, 8),
+                             class_color(0))
     return out
 
 

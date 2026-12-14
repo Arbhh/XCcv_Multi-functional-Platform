@@ -52,7 +52,7 @@ from ..engine.io_utils import imread_unicode
 from ..gui_utils import auto_cleanup_thread, ensure_console_streams
 from ..i18n import tr  # 模块级：动态文案站点直接用（方法级导入保留兼容）
 from ..training.project import list_projects, load_project
-from ..ui_style import ACCENT, APP_QSS, apply_app_theme, icon_path  # noqa: F401
+from ..ui_style import ACCENT, APP_QSS, apply_app_theme, icon_path  # noqa: F401  兼容保留（拆分前历史导入）
 from ..ui_widgets import window_icon
 from .review_logic import EVAL_IOU, image_score_of, is_conf_like, score_semantics_of
 
@@ -97,7 +97,7 @@ class _ModelLoadThread(QThread):
                 log.info("加载 .engine 受阻（当前环境无 TensorRT/GPU）：%s", self.path)
                 self.failed.emit(str(e))
             else:
-                log.error("模型加载失败: %s (%s)", self.path, e, exc_info=True)
+                log.exception("模型加载失败: %s (%s)", self.path, e)
                 self.failed.emit(f"{type(e).__name__}: {e}")
 
 
@@ -266,7 +266,7 @@ class _BatchThread(QThread):
                     log.warning("批量摘要落盘失败", exc_info=True)
             self.finished_ok.emit(results)
         except Exception as e:
-            log.error("批量推理失败: %s", e, exc_info=True)
+            log.exception("批量推理失败: %s", e)
             self.failed.emit(f"{type(e).__name__}: {e}")
 
     def _rel_target(self, path: Path, sub_dir: str, suffix: str) -> Path:
@@ -305,7 +305,7 @@ class _BatchThread(QThread):
             else:
                 save_result_json(out, payload)
         except Exception as e:
-            log.error("批量检出 JSON 保存失败 %s: %s", path.name, e, exc_info=True)
+            log.exception("批量检出 JSON 保存失败 %s: %s", path.name, e)
 
     def _save_coco_file(self):
         """COCO 汇总落盘（全部分图合并为一份 results_coco.json）。"""
@@ -318,7 +318,7 @@ class _BatchThread(QThread):
             log.info("COCO 汇总已保存: %s（%d 图）", out,
                      len(self._coco_payloads))
         except Exception as e:
-            log.error("COCO 汇总保存失败: %s", e, exc_info=True)
+            log.exception("COCO 汇总保存失败: %s", e)
 
     def _model_name_text(self) -> str:
         return self._model_text or getattr(self._model, "name", "") or "model"
@@ -342,7 +342,7 @@ class _BatchThread(QThread):
             if _ok:
                 _buf.tofile(str(out))
         except Exception as e:
-            log.error("批量渲染图保存失败 %s: %s", path.name, e, exc_info=True)
+            log.exception("批量渲染图保存失败 %s: %s", path.name, e)
 
 
 class _ImageView(QGraphicsView):
@@ -888,8 +888,8 @@ class TestingWindow(QMainWindow):
         if path.suffix == ".xvap":
             try:
                 load_path, self._pending_flow = self._materialize_xvap(path)
-            except Exception as e:
-                # 失败必须恢复加载入口，否则界面锁死只能重开
+            except Exception as e:  # 失败必须恢复加载入口，否则界面锁死只能重开
+                log.exception("flow package unpack failed")
                 self.btn_load_project.setEnabled(True)
                 self.btn_pick.setEnabled(True)
                 QApplication.restoreOverrideCursor()
@@ -982,11 +982,11 @@ class TestingWindow(QMainWindow):
         else:
             form_txt = "FP32 权重（.pt）　（要提速到模型工具-加速导出 TensorRT）"
         self.model_info.setText(
-            f"权重：{path.name}\n任务：{task.label if task is not None else '未知'}\n"
+            f"权重：{path.name}\n任务：{task.label if task is not None else tr('未知')}\n"
             f"类别数：{len(self.classes)}\n设备：{model.device}\n推理形态：{form_txt}"
         )
         self.header_model_info.setText(
-            f"{path.name}　|　{task.label if task is not None else '未知'}　|　{len(self.classes)} 类"
+            f"{path.name}　|　{task.label if task is not None else tr('未知')}　|　{len(self.classes)} 类"
         )
         is_cls = self.task == "classification"
         is_seg = self.task == "segmentation"
@@ -1262,7 +1262,7 @@ class TestingWindow(QMainWindow):
                     lines.append(
                         f"显存占用：{(total_b - free_b) / 1048576:.0f} MB"
                         f" / 共 {total_b / 1048576:.0f} MB")
-            except Exception:
+            except Exception:  # noqa: BLE001  显存探测面：无 CUDA/驱动异常跳过
                 log.debug("显存行探测失败")
             # 摘要 .json 已由批量线程落盘（检出结果/摘要.json）
         if settings is not None and settings.save_json and out_dir is not None:
@@ -1333,7 +1333,7 @@ class TestingWindow(QMainWindow):
             try:
                 launch_platform("main",
                                 str(target) if target else None)
-            except Exception as e:  # noqa: BLE001（启动失败不影响本操作结果）
+            except Exception as e:  # noqa: BLE001 - 启动失败不影响本操作结果（已弹窗提示）
                 QMessageBox.warning(self, title,
                                     f"{tr('流程图平台启动失败：')}{e}")
 
@@ -1433,13 +1433,13 @@ class TestingWindow(QMainWindow):
             for name in list_projects():
                 try:
                     p = load_project(name)
-                except Exception:
+                except Exception:  # noqa: BLE001  扫描面：坏记录跳过
                     log.debug("项目记录读取失败（跳过该候选）")
                     continue
                 if Path(p.model_dir).resolve() == model_dir.resolve():
                     return (p.dataset_dir
                             if Path(p.dataset_dir).is_dir() else None)
-        except Exception:
+        except Exception:  # noqa: BLE001  解析面：按无数据目录处理
             log.debug("项目数据目录解析失败")
         return None
 
@@ -1572,7 +1572,7 @@ class TestingWindow(QMainWindow):
             else:
                 prediction = self.model.predict(image, conf=conf, iou=iou)
         except Exception as e:
-            log.error("推理失败: %s: %s", type(e).__name__, e, exc_info=True)
+            log.exception("推理失败: %s: %s", type(e).__name__, e)
             QMessageBox.critical(self, tr("推理失败"), f"{type(e).__name__}: {e}")
             return
         self._last_infer_cost = time.perf_counter() - t0
@@ -1596,8 +1596,8 @@ class TestingWindow(QMainWindow):
             except Exception as e:
                 # 流程应用失败只降级为不过滤，绝不打断产线推理（原图上仍可见结果）
                 self._flow_info = None
-                log.error("检出流程应用失败，已跳过过滤: %s: %s",
-                          type(e).__name__, e, exc_info=True)
+                log.exception("检出流程应用失败，已跳过过滤: %s: %s",
+                              type(e).__name__, e)
                 self.result_stats.setText(tr("检出流程应用失败（已跳过过滤），详见日志"))
         else:
             self._flow_info = None
@@ -1662,7 +1662,7 @@ class TestingWindow(QMainWindow):
                 norm, label="测试平台", flow_dir=path.parent,
                 source_name=path.name, flow_name=self._xcv_flow_name)
         except Exception as e:
-            log.error("传统流程运行失败: %s", e, exc_info=True)
+            log.exception("传统流程运行失败: %s", e)
             QMessageBox.critical(self, tr("运行失败"), f"{e}")
             return
         flow_cost = time.perf_counter() - t0
@@ -1688,7 +1688,7 @@ class TestingWindow(QMainWindow):
         try:
             rendered = overlay_result(base, list(all_outs.values())) \
                 if base is not None else None
-        except Exception:
+        except Exception:  # noqa: BLE001  渲染面：回退底图
             log.debug("结果可视化渲染失败（回退底图）")
             rendered = base
         if rendered is not None:
@@ -1730,10 +1730,10 @@ class TestingWindow(QMainWindow):
             self._fill_result_list(prediction)
         except Exception as e:
             # 可视化异常只降级（显示原图+状态提示），不再整窗未捕获（crash 面收窄）
-            log.error("结果可视化失败: %s: %s", type(e).__name__, e, exc_info=True)
+            log.exception("结果可视化失败: %s: %s", type(e).__name__, e)
             try:
                 self._set_canvas_image(image)
-            except Exception:
+            except Exception:  # noqa: BLE001  降级面：画布回退失败仍有状态提示
                 log.debug("画布回退显示失败（仍提示日志）")
             self.result_stats.setText(
             f"{name}\n{tr('结果可视化失败（已显示原图），详见日志')}")
@@ -1758,10 +1758,11 @@ class TestingWindow(QMainWindow):
             shown = len(prediction.boxes)
             extra = ""
             if self._flow_info:
-                extra += f"（流程移除 {self._flow_info.get('removed', 0)} 个）"
+                extra += tr("（流程移除 {n} 个）").format(
+                    n=self._flow_info.get("removed", 0))
                 verdict = self._flow_info.get("count_check")
                 if verdict:
-                    extra += f"\n数量判定：{verdict}"
+                    extra += "\n" + tr("数量判定：{v}").format(v=verdict)
             if img is not None:
                 sem_name = tr(str(sem.get("name") or "图像分数"))
                 higher = str(sem.get("higher") or "")
@@ -1770,21 +1771,22 @@ class TestingWindow(QMainWindow):
             else:
                 line = tr("无图像分数")
             self.result_stats.setText(
-                f"{name}\n{line}\n检出目标：{shown} 个{extra}{cost_txt}")
+                f"{name}\n{line}\n{tr('检出目标：{n} 个').format(n=shown)}{extra}{cost_txt}")
         else:
             shown = len(prediction.boxes)
             extra = ""
             if self._flow_info:
-                extra += f"（流程移除 {self._flow_info.get('removed', 0)} 个）"
+                extra += tr("（流程移除 {n} 个）").format(
+                    n=self._flow_info.get("removed", 0))
                 verdict = self._flow_info.get("count_check")
                 if verdict:
-                    extra += f"\n数量判定：{verdict}"
+                    extra += "\n" + tr("数量判定：{v}").format(v=verdict)
             if self.class_filter.currentData() is not None and total:
                 self.result_stats.setText(
-                    f"{name}\n检出目标：{total} 个（筛选后显示 {shown} 个）{extra}{cost_txt}")
+                    f"{name}\n{tr('检出目标：{n1} 个（筛选后显示 {n2} 个）').format(n1=total, n2=shown)}{extra}{cost_txt}")
             else:
                 self.result_stats.setText(
-                    f"{name}\n检出目标：{shown} 个{extra}{cost_txt}")
+                    f"{name}\n{tr('检出目标：{n} 个').format(n=shown)}{extra}{cost_txt}")
 
     def _set_canvas_image(self, image_bgr):
         rgb = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB)
