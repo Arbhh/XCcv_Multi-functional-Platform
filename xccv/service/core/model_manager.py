@@ -23,6 +23,10 @@ class ModelNotFound(Exception):
     """model_id 不存在（→ 404）。"""
 
 
+class ModelBusy(RuntimeError):
+    """同模型 GPU 串行锁等待超时（→ 429 + Retry-After）。"""
+
+
 @dataclass
 class ModelEntry:
     """一个已加载模型的服务侧句柄（model_id 对 C# 暴露，权重永不外泄）。"""
@@ -111,9 +115,11 @@ def _restore_prediction(pred, orig, scaled):
 
 
 class ModelManager:
-    def __init__(self, max_loaded: int = 3, metrics=None):
+    def __init__(self, max_loaded: int = 3, metrics=None,
+                 lock_wait_s: float = 30.0):
         self._max = max(1, int(max_loaded))
         self._metrics = metrics
+        self._lock_wait = max(0.0, float(lock_wait_s))
         self._lock = threading.RLock()
         self._entries: dict[str, ModelEntry] = {}
         self._seq = itertools.count(1)
@@ -233,7 +239,10 @@ class ModelManager:
         """
         entry = self.get(model_id)
         side = int(max_side or 0) or int(entry.train_input or 0)
-        with entry.lock:
+        # GPU 准入（与请求准入分离）：同模型串行锁有界等待，超时 429。
+        if not entry.lock.acquire(timeout=self._lock_wait):
+            raise ModelBusy(f"模型 {model_id} 正在推理，请稍后重试")
+        try:
             scaled = None
             h, w = image_bgr.shape[:2]
             if side and max(h, w) > side:
@@ -249,6 +258,8 @@ class ModelManager:
             if scaled is not None:
                 pred = _restore_prediction(pred, image_bgr, scaled)
             entry.last_used = time.time()   # 锁内更新（与 LRU 淘汰互斥）
+        finally:
+            entry.lock.release()
         return pred, entry
 
     def unload(self, model_id: str) -> bool:

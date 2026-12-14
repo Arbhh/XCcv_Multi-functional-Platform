@@ -25,6 +25,13 @@ class AdminShutdownRequest(BaseModel):
 
 
 def error_envelope(code: str, message: str, detail: str = "") -> dict:
-    """统一错误结构（SDK 映射为 XccvException 子类）。"""
-    return {"code": code, "message": message, "detail": detail}
+    """统一错误结构（SDK 映射为 XccvException 子类）；命中提示目录时附
+    hint（中英两套，客户端按需取用；错误提示可操作化附加字段）。"""
+    from xccv.error_hints import hint_for
+
+    envelope: dict = {"code": code, "message": message, "detail": detail}
+    hint = {"zh": hint_for(code, message, "zh"), "en": hint_for(code, message, "en")}
+    if hint["zh"] is not None or hint["en"] is not None:
+        envelope["hint"] = hint
+    return envelope
 

@@ -39,6 +39,8 @@ class ServiceConfig:
     allow_any_path: bool = True             # 仅回环绑定语义下放行任意本地路径
     max_loaded_models: int = 3              # LRU 驻留上限（超出自动卸载最久未用）
     queue_size: int = 8                     # 推理并发准入上限（超出返回 429）
+    queue_wait_s: float = 2.0               # 请求准入有界等待秒数（0=立即 429）
+    infer_wait_s: float = 30.0              # 模型/流程 GPU 串行锁有界等待（超时 429）
     infer_conf: float = 0.25                # 默认置信度（调用方可按请求覆盖）
     infer_iou: float = 0.20                 # 默认 IOU（全平台统一 0.2）
     timing_enabled: bool = True             # 响应头 X-XCcv-Timing 分段耗时
@@ -87,6 +89,8 @@ def _field_valid(f: str, v) -> bool:
     checks = {"port": lambda x: 1 <= x <= 65535,
               "max_loaded_models": lambda x: x >= 1,
               "queue_size": lambda x: x >= 1,
+              "queue_wait_s": lambda x: x >= 0,
+              "infer_wait_s": lambda x: x >= 0,
               "infer_conf": lambda x: 0.0 <= x <= 1.0,
               "infer_iou": lambda x: 0.0 <= x <= 1.0,
               "max_infer_side": lambda x: x >= 0,
@@ -115,7 +119,8 @@ def _backup_corrupt_and_raise(raw: str, cause: Exception) -> "CorruptConfigError
 
 
 _FIELDS = ("host", "port", "api_key", "model_dirs", "allow_any_path",
-           "max_loaded_models", "queue_size", "infer_conf", "infer_iou",
+           "max_loaded_models", "queue_size", "queue_wait_s", "infer_wait_s",
+           "infer_conf", "infer_iou",
            "timing_enabled", "max_infer_side", "min_loaded_models",
            "access_log", "log_level", "max_batch", "max_upload_mb",
            "max_pixels", "metrics_key", "health_detail", "health_require_key",

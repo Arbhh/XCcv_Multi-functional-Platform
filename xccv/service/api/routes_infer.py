@@ -13,11 +13,11 @@ import numpy as np
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 
+from ...engine import image_limits
 from ...engine.result_json import build_result_json
-from ..core.model_manager import ModelNotFound
+from ..core.model_manager import ModelBusy, ModelNotFound
 from ..core.timing import StageTimer, attach_timing, stage
-from .deps import (acquire_gate, get_config, get_manager, release_gate,
-                   require_key)
+from .deps import acquire_gate, get_config, get_manager, release_gate, require_key
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1", tags=["inference"],
@@ -26,6 +26,13 @@ router = APIRouter(prefix="/v1", tags=["inference"],
 
 def decode_image(data: bytes, name: str = "image",
                  max_pixels: int = 0) -> np.ndarray:
+    # 解码前先读文件头拒超限（防解压炸弹：几十 KB → 数 GB 位图）；
+    # 下面的解码后 w*h 检查只作第二道防线。
+    try:
+        image_limits.check_bytes(
+            data, max_pixels=int(max_pixels) or None)
+    except image_limits.ImageLimitError as e:
+        raise HTTPException(status_code=413, detail=str(e)) from e
     arr = np.frombuffer(data, np.uint8)
     img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
     if img is None:
@@ -115,16 +122,26 @@ def _infer_one(request: Request, image: np.ndarray, filename: str,
                 from ...engine.tiled_infer import tiled_predict
 
                 entry = manager.get(model_id)
-                with entry.lock:
+                if not entry.lock.acquire(
+                        timeout=max(0.0, float(cfg.infer_wait_s))):
+                    raise HTTPException(
+                        status_code=429, detail="模型正在推理，请稍后重试",
+                        headers={"Retry-After": "1"})
+                try:
                     pred = tiled_predict(entry.model, image, conf=_conf,
                                          iou=_iou)
                     entry.last_used = time.time()
+                finally:
+                    entry.lock.release()
             else:
                 pred, entry = manager.infer(model_id, image, conf=_conf,
                                             iou=_iou,
                                             max_side=cfg.max_infer_side)
     except ModelNotFound as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
+    except ModelBusy as e:
+        raise HTTPException(status_code=429, detail=str(e),
+                            headers={"Retry-After": "1"}) from e
     with _stage(timer, "post"):
         payload = build_result_json(
             task=entry.task, source=_source_of(filename, image),
@@ -177,11 +194,13 @@ def infer_batch(request: Request, images: list[UploadFile] = File(...),
             status_code=400,
             detail=f"单请求批量张数超过上限 {int(cfg.max_batch)}"
                    f"（max_batch），当前 {len(images)}；请分批调用")
-    acquire_gate(request)
     timer = StageTimer()
-    try:
-        out = []
-        for f in images:
+    out = []
+    for f in images:
+        # 按帧持匣：批内每帧单独占/放请求准入槽，长批不再整批占用；
+        # 帧间释放让其他客户端可插入，避免"一超时全 429"。
+        acquire_gate(request)
+        try:
             try:
                 fname = decode_upload_name(f.filename)
                 data = read_upload_limited(f.file, cfg.max_upload_mb, fname)
@@ -194,16 +213,19 @@ def infer_batch(request: Request, images: list[UploadFile] = File(...),
                 _observe_infer(request, "batch", t0)
                 out.append(payload)
             except HTTPException as e:
-                # 单张失败不中断批量（与平台批量线程同语义）
+                # 429 = 准入/GPU 串行忙：整批返回 429 + Retry-After，
+                # 由客户端按退避重试；其余单张失败不中断批量。
+                if e.status_code == 429:
+                    raise
                 out.append(build_result_json(
                     task="unknown", source={"file": f.filename or "", "path": "",
                                             "width": None, "height": None},
                     error=f"{e.status_code}: {e.detail}"))
-        resp = JSONResponse(content=out)
-        _attach_timing(resp, timer, request)
-        return resp
-    finally:
-        release_gate(request)
+        finally:
+            release_gate(request)
+    resp = JSONResponse(content=out)
+    _attach_timing(resp, timer, request)
+    return resp
 
 
 @router.post("/render/overlay")

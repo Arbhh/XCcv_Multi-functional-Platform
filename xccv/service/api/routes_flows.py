@@ -5,6 +5,7 @@
 """
 
 import logging
+
 log = logging.getLogger(__name__)
 
 import shutil
@@ -13,16 +14,14 @@ import time
 from pathlib import Path
 
 import cv2
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request
-from fastapi import UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+from ...engine import image_limits
 from ...engine.flow.snapshot import overlay_result
-from ..core.flow_manager import FlowNotFound
-from .deps import (acquire_gate, get_config, is_loopback_client, release_gate,
-                   require_key)
-from .routes_flow import run_flow_payload
+from ..core.flow_manager import FlowBusy, FlowNotFound
+from .deps import acquire_gate, get_config, is_loopback_client, release_gate, require_key
 from .routes_infer import _observe_infer, decode_image, read_upload_limited
 
 router = APIRouter(prefix="/v1/flows", tags=["flows"],
@@ -97,6 +96,11 @@ def run_loaded_flow(request: Request, flow_id: str = Form(...),
             if not src_img.is_file():
                 raise HTTPException(status_code=404,
                                     detail=f"图片不存在: {image_path}")
+            try:
+                image_limits.check_file(
+                    src_img, max_pixels=int(cfg.max_pixels) or None)
+            except image_limits.ImageLimitError as e:
+                raise HTTPException(status_code=413, detail=str(e)) from e
         else:
             raise HTTPException(status_code=400,
                                 detail="缺少图片：请上传 image 或给 image_path")
@@ -109,6 +113,9 @@ def run_loaded_flow(request: Request, flow_id: str = Form(...),
             _observe_infer(request, "flows", t0)
         except FlowNotFound as e:
             raise HTTPException(status_code=404, detail=str(e)) from e
+        except FlowBusy as e:
+            raise HTTPException(status_code=429, detail=str(e),
+                                headers={"Retry-After": "1"}) from e
         if render:
             try:
                 rendered = overlay_result(base, session.executor.results)
