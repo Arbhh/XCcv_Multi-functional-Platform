@@ -5,9 +5,10 @@
 以及供打包验证用的 --selftest 离屏自检（构建窗口后立即退出）。
 """
 
+import logging
 import os
 import sys
-import logging
+
 log = logging.getLogger(__name__)
 
 # VC++ 运行库预载必须先于下方任何 PyQt5 导入（机理见 xccv/vc_runtime.py）；
@@ -25,15 +26,20 @@ from PyQt5.QtWidgets import QApplication as _QApp
 if _QApp.instance() is None:
     _QApp.setAttribute(_Qt.AA_ShareOpenGLContexts, True)
 try:
-    import PyQt5.QtWebEngineWidgets  # noqa: F401,E402
-except Exception:
-    pass  # 环境缺失时保持旧有行为（流程包加载会给出明确报错）
+    import PyQt5.QtWebEngineWidgets  # noqa: F401  可用性探测（副作用导入）
+except Exception:  # noqa: BLE001, S110 - 环境缺失时保持旧有行为（流程包加载会给出明确报错）
+    pass
 
 from .gui_utils import ensure_console_streams, install_excepthook
 
 ensure_console_streams()
 
 from .i18n import tr  # 模块级导入：嵌套函数/多处文案统一走顶层
+
+# Web 承载壳（QtWebEngine 内嵌 webapp）：语言切换由页面 i18next 实时完成，
+# 宿主只把新语言下发给页面——**不重建窗口**（重建会丢页面状态/重跑桥握手）。
+# Qt 原生平台仍走下方重建路径（页内 tr 需重新求值）。
+_WEB_SHELL_KEYS = ("main", "training", "testing", "tools")
 
 # 平台 key -> 加载中界面图标（assets/ 下；缺失时回退 app.png）
 _SPLASH_ICONS = {
@@ -59,7 +65,7 @@ def _splash_icon(key: str):
     try:
         pm = QPixmap(str(icon_path(name)))
         return pm if not pm.isNull() else None
-    except Exception:
+    except Exception:  # noqa: BLE001  探测面：按不接管处理
         log.debug("加载中界面接管探测失败（按不接管处理）")
         return None
 
@@ -84,7 +90,7 @@ def early_splash(key: str, display_name: str, heavy: bool = False) -> None:
 
     `pythonw -m <平台模块>` 直启时，模块级导入（pyqtgraph/matplotlib/cv2…）
     全部发生在 main()→run_platform 之前——实测训练平台首窗 765ms，超出
-    <500ms 验收线。入口模块在 docstring 之后第一句写
+    <500ms 性能基线。入口模块在 docstring 之后第一句写
     `if __name__ == "__main__": early_splash(...)`：建 QApplication 并立即
     显示加载卡；随后 run_platform / app.main 的 LoadingSplash.show_splash
     接管同一张卡。已有同平台实例时直接激活旧窗口并退出（不白跑整套重型
@@ -193,12 +199,34 @@ def run_platform(key: str, display_name: str, build, heavy: bool = False,
     window.show()
     splash.finish(window)
     register(key, window)
-    # 语言切换免重启：偏好文件变化即同进程重建窗口。
+    # 语言切换免重启：
+    # - Web 承载壳：只把新语言下发给页面（i18next 实时切换），不重建窗口；
+    # - Qt 原生平台：偏好文件变化即同进程重建窗口（页内 tr 需重新求值）。
     # 部署三窗不接（重建会触发托盘/停服路径），重开窗口生效。
     # defectgen 也不重建——重建会另起 uvicorn 端口（旧服务未停时
     # _pick_port 顺延），origin 变化即资产 IndexedDB"变空"（既有教训面）；
     # 重开窗口生效。
-    if key not in ("deploy", "model_load", "csharp_test", "defectgen"):
+    if key in _WEB_SHELL_KEYS:
+        from .i18n import install_language_watcher, lang
+
+        def _apply_web_language() -> None:
+            """把当前语言推给页面全局钩子（跨进程 Web 壳实时切换）。"""
+            try:
+                from PyQt5.QtWebEngineWidgets import QWebEngineView
+
+                view = window.findChild(QWebEngineView)
+                if view is None:
+                    return
+                code = ("window.__xccvSetLang && "
+                        f"window.__xccvSetLang({lang()!r})")
+                view.page().runJavaScript(code)
+            except Exception:  # 页面未就绪/已销毁不阻断
+                log.warning("Web 壳语言下发失败（重开窗口生效）", exc_info=True)
+
+        _lang_watcher = install_language_watcher(_apply_web_language,
+                                                 parent=None)
+        window._lang_watcher = _lang_watcher
+    elif key not in ("deploy", "model_load", "csharp_test", "defectgen"):
         from .i18n import install_language_watcher
 
         # watcher 必须跨重建转移持有（挂到新窗）：刚处理完文件变化就被
@@ -224,6 +252,17 @@ def run_platform(key: str, display_name: str, build, heavy: bool = False,
 
         def _rebuild_window():
             nonlocal window
+            # 页内实时换语优先：不撕毁宿主窗口（训练/加速等忙碌窗口也能
+            # 即时切）；动态文本随下次刷新生效。异常才走整窗重建兜底
+            # （含忙碌检/子窗转移/旧窗关闭完整路径）。
+            try:
+                from .i18n import retranslate_widget_tree
+
+                retranslate_widget_tree(window)
+                return
+            except Exception:
+                log.warning("qt in-place language switch failed; fall back to window rebuild",
+                            exc_info=True)
             # 训练/加速等工作进行中禁止重建——旧窗承载
             # 工作线程（训练/批量/剪枝/导出），重建会撕毁其宿主窗口；提示
             # 关闭窗口重开后生效。窗口按 i18n_rebuild_blocked() 声明忙碌。
@@ -237,20 +276,20 @@ def run_platform(key: str, display_name: str, build, heavy: bool = False,
                     if callable(get_reason):
                         try:
                             reason = get_reason()
-                        except Exception:  # noqa: BLE001（忙因异常不阻塞流程）
+                        except Exception:  # noqa: BLE001 - 忙因异常不阻塞流程
                             reason = None
                     _lang_pending_note(
                         reason or "任务运行中，语言重开窗口后生效")
                     return
-            except Exception:
-                pass  # 钩子异常不阻塞重建
+            except Exception:  # noqa: BLE001 - 钩子异常不阻塞重建
+                log.debug("busy-check hook failed (treat as idle, rebuild)")
             try:
                 new_window = build()
                 localize_widget_tree(new_window)
                 new_window.show()
                 register(key, new_window)
                 if _lang_watcher is not None:
-                    setattr(new_window, "_lang_watcher", _lang_watcher)
+                    new_window._lang_watcher = _lang_watcher
             except Exception:  # 重建失败绝不让进程消亡
                 import logging
 
@@ -283,7 +322,7 @@ def run_platform(key: str, display_name: str, build, heavy: bool = False,
 
         if _lang_watcher is not None:
             _lang_watcher.set_rebuild(_rebuild_window)
-            setattr(window, "_lang_watcher", _lang_watcher)  # 保活引用
+            window._lang_watcher = _lang_watcher  # 保活引用
     if log_path is not None:
         import logging
 

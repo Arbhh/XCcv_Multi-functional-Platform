@@ -86,8 +86,10 @@ def setup_logging(platform: str, console_level: int = logging.WARNING) -> Path:
             _fault_file = open(crash_log_path(), "a", encoding="utf-8",
                                errors="replace")
             faulthandler.enable(file=_fault_file)  # native 级崩溃也留 Python 调用栈
-        except Exception:
-            pass  # faulthandler 不可用不影响正常日志
+        except Exception:  # faulthandler 不可用不影响正常日志
+            logging.getLogger(__name__).debug(
+                "faulthandler enable failed (native crashes lack Python stack)",
+                exc_info=True)
         _configured = True
     from . import __version__
 

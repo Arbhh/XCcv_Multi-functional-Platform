@@ -58,8 +58,11 @@ class JobHandle:
         """写一行控制内容（裸 stop 或会话请求 JSON 行）；管道不可用返回 False。"""
         try:
             with self._stdin_lock:
-                self._proc.stdin.write(text.rstrip("\n") + "\n")
-                self._proc.stdin.flush()
+                stdin = self._proc.stdin
+                if stdin is None:
+                    return False
+                stdin.write(text.rstrip("\n") + "\n")
+                stdin.flush()
             return True
         except Exception:  # noqa: BLE001
             return False
@@ -136,9 +139,11 @@ class JobRunner:
         gate = self._gate(task_kind)
         if not gate.acquire(blocking=False):
             raise JobRejected(f"任务类 {task_kind} 已有运行中的作业（并发闸互斥）")
+        env = os.environ.copy()
+        env["PYTHONIOENCODING"] = "utf-8"
         try:
             proc = subprocess.Popen(
-                cmd, cwd=cwd,
+                cmd, cwd=cwd, env=env,
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE, creationflags=_SPAWN_FLAGS,
                 text=True, encoding="utf-8", errors="replace", bufsize=1)
@@ -155,8 +160,12 @@ class JobRunner:
 
         def _pump() -> None:
             proc = handle._proc
+            stdout = proc.stdout
+            if stdout is None:
+                log.warning("作业 stdout 管道缺失（pump 线程退出）")
+                return
             try:
-                for line in proc.stdout:
+                for line in stdout:
                     line = line.strip()
                     if not line:
                         continue
@@ -205,8 +214,11 @@ class JobRunner:
         proc = handle._proc
 
         def _drain() -> None:
+            stderr = proc.stderr
+            if stderr is None:
+                return
             try:
-                for line in proc.stderr:
+                for line in stderr:
                     handle.stderr_tail.append(line.rstrip("\r\n"))
                     if len(handle.stderr_tail) > 64:
                         del handle.stderr_tail[0]

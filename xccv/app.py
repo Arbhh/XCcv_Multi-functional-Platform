@@ -209,7 +209,7 @@ class HomeWindow(ChromeMainWindow):
     def __init__(self):
         # 品牌由侧栏上移至顶栏（去除顶栏重复字样，见 v0.5.5 批注）
         super().__init__(show_title=False)
-        self.setWindowTitle("XCcv 视觉模型训练平台")
+        self.setWindowTitle("XC视觉多功能平台")
         self.setWindowIcon(window_icon("app.png"))
         self.resize(1280, 780)
         # 共享健康轮询先建（顶栏胶囊 + 部署平台页单一请求源），UI 建好即启
@@ -326,7 +326,7 @@ class HomeWindow(ChromeMainWindow):
         b_big = QLabel("XCcv")
         bind_style(b_big, lambda: f"font-size:20px; font-weight:bold; color:{token('text_1')};"
                                   "background:transparent; border:none;")
-        b_small = QLabel("视觉模型训练平台")
+        b_small = QLabel("视觉多功能平台")
         bind_style(b_small, lambda: f"font-size:14px; color:{token('text_2')};"
                                     "background:transparent; border:none;")
         b_text.addWidget(b_big)
@@ -469,7 +469,7 @@ class HomeWindow(ChromeMainWindow):
         hero.addWidget(logo)
         hero_text = QVBoxLayout()
         hero_text.setSpacing(4)
-        big_title = QLabel("欢迎使用 XCcv 视觉模型训练平台")
+        big_title = QLabel("欢迎使用 XC视觉多功能平台")
         big_title.setObjectName("pageTitle")
         subtitle = QLabel("标注 → 训练 → 测试 → 部署，四步完成模型落地")
         subtitle.setObjectName("pageSub")
@@ -773,8 +773,8 @@ class HomeWindow(ChromeMainWindow):
         from .i18n import tr
 
         QMessageBox.about(self, tr("关于 XCcv"),
-                          f"{tr('XCcv 视觉模型训练平台')} v{__version__}\n\n"
-                          + tr("零基础工业视觉模型训练平台：")
+                          f"{tr('XC视觉多功能平台')} v{__version__}\n\n"
+                          + tr("零基础工业视觉平台：")
                           + "\n" + tr("标注 → 训练 → 测试 → 部署（C# 上位机 HTTP API）"))
 
 
@@ -806,9 +806,10 @@ def main():
     install_theme_watcher()  # 主题偏好文件监听（OS 通知，非轮询）
     app.setWindowIcon(window_icon("app.png"))
     # 全局"加载中"界面：主界面与其他九入口行为一致
+    from .i18n import tr
     from .splash import LoadingSplash
 
-    splash = LoadingSplash.show_splash("主界面", "正在加载…",
+    splash = LoadingSplash.show_splash(tr("主界面"), tr("正在加载…"),
                                        icon=window_icon("app.png").pixmap(96, 96))
     try:
         window = HomeWindow()
@@ -834,18 +835,27 @@ def main():
 
         def _rebuild_home():
             nonlocal window
+            # 页内实时换语优先（不重建主界面）；异常回退整窗重建
+            try:
+                from .i18n import retranslate_widget_tree
+
+                retranslate_widget_tree(window)
+                return
+            except Exception:
+                log.warning("in-place language switch failed; fall back to home rebuild",
+                            exc_info=True)
             new_window = HomeWindow()
             localize_widget_tree(new_window)
             new_window.show()
             if _lang_watcher is not None:
-                setattr(new_window, "_lang_watcher", _lang_watcher)
+                new_window._lang_watcher = _lang_watcher
             window.close()
             window.deleteLater()
             window = new_window
 
         if _lang_watcher is not None:
             _lang_watcher.set_rebuild(_rebuild_home)
-            setattr(window, "_lang_watcher", _lang_watcher)  # 保活引用
+            window._lang_watcher = _lang_watcher  # 保活引用
     if "--selftest" in sys.argv:
         app.processEvents()
         print("SELFTEST OK 主界面")

@@ -6,12 +6,13 @@
 GUI 入口统一先调用 ensure_console_streams() 兜底重定向。
 """
 
+import logging
 import os
 import sys
 import threading
 from datetime import datetime
 from pathlib import Path
-import logging
+
 log = logging.getLogger(__name__)
 
 
@@ -27,7 +28,7 @@ def ensure_console_streams() -> None:
             continue
         try:
             stream.flush()
-        except Exception:
+        except Exception:  # noqa: BLE001  控制台流兜底：pythonw 环境差异属预期
             log.debug("控制台流兜底失败（pythonw 环境差异，不影响运行）")
             try:
                 setattr(sys, name,
@@ -51,7 +52,7 @@ def crash_log_path() -> Path:
             probe.write_text("", encoding="utf-8")
             probe.unlink()
             return d / "crash.log"
-        except Exception:
+        except Exception:  # noqa: BLE001  探测面：候选目录不可写即跳过
             log.debug("崩溃日志候选目录探测失败（跳过该候选）")
             continue
     return candidates[-1] / "crash.log"
@@ -87,14 +88,14 @@ def install_excepthook(context: str) -> None:
         try:
             logging.getLogger("xccv.crash").critical(
                 f"未捕获异常（{context}，线程={threading.current_thread().name}）\n{text}")
-        except Exception:
-            pass  # 三有豁免：崩溃上报自身失败不得再抛（防递归）
+        except Exception:  # noqa: BLE001, S110 - 三有豁免：崩溃上报自身失败不得再抛（防递归）
+            pass
         path = crash_log_path()
         try:
             with open(path, "a", encoding="utf-8") as f:
                 f.write(f"\n[{datetime.now():%Y-%m-%d %H:%M:%S}] {context}\n{text}")
-        except Exception:
-            pass  # 三有豁免：崩溃日志写失败已由后续路径兜底
+        except Exception:  # noqa: BLE001, S110 - 三有豁免：崩溃日志写失败已由后续路径兜底
+            pass
         try:
             from PyQt5.QtWidgets import QApplication, QMessageBox
 
@@ -103,8 +104,8 @@ def install_excepthook(context: str) -> None:
                 QMessageBox.critical(
                     None, "XCcv 发生错误",
                     f"{context}\n\n{tp.__name__}: {val}\n\n详细堆栈已保存到：\n{path}")
-        except Exception:
-            pass  # 三有豁免：崩溃弹窗失败无更高层兜底（防递归）
+        except Exception:  # noqa: BLE001, S110 - 三有豁免：崩溃弹窗失败无更高层兜底（防递归）
+            pass
 
     sys.excepthook = _hook
     if hasattr(threading, "excepthook"):
@@ -196,7 +197,7 @@ def install_freeze_watchdog(threshold_ms: int = 200, heartbeat_ms: int = 50):
             with open(log_path, "a", encoding="utf-8") as f:
                 stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                 f.write(f"[{stamp}] {text}\n")
-        except Exception:
+        except Exception:  # noqa: BLE001  看门狗辅助面：落盘失败下轮再试
             log.debug("心跳落盘失败（watchdog 文件未更新）")
 
     timer.start()

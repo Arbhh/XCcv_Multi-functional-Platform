@@ -58,6 +58,8 @@ def _parse_imgsz(text: str | None):
 
 
 def main(argv=None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(prog="xccv.jobs.workers.export_worker")
     ap.add_argument("--backend", choices=["trt", "ov"], default="")
     ap.add_argument("--src", default="")

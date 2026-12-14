@@ -140,9 +140,10 @@ class _FlowBatchThread(QThread):
                     out_json.parent.mkdir(parents=True, exist_ok=True)
                     out_json = out_json.with_suffix(".json")
                     save_result_json(out_json, payload)
-                    rendered = draw_predictions(img, filt, model.classes or [],
-                                                task_v, show_labels=True,
-                                                show_masks=(task_v == "segmentation"))
+                    rendered = draw_predictions(
+                        img, filt, model.classes or [],
+                        task_v, show_labels=True,
+                        show_masks=(task_v in ("segmentation", "anomaly")))
                     out_img = vis_dir / rel
                     out_img.parent.mkdir(parents=True, exist_ok=True)
                     import cv2
@@ -239,13 +240,13 @@ class _XcvBatchThread(QThread):
                             n.setdefault("properties", {})["path"] = str(img_path)
                             has_loader = True
                     if not has_loader:
-                        raise ValueError("流程缺少「读入图片」节点")
+                        raise ValueError(tr("流程缺少「读入图片」节点"))
                     summary = session.run(norm, label="批量",
                                           flow_dir=self._out_dir,
                                           source_name=Path(rel).name)
                     if summary["errors"]:
                         raise RuntimeError(
-                            "；".join(f"节点#{k}: {v}"
+                            "；".join(f"{tr('节点#')}{k}: {v}"
                                       for k, v in summary["errors"].items()))
                     ex_results = session.executor.results
                     img = imread_unicode(str(img_path))
@@ -420,17 +421,17 @@ class FlowPage(QWidget):
         center_lay.setSpacing(6)
         mode_row = QHBoxLayout()
         mode_row.addStretch(1)
-        self.btn_orig = QPushButton("原图")
+        self.btn_orig = QPushButton(tr("原图"))
         self.btn_orig.setCheckable(True)
         self.btn_orig.setChecked(True)
         self.btn_orig.clicked.connect(lambda: self._set_preview_mode("原图"))
-        self.btn_vis = QPushButton("可视化")
+        self.btn_vis = QPushButton(tr("可视化"))
         self.btn_vis.setCheckable(True)
         self.btn_vis.clicked.connect(lambda: self._set_preview_mode("可视化"))
         mode_row.addWidget(self.btn_orig)
         mode_row.addWidget(self.btn_vis)
         center_lay.addLayout(mode_row)
-        self.preview_label = QLabel("选择左侧图片预览；「运行流程」后在「可视化」查看结果")
+        self.preview_label = QLabel(tr("选择左侧图片预览；「运行流程」后在「可视化」查看结果"))
         self.preview_label.setAlignment(Qt.AlignCenter)
         self.preview_label.setMinimumSize(420, 320)
         bind_style(self.preview_label, lambda: (
@@ -665,7 +666,7 @@ class FlowPage(QWidget):
             return
         img = imread_unicode(key)
         if img is None:
-            self.window().statusBar().showMessage(f"无法读取图片：{val}", 5000)
+            self.window().statusBar().showMessage(f"{tr('无法读取图片：')}{val}", 5000)
             return
         import cv2
 
@@ -949,9 +950,10 @@ class FlowPage(QWidget):
         self._set_preview_mode("可视化")
         ok_n, total = summary["ok_count"], summary["total"]
         has_err = bool(summary["errors"])
-        msg = (f"运行完成：{ok_n}/{total} 节点成功"
-               + (f"，{len(summary['errors'])} 个失败" if has_err else "")
-               + "（运行日志已存 platform_data/logs/流程运行日志）")
+        msg = (tr("运行完成：{n1}/{n2} 节点成功").format(n1=ok_n, n2=total)
+               + (tr("，{n} 个失败").format(n=len(summary["errors"]))
+                  if has_err else "")
+               + tr("（运行日志已存 platform_data/logs/流程运行日志）"))
         if has_err:
             for err in summary["errors"].values():
                 msg += f" | {err}"
@@ -959,8 +961,9 @@ class FlowPage(QWidget):
         from .ui_widgets import toast
 
         toast(self.window(),
-              f"流程运行完成：{ok_n}/{total} 节点成功"
-              + (f"，{len(summary['errors'])} 个失败" if has_err else ""),
+              tr("流程运行完成：{n1}/{n2} 节点成功").format(n1=ok_n, n2=total)
+              + (tr("，{n} 个失败").format(n=len(summary["errors"]))
+                 if has_err else ""),
               "warn" if has_err else "success")
 
     def _run_flow(self):
@@ -1011,9 +1014,10 @@ class FlowPage(QWidget):
         from .testing.render import draw_predictions
 
         task_v = getattr(getattr(model, "task", None), "value", "detection")
-        rendered = draw_predictions(img, filt, model.classes or [], task_v,
-                                    show_labels=True,
-                                    show_masks=(task_v == "segmentation"))
+        rendered = draw_predictions(
+            img, filt, model.classes or [], task_v,
+            show_labels=True,
+            show_masks=(task_v in ("segmentation", "anomaly")))
         self._show_mat(rendered, rendered=True)
         self._set_preview_mode("可视化")
         self.window().statusBar().showMessage(
@@ -1027,11 +1031,14 @@ class FlowPage(QWidget):
         flow = self._read_flow()
         if flow is None:
             return
-        from .modeltools.flow_shared import _show_pack_problems, validate_flow_for_pack
+        from .modeltools.flow_shared import validate_flow_for_pack
+        from .ui_widgets import show_problem_list
 
         problems = validate_flow_for_pack(flow)
         if problems:  # 打包前校验（To3.3）：不产出坏包
-            _show_pack_problems(self, problems)
+            show_problem_list(
+                self, tr("无法打包：请先解决以下问题"),
+                tr("打包前校验未通过（不产出坏包）："), problems)
             return
         try:
             models = fp.collect_model_files(flow)
@@ -1044,21 +1051,22 @@ class FlowPage(QWidget):
                 for n in flow.get("nodes", []))
             if has_legacy:
                 self.window().statusBar().showMessage(
-                    "流程中没有已选择权重文件的模型节点", 6000)
+                    tr("流程中没有已选择权重文件的模型节点"), 6000)
                 return
             # 纯传统算子流程：允许打包为不含模型的 .xvap
         dst, _ = QFileDialog.getSaveFileName(
-            self, "打包流程", "flow.xvap", "流程包 (*.xvap)")
+            self, tr("打包流程"), "flow.xvap", tr("流程包 (*.xvap)"))
         if not dst:
             return
         fp.save_xvap(dst, flow, models)
-        tip = f"（含 {len(models)} 个模型）" if models else "（纯算子流程，不含模型）"
+        tip = tr("（含 {n} 个模型）").format(n=len(models)) if models \
+            else tr("（纯算子流程，不含模型）")
         self.window().statusBar().showMessage(
-            f"已打包 {Path(dst).name}{tip}", 8000)
+            f"{tr('已打包')}{Path(dst).name}{tip}", 8000)
 
     def _unpack_flow(self):
         path, _ = QFileDialog.getOpenFileName(
-            self, "解包流程包", "", "流程包 (*.xvap)")
+            self, tr("解包流程包"), "", tr("流程包 (*.xvap)"))
         if not path:
             return
         flow_json, _ = _materialize_xvap(Path(path))
