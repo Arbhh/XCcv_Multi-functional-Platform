@@ -2,6 +2,10 @@
 
 本文档带你从零跑通第一个检测项目：**标注 → 训练 → 测试**。
 
+> 首次运行：双击根目录 `install.bat`（含依赖安装与 Web 前端构建）。
+> 源码克隆版需要 Node.js >=18；`install.bat` 会生成 `xccv/webapp/dist`，缺失时
+> Web 平台无法启动。
+
 （English version: [quickstart_EN.md](quickstart_EN.md)）
 
 ## 0. 准备数据

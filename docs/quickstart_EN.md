@@ -2,6 +2,10 @@
 
 This guide walks you through your first detection project end to end: **Annotate → Train → Test**.
 
+> First run: double-click `install.bat` in the repo root (dependencies + web
+> frontend build). A source checkout requires Node.js >=18; `install.bat`
+> produces `xccv/webapp/dist`, which web-hosted platforms need to start.
+
 (Chinese version: [quickstart.md](quickstart.md))
 
 ## 0. Prepare Data

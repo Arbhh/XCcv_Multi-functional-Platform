@@ -1,13 +1,16 @@
 # 贡献指南
 
-感谢关注 XCcv 多功能视觉平台（XCcv Multi-functional Platform）！
+感谢关注 XC视觉多功能平台（XCcv Multi-functional Platform）！
 
 ## 环境搭建
 
 1. Windows 10/11（x64），Python 3.11；
 2. 按 [README](README.md)「安装」章节创建虚拟环境并安装依赖（带 `-c constraints.txt`
    固定实测组合），或直接运行根目录 `install.bat`；
-3. 运行根目录 `run_main.bat` 确认主界面可打开。
+3. 源码克隆版另需 Node.js >=18 与 pnpm 10.34.9：`install.bat` 会自动构建
+   `xccv/webapp/dist`（Web 平台启动前置）；也可在 `xccv/webapp/` 手工执行
+   `corepack prepare pnpm@10.34.9 --activate && pnpm install --frozen-lockfile && pnpm build`；
+4. 运行根目录 `run_main.bat` 确认主界面可打开。
 
 ## 开发实操
 

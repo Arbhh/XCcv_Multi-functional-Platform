@@ -1,10 +1,10 @@
-# XCcv Multi-functional Vision Platform · FAQ (English)
+# XCcv Multi-functional Platform · FAQ (English)
 
 > Applies to: V0.8.3 (fully open source). Troubleshooting order: check this FAQ
 > first; if unresolved, collect the last lines of `platform_data/logs/<platform>.log`
 > and `crash.log` when reporting. For a quick start see
 > [quickstart_EN.md](quickstart_EN.md); for terms and architecture see
-> [XCcv多功能视觉平台_项目简介_EN.docx](XCcv多功能视觉平台_项目简介_EN.docx).
+> [XC视觉多功能平台_项目简介_EN.docx](XC视觉多功能平台_项目简介_EN.docx).
 > Chinese version: [FAQ.md](FAQ.md).
 
 **Contents**
@@ -27,11 +27,11 @@
 Windows 10 / 11 (x64) and Python 3.11. GPU is optional: with an NVIDIA GPU, training and inference are significantly faster; CPU also works (prefer small models and small input sizes). Dependencies occupy roughly 6–8 GB.
 
 **Q1.2  `pip install -r requirements.txt` reports a torch version conflict?**
-torch is not part of requirements and must be installed separately first (version matrix: torch==2.9.1 + torchvision==0.24.1, same as CI and the README), then the rest:
+torch is not part of requirements and must be installed separately first (version matrix: torch==2.7.1 + torchvision==0.22.1, same as CI and the README), then the rest:
 
 ```bat
 python -m venv venv && venv\Scripts\activate
-pip install torch==2.9.1 torchvision==0.24.1 --index-url https://download.pytorch.org/whl/cu128
+pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128
 pip install -r requirements.txt
 ```
 

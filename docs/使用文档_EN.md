@@ -1,4 +1,4 @@
-# XCcv Multi-functional Vision Platform · User Guide
+# XCcv Multi-functional Platform · User Guide
 
 Version V0.8.3 ｜ Five steps: **Annotation → Training → Testing → Deployment**
 (with flow-chart orchestration and model tools)

@@ -1,9 +1,9 @@
 # 任务运行协议 v1（job_protocol_v1）
 
-> 本文统一收敛 training/train_worker.py（训练）与 engine/prune_worker.py（剪枝）
-> 两套既有的子进程 JSON 行协议；xccv/jobs/ 运行器（train_proc.py 与 modeltools
-> 剪枝托管）为父侧托管实现。doc_reconcile 将校验本文 protocol_version: 1
-> 与实现一致性。
+> 以 0.8.6 两套已运行的子进程 JSON 行协议为底料
+> 统一收敛：training/train_worker.py（训练）与 engine/prune_worker.py（剪枝）。
+> 消费方：xccv/jobs/ 运行器（train_proc.py 与 modeltools 剪枝托管壳
+> 收敛目标）。doc_reconcile 将校验本文 protocol_version: 1 与实现一致性。
 
 ## 一、总则
 
@@ -12,7 +12,7 @@
 - 原子性：子进程内多线程共写 stdout 时必须持锁整行写出（_EMIT_LOCK
   先例——看门狗线程与主线程并发 emit）。
 - 进程启动：python -m <worker_module> <args>；父侧以 cwd= 显式传工作
-  目录；GUI 进程拉起子进程必须重定向 stdin/stdout/stderr。
+  目录；GUI 进程拉起子进程必须重定向 stdin/stdout/stderr（stdin/stdout/stderr 三件套）。
 - 握手：protocol_version 载于首个事件行 hello；父进程校验不匹配即
   终止并上报（防新旧 worker/壳错配）。
 - 编码：JSON ensure_ascii=False；不可序列化值经 default=str 兜底。
@@ -58,13 +58,13 @@
    <=3 秒生效、无孤儿残留。
 5. 事件顺序保证：hello 必为首行；done/进程退出后不再有事件。
 
-## 五、worker 对齐清单
+## 五、worker 迁移清单（落地时逐个对齐）
 
 | worker | 现状 | 对齐项 |
 |---|---|---|
 | training/train_worker.py | status/batch/epoch/done + stop | 补 hello 首行；status.frac 语义归一 |
 | engine/prune_worker.py | phase/error + 看门狗 | 补 hello、done（现以退出码收尾） |
-| 批量推理/预处理/导出/缺陷合成 | 进程内线程（未子进程化） | 逐类迁移子进程化 |
+| 批量推理/预处理/导出/缺陷合成 | 进程内线程（未子进程化） | 逐类迁移，逐项验证 |
 
 ## 六、会话态扩展（常驻推理 worker，2026-12-05）
 
@@ -76,8 +76,12 @@
 - 子 → 父（stdout 事件行）：`{"event": "result", "id", "ok", "data"| "error"}`
   与 `{"event": "progress", "id", "frac", "text", "done", "total"}`；id 与
   请求一一对应；
-- 读线程必须先于控制行读启动完成重型导入（Windows 下 PeekNamedPipe 轮询，避免阻塞读与 DataLoader spawn 握手互斥），
-  ；连续排队的 predict 只保留最新一条，其余立即回
+- 读线程必须先于控制行读启动完成重型导入（Windows 下 PeekNamedPipe 轮询，
+  重型导入先行完成）；连续排队的 predict 只保留最新一条，其余立即回
   `error={"type":"Superseded"}`；
 - 管道断开（父进程退出/关闭 stdin）即自行退出，不残留占用显存的子进程；
-- 一次性作业（`--review`）维持 hello/progress/done 标准事件集。
+- 一次性复盘作业（`--review`）事件集：`hello` / `progress` / `done` +
+  逐图 `review_image`（`data`=单图结果）与 `review_stats_row`（`data`=单图
+  匹配统计）。`done.metrics` 只带摘要（`stats` 不含 `per_image`/`dims`
+  逐检出数组），bridge 由逐图帧拼回 ReviewState——**禁止把全量结果塞进
+  单行 done**。
