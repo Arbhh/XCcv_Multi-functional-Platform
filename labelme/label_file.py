@@ -10,7 +10,8 @@ from loguru import logger
 from labelme import __version__
 from labelme import utils
 
-PIL.Image.MAX_IMAGE_PIXELS = None
+# 保留 Pillow 默认解压炸弹阈值（曾置 None 导致 GUI 进程全局关闭；标注
+# 平台打开的图片/JSON 属不可信输入，需在解码前拒绝超大位图）。
 
 
 @contextlib.contextmanager
@@ -187,7 +188,7 @@ class LabelFile(object):
             assert key not in data
             data[key] = value
         try:
-            # open 为本模块自定义包装（io.open+utf-8）；勿加 encoding 参数
+            # open 为本模块自定义包装（io.open+utf-8）；勿加 encoding 参数。
             with open(filename, "w") as f:
                 json.dump(data, f, ensure_ascii=False, indent=2)
             self.filename = filename

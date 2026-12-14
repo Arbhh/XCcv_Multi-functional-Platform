@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """AI 批量预标注：对文件夹逐图跑检测/分割模型 → labelme JSON。
 
 - 模型走 engine.models.registry.load_model 唯一入口（.pt/.engine；GPU 可用自动用）；

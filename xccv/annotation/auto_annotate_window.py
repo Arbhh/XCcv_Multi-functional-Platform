@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """AI 批量预标注窗口：选模型/文件夹 → 后台线程逐图预标注。
 
 入口：标注平台菜单「工具 → AI 批量预标注」（annotator_window 接线）。
@@ -7,13 +6,23 @@
 """
 
 import logging
+
 log = logging.getLogger(__name__)
 from pathlib import Path
 
-from PyQt5.QtCore import Qt, QThread, pyqtSignal
+from PyQt5.QtCore import QThread, pyqtSignal
 from PyQt5.QtWidgets import (
-    QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
-    QFormLayout, QHBoxLayout, QLabel, QLineEdit, QProgressBar, QPushButton,
+    QCheckBox,
+    QDialog,
+    QDialogButtonBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QProgressBar,
+    QPushButton,
     QVBoxLayout,
 )
 
@@ -77,7 +86,7 @@ class AutoAnnotateDialog(QDialog):
         self.conf_spin.setSingleStep(0.05)
         self.conf_spin.setValue(0.25)
         self.conf_spin.setMinimumWidth(120)
-        form.addRow("置信度", self.conf_spin)
+        form.addRow(tr("置信度"), self.conf_spin)
         self.iou_spin = QDoubleSpinBox()
         self.iou_spin.setRange(0.1, 0.9)
         self.iou_spin.setSingleStep(0.05)
@@ -101,7 +110,7 @@ class AutoAnnotateDialog(QDialog):
             _p = load_prefs()
             self.model_edit.setText(_p.get("aa_model") or "")
             self.folder_edit.setText(_p.get("aa_folder") or "")
-        except Exception:  # noqa: BLE001  偏好缺失不影响对话框
+        except Exception:
             log.warning("自动标注偏好读取失败", exc_info=True)
         v.addLayout(form)
 
@@ -154,7 +163,7 @@ class AutoAnnotateDialog(QDialog):
             from ..ui_widgets import save_prefs
 
             save_prefs({"aa_model": model_path, "aa_folder": folder})
-        except Exception:  # noqa: BLE001  记忆失败不影响运行
+        except Exception:
             log.warning("自动标注偏好保存失败", exc_info=True)
         self._thread = _AnnotateThread(dict(
             runner=auto_annotate.annotate_runner(),
@@ -172,6 +181,13 @@ class AutoAnnotateDialog(QDialog):
         if self._thread is not None:
             self._thread.cancel()
             self.status.setText(tr("取消中…（当前图完成后停止）"))
+
+    def closeEvent(self, ev):
+        # 窗口关闭即取消运行（docstring 既定口径——此前只有「取消运行」
+        # 按钮会 cancel，点 X 关窗后线程仍跑完整个文件夹）
+        if self._thread is not None:
+            self._thread.cancel()
+        super().closeEvent(ev)
 
     def _on_progress(self, done: int, total: int, name: str):
         self.bar.setValue(int(done * 100 / max(total, 1)))

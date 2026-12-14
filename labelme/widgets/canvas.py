@@ -79,6 +79,7 @@ class Canvas(QtWidgets.QWidget):
     zoomRequest = QtCore.pyqtSignal(int, QtCore.QPoint)
     scrollRequest = QtCore.pyqtSignal(int, int)
     newShape = QtCore.pyqtSignal()
+    brushFinalised = QtCore.pyqtSignal()   # 画笔塑形收尾（labelList 对齐钩子）
     selectionChanged = QtCore.pyqtSignal(list)
     shapeMoved = QtCore.pyqtSignal()
     drawingPolygon = QtCore.pyqtSignal(bool)
@@ -1758,6 +1759,10 @@ class Canvas(QtWidgets.QWidget):
         shape.points = list(main.points)
         shape.point_labels = [1] * len(shape.points)
         shape.close()
+        for s in extra:
+            # 挖除分裂出的连通域继承源标签——否则无标签不进 labelList，
+            # saveLabels 只序列化 labelList，分裂件保存即丢
+            s.label = shape.label
         return extra
 
     def _brush_finalise(self):
@@ -1798,10 +1803,16 @@ class Canvas(QtWidgets.QWidget):
                 new_shapes = self._mask_to_shapes(stroke & ~erase)
                 if new_shapes:
                     touched = True
+                    # 除最后一域（走既有 newShape 命名框）外，其余新
+                    # 连通域由应用侧按同笔画同标签继承补录
+                    self._brush_pending_new = new_shapes[:-1]
                     created_all += new_shapes
         if touched:
             self.shapes.extend(created_all)
             self.storeShapes()
+            # 先对齐 labelList（擦除消失域移除条目、继承标签件补录），
+            # 再走 newShape 命名框（只作用于最后一个新形状）
+            self.brushFinalised.emit()
             if created_all:
                 self.newShape.emit()
         if self.current is not None:
@@ -1809,6 +1820,12 @@ class Canvas(QtWidgets.QWidget):
             self.setHiding(False)
             self.drawingPolygon.emit(False)
         self.update()
+
+    def take_brush_pending_new(self):
+        """画笔一次塑形的其余新连通域（应用侧按首域命名继承）。"""
+        pending = getattr(self, "_brush_pending_new", [])
+        self._brush_pending_new = []
+        return pending
 
     def finalise(self):
         if self.current is None:

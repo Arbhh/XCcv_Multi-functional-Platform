@@ -264,6 +264,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.canvas.on_exit_drawing = self._exit_drawing_mode  # XCcv：退出标注走标准切换
         self.canvas.newShape.connect(self.newShape)
+        # 画笔塑形后画布↔labelList 对齐（擦除消失域移除条目、
+        # 带标签的新形状补录——否则既丢条目又丢标注）
+        self.canvas.brushFinalised.connect(self.syncLabelList)
         self.canvas.shapeMoved.connect(self.setDirty)
         self.canvas.selectionChanged.connect(self.shapeSelectionChanged)
         self.canvas.drawingPolygon.connect(self.toggleDrawingSensitive)
@@ -1129,7 +1132,16 @@ class MainWindow(QtWidgets.QMainWindow):
             if self.output_dir:
                 label_file_without_path = osp.basename(label_file)
                 label_file = osp.join(self.output_dir, label_file_without_path)
-            self.saveLabels(label_file)
+            try:
+                self.saveLabels(label_file)
+            except LabelFileError as e:
+                # 自动保存失败不静默——置 dirty 并提示（否则关闭时
+                # 不再询问保存，改动即丢）
+                self.dirty = True
+                self.actions.save.setEnabled(True)
+                self.statusBar().showMessage(
+                    self.tr("自动保存失败：{msg}（已标记未保存状态）").format(msg=e),
+                    8000)
             return
         self.dirty = True
         self.actions.save.setEnabled(True)
@@ -1489,11 +1501,18 @@ class MainWindow(QtWidgets.QMainWindow):
                     continue
                 cls = table.item(r, 1).text()
                 box = suspects[r][2]
-                from xccv.engine.dataset.base import Shape as _Shape
+                # 必须用 labelme Shape（engine 的 dataclass 无 paint/
+                # selected 属性，混入 canvas.shapes 下次绘制即
+                # AttributeError）且入 labelList（否则保存即丢）
+                from labelme.shape import Shape as _LShape
 
-                self.canvas.shapes.append(_Shape(
-                    label=str(cls), shape_type="rectangle",
-                    points=[[box[0], box[1]], [box[2], box[3]]]))
+                sh = _LShape(shape_type="rectangle")
+                sh.addPoint(QtCore.QPointF(float(box[0]), float(box[1])))
+                sh.addPoint(QtCore.QPointF(float(box[2]), float(box[3])))
+                sh.close()
+                sh.label = str(cls)
+                self.canvas.shapes.append(sh)
+                self.addLabel(sh)
                 added += 1
             if added:
                 self.setDirty(True)
@@ -1614,11 +1633,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 except Exception:  # noqa: BLE001
                     pass
             self.canvas.shapes.append(sh)
-            if self.uniqLabelList.findItemByLabel(sh.label) is None:
-                _item = self.uniqLabelList.createItemFromLabel(sh.label)
-                self.uniqLabelList.addItem(_item)
-                self.uniqLabelList.setItemLabel(
-                    _item, sh.label, self._get_rgb_by_label(sh.label))
+            # 必须入 labelList——saveLabels 只序列化 labelList，
+            # 只进 canvas.shapes 的 AI 结果保存即丢（评审 P1）
+            self.addLabel(sh)
             added += 1
         self.setDirty()
         self.canvas.update()
@@ -2199,6 +2216,18 @@ class MainWindow(QtWidgets.QMainWindow):
             item = self.labelList.findItemByShape(shape)
             self.labelList.removeItem(item)
 
+    def syncLabelList(self):
+        """画笔塑形后画布↔labelList 对齐：擦除消失的形状移除条目，
+        带标签的新形状（挖除分裂件等）补录——saveLabels 只序列化
+        labelList，不对齐则既丢条目又丢标注。"""
+        for i in range(self.labelList.count() - 1, -1, -1):
+            item = self.labelList.item(i)
+            if item.shape() not in self.canvas.shapes:
+                self.labelList.removeItem(item)
+        for sh in self.canvas.shapes:
+            if sh.label and self.labelList.findItemByShape(sh) is None:
+                self.addLabel(sh)
+
     def loadShapes(self, shapes, replace=True):
         self._noSelectionSlot = True
         for shape in shapes:
@@ -2486,6 +2515,14 @@ class MainWindow(QtWidgets.QMainWindow):
             shape.group_id = group_id
             shape.description = description
             self.addLabel(shape)
+            # 画笔一次塑形的其余新连通域继承同标签补列表（同笔画按
+            # 同缺陷处理；逐域独立弹框过重）
+            for s in self.canvas.take_brush_pending_new():
+                s.label = text
+                s.flags = flags
+                s.group_id = group_id
+                s.description = description
+                self.addLabel(s)
             self.actions.editMode.setEnabled(True)
             self.actions.undoLastPoint.setEnabled(False)
             self.actions.undo.setEnabled(True)

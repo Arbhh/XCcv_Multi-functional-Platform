@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """AI 智能标注引擎：SAM2 / MobileSAM 经 ultralytics 预测器直连。
 
 选型（GPU 环境已到位，onnxruntime 仅 CPU EP——改为 ultralytics 原生
@@ -25,7 +24,7 @@ SAM 预测器，编码走 GPU/CPU 均可，与训练/推理共用同一依赖，
 线程纪律：编码/解码在【工作线程】执行（画布悬停预览由 QTimer 节流 + 后台线程；
 批量预标注走 QThread）——同一 predictor 并发调用不安全，加 threading.Lock。
 
-推理承载迁移：_backend_mode() 路由——壳层无 torch 时全部推理
+推理承载（引擎子进程）：_backend_mode() 路由——壳层无 torch 时全部推理
 经 xccv.annotation.sam_worker（引擎子进程，jobs 托管），本模块保留的
 引擎类同时是 worker 侧实现与 direct（进程内）基准路径；osam 形状契约
 与对外函数签名零变化。
@@ -244,7 +243,7 @@ def _hook_notify(text: str, frac=None) -> None:
         return
     try:
         fn(text, frac)
-    except Exception:  # noqa: BLE001  进度回调异常不影响下载主流程
+    except Exception:
         log.warning("下载进度回调异常", exc_info=True)
 
 
@@ -847,8 +846,7 @@ def _ensure_sam_files(m: dict, notify=None) -> None:
     不阻塞其余档位）。"""
     files = [m["file"]] + ([m["file2"]] if m.get("file2") else [])
     try:
-        from ..engine.weights.ensure_family_weights import (
-            ensure_sam_missing_files)
+        from ..engine.weights.ensure_family_weights import ensure_sam_missing_files
 
         ensure_sam_missing_files(files, notify or _hook_notify)
     except Exception:
@@ -943,8 +941,7 @@ def decode_points(name: str, image_bgr: np.ndarray, points, labels,
 def generate(request: GenerateRequest) -> GenerateResponse:
     """canvas._update_shape_with_sam：`osam.apis.generate(request)`。"""
     if _backend_mode() == "worker":
-        from .sam_session import annotation_from_payload, remote_encode_image, \
-            sam_session
+        from .sam_session import annotation_from_payload, remote_encode_image, sam_session
 
         ses = sam_session()
         emb = request.image_embedding
