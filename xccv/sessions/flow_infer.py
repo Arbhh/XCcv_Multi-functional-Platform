@@ -64,12 +64,18 @@ def _unpack_masks(items) -> list | None:
 
 
 def _same_path(a: str, b: str) -> bool:
-    """权重路径等同判定（分隔符/大小写归一；worker 回传的是 Path 归一后的串）。"""
+    """权重路径等同判定（分隔符/大小写归一；worker 回传的是 Path 归一后的串）。
+
+    归一不依赖平台语义：os.path.normcase 只在 Windows 生效，Linux/CI 上
+    原样返回会让分隔符差异被误判为换模型——这里显式统一分隔符与小写，
+    Windows 与非 Windows 行为一致。
+    """
     import os
 
     try:
-        return os.path.normcase(os.path.normpath(str(a))) == \
-            os.path.normcase(os.path.normpath(str(b)))
+        na = os.path.normpath(str(a)).replace("\\", "/").lower()
+        nb = os.path.normpath(str(b)).replace("\\", "/").lower()
+        return na == nb
     except (TypeError, ValueError):
         return str(a) == str(b)
 
