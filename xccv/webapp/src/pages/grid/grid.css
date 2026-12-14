@@ -1,0 +1,245 @@
+/* 数据网格 / 实验对比（对齐 Qt training_data_grid.png 与 training_compare.png）。 */
+
+.grid-panel {
+  min-height: 100%;
+  padding: 14px 16px;
+  background: var(--xc-surface);
+}
+
+.grid-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--xc-divider);
+}
+
+.grid-toolbar > * + * {
+  margin-left: 12px;
+}
+
+.grid-title {
+  margin: 0 12px 0 0;
+  font-size: var(--xc-fs-page-title);
+}
+
+.grid-field-label,
+.grid-counter,
+.grid-hint {
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-2);
+}
+
+.grid-counter {
+  font-weight: 600;
+  color: var(--xc-text-1);
+}
+
+.grid-hint {
+  margin: 8px 0 12px;
+}
+
+.grid-scroll {
+  max-height: calc(100vh - 160px);
+  overflow: auto;
+  padding-right: 6px;
+}
+
+.grid-items {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(140px, 1fr));
+  grid-gap: 16px 12px;
+  align-items: start;
+}
+
+.grid-thumb {
+  position: relative;
+  padding: 4px;
+  background: var(--xc-card);
+  border: 2px solid var(--xc-border);
+  border-radius: var(--xc-r-input);
+  cursor: pointer;
+}
+
+.grid-thumb:hover {
+  border-color: var(--xc-primary);
+}
+
+.grid-state-labeled {
+  border-color: #4c8bf5;
+}
+
+.grid-state-clean {
+  border-color: #2fbf71;
+}
+
+.grid-state-unlabeled {
+  border-color: var(--xc-text-3);
+}
+
+.grid-thumb-img {
+  height: 104px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--xc-readonly-bg);
+  border-radius: 4px;
+}
+
+.grid-thumb-img img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.grid-thumb-loading {
+  color: var(--xc-text-3);
+  font-size: var(--xc-fs-hint);
+}
+
+.grid-thumb-name {
+  padding: 3px 1px 0;
+  font-size: 13px;
+  color: var(--xc-primary-deep);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.grid-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 0 5px;
+  font-size: 12px;
+  color: var(--xc-text-1);
+  background: rgba(255, 255, 255, 0.86);
+  border-radius: 4px;
+}
+
+.grid-empty {
+  padding: 40px 0;
+  text-align: center;
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-3);
+}
+
+/* ---------- 实验对比 ---------- */
+.grid-compare {
+  min-height: 100%;
+  padding: 16px 20px 28px;
+  background: var(--xc-surface);
+}
+
+.grid-compare-head h1 {
+  margin: 0;
+  font-size: var(--xc-fs-page-title);
+}
+
+.grid-compare-legend {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.grid-legend-item {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 18px;
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-2);
+}
+
+.grid-legend-item i {
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+  border-radius: 2px;
+}
+
+.grid-compare-warning {
+  margin-top: 12px;
+  padding: 8px 12px;
+  background: var(--xc-warn-tint);
+  border: 1px solid var(--xc-warn);
+  border-radius: var(--xc-r-input);
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-warn-deep);
+}
+
+.grid-compare-scroll {
+  max-height: calc(100vh - 150px);
+  overflow: auto;
+  padding-right: 8px;
+}
+
+.grid-compare-block {
+  margin: 16px 0 0;
+  padding: 14px 16px 16px;
+  background: var(--xc-panel);
+  border: 1px solid var(--xc-border);
+  border-radius: var(--xc-r-panel);
+}
+
+.grid-compare-block legend {
+  padding: 0 8px;
+  font-size: var(--xc-fs-group);
+  font-weight: 600;
+  color: var(--xc-primary-deep);
+}
+
+.grid-compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--xc-fs-hint);
+}
+
+.grid-compare-table th,
+.grid-compare-table td {
+  padding: 7px 10px;
+  text-align: left;
+  border: 1px solid var(--xc-border);
+  color: var(--xc-text-2);
+}
+
+.grid-compare-table th {
+  background: var(--xc-primary-tint);
+  color: var(--xc-text-1);
+  font-weight: 600;
+}
+
+.grid-compare-table td:first-child {
+  width: 180px;
+  color: var(--xc-text-1);
+}
+
+/* 参数/指标行自动换行：长值（路径/算子列表）换行展示，
+   避免把其他训练记录的行挤出可视区 */
+.grid-compare-table td {
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.grid-compare-table .grid-diff-row td {
+  background: var(--xc-primary-tint);
+  color: var(--xc-primary-deep);
+}
+
+.grid-cm-row {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.grid-cm-cell {
+  flex: 1 1 380px;
+  min-width: 320px;
+  padding: 8px;
+}
+
+.grid-cm-cell h3 {
+  margin: 0 0 6px;
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-2);
+}

@@ -1,0 +1,892 @@
+/* 训练平台页样式：对齐 testing.css 的 panel/toolbar 语言与 Qt 训练窗布局。 */
+
+.training-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.training-toolbar {
+  display: flex;
+  align-items: center;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--xc-border);
+  flex: 0 0 auto;
+}
+
+/* Chromium 83 不支持 flex gap（84+）——间距一律用 margin 表达 */
+.training-toolbar > * + * {
+  margin-left: 12px;
+}
+
+.training-toolbar-spring {
+  flex: 1;
+}
+
+.preflight-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.preflight-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: 6px;
+  background: #f5f8fc;
+  color: #25406b;
+}
+
+.preflight-list li.warn {
+  background: #fff7ed;
+  color: #9a3412;
+}
+
+/* 对比所选（Ctrl/⌘+点击）勾选态：对齐 Qt ExtendedSelection 的视觉反馈 */
+.run-item.compare-sel {
+  outline: 1px solid #11809c;
+  outline-offset: -1px;
+  background: rgba(17, 128, 156, 0.08);
+}
+
+/* 桥状态徽章与右侧按钮保持呼吸间距（避免离新建项目太近） */
+.training-toolbar .bridge-status-dot {
+  margin-right: 10px;
+}
+
+.training-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+}
+
+/* ---- 项目卡片墙（对齐 Qt 项目列表：卡片 340×160 形态；列数随窗口
+ * 宽度自适应铺满，不锁三列） ---- */
+.project-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px;
+}
+
+.project-card {
+  border: 1px solid var(--xc-border);
+  border-radius: 10px;
+  padding: 12px 16px 10px;
+  min-height: 150px;
+  cursor: pointer;
+  background: var(--xc-surface);
+  transition: box-shadow 0.15s, border-color 0.15s;
+  display: flex;
+  flex-direction: column;
+}
+
+.project-card:hover {
+  border-color: var(--xc-accent, #11809c);
+  box-shadow: 0 2px 10px rgba(17, 128, 156, 0.12);
+}
+
+.project-card-head {
+  display: flex;
+  align-items: center;
+}
+
+.project-card-head > * + * {
+  margin-left: 8px;
+}
+
+.card-task-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: #e8f1f8;
+  object-fit: contain;
+  padding: 3px;
+  flex: 0 0 auto;
+}
+
+.project-card-name {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--xc-text-1);
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 任务徽章色分类（对齐 Qt _TASK_BADGES：badgeDet 橙 / badgeSeg 绿 / 默认浅蓝） */
+.badge {
+  font-size: 12px;
+  padding: 1px 10px;
+  border-radius: 4px;
+}
+
+.badge-detection, .badge-anomaly {
+  background: #fdf1e3 !important;
+  color: #e8853d !important;
+  font-weight: 600;
+}
+
+.badge-segmentation {
+  background: #e6f4ea !important;
+  color: #2e8b57 !important;
+  font-weight: 600;
+}
+
+.badge-classification, .badge-ocr, .badge-other {
+  background: #e3f0fa !important;
+  color: #11809c !important;
+  font-weight: 600;
+}
+
+.project-card-line {
+  font-size: 12px;
+  color: var(--xc-text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 3px;
+}
+
+.project-card-foot {
+  margin-top: auto;
+  padding-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.card-open-hint {
+  color: var(--xc-accent, #11809c);
+}
+
+.link-danger {
+  color: #e45756 !important;
+}
+
+/* ---- 项目窗 ---- */
+.project-head {
+  display: flex;
+  align-items: center;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--xc-border);
+  flex: 0 0 auto;
+}
+
+.project-head > * + * {
+  margin-left: 12px;
+}
+
+/* 桥状态徽章与右侧页签保持呼吸间距（与列表窗工具条同一口径） */
+.project-head .bridge-status-dot {
+  margin-right: 10px;
+}
+
+.project-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--xc-text-1);
+  /* 窄窗让位页签：超长项目名省略号，不把「训练可视化」页签挤出裁切 */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 图表元素筛选行（紧凑按钮触发，面板见 series-picker-panel） */
+.chart-picker-row {
+  display: flex;
+  align-items: center;
+  margin: 0 0 8px;
+}
+
+/* 曲线元素筛选面板（对齐测试平台「筛选指标」：全选 + 逐项勾选白底浮层） */
+.series-picker-panel {
+  background: var(--xc-surface);
+  border: 1px solid var(--xc-border);
+  border-radius: 8px;
+  box-shadow: 0 6px 16px rgba(15, 35, 70, 0.16);
+  padding: 10px 12px;
+  min-width: 170px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.series-picker-panel .series-picker-list {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.35);
+}
+
+.series-picker-panel .ant-checkbox-wrapper {
+  display: flex;
+  align-items: center;
+  padding: 3px 0;
+}
+
+/* ---- Qt 分组框语言（fieldset/legend） ---- */
+/* min-width:0 必须显式声明：fieldset 的 UA 规则 min-inline-size:min-content
+   会以内容里 uPlot 的显式画布宽为地板，窗口收缩时整块内容永不缩 */
+.qt-group {
+  min-width: 0;
+  border: 1px solid var(--xc-border);
+  border-radius: 8px;
+  background: var(--xc-surface);
+  padding: 12px 16px;
+  margin: 0 0 14px;
+}
+
+.qt-group > legend {
+  font-size: 13px;
+  font-weight: 700;
+  color: #11809c;
+  padding: 0 6px;
+}
+
+/* 表单为「一行一字段」结构（Qt QFormLayout 同构）：qt-row 一行可并排
+ * 1~2 个 qt-field（标签+控件）；此前 4 列 grid auto-flow 会把三件组
+ * （标签/输入/浏览）错流成值在左标签在右的乱序——此前布局根因。 */
+.qt-form {
+  display: flex;
+  flex-direction: column;
+}
+
+.qt-form > * + * {
+  margin-top: 10px;
+}
+
+.qt-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.qt-row > * + * {
+  margin-left: 28px;
+}
+
+.qt-field {
+  display: flex;
+  align-items: center;
+  flex: 1 1 340px;
+  min-width: 280px;
+  max-width: 560px;
+}
+
+.qt-field > * + * {
+  margin-left: 10px;
+}
+
+.qt-field > .ant-select,
+.qt-field > .ant-input-number,
+.qt-field > .quick-spin {
+  flex: 1 1 150px;
+  min-width: 120px;
+  max-width: 300px;
+}
+
+.qt-field > input.qt-path {
+  flex: 1 1 220px;
+  min-width: 160px;
+}
+
+.qt-field > .readonly-text,
+.qt-field > .accent-hint {
+  flex: 0 1 auto;
+}
+
+.qt-form > label, .qt-label {
+  color: var(--xc-text-2);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.qt-check-row {
+  display: flex;
+  align-items: center;
+  min-height: 26px;
+}
+
+.qt-path {
+  border: 1px solid var(--xc-border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--xc-text-1);
+  background: var(--xc-surface);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.readonly-text, .accent-hint {
+  font-size: 13px;
+  color: #11809c;
+}
+
+.split-warn {
+  color: #e45756;
+  font-size: 12px;
+}
+
+/* ---- 模式行/预设卡 ---- */
+.params-mode-row {
+  display: flex;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.params-mode-row > * + * {
+  margin-left: 10px;
+}
+
+/* 智能推荐配置靠模式行右端（恢复默认仅专家模式出现） */
+.params-mode-row .params-spring {
+  flex: 1;
+}
+
+.preset-cards {
+  display: flex;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.preset-cards > * + * {
+  margin-left: 12px;
+}
+
+.preset-card {
+  width: 216px;
+  min-height: 92px;
+  border: 1.5px solid;
+  border-radius: 10px;
+  background: var(--xc-surface);
+  cursor: pointer;
+  text-align: left;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+}
+
+.preset-card b {
+  font-size: 15px;
+  margin-bottom: 6px;
+}
+
+.preset-card span {
+  font-size: 12px;
+  color: var(--xc-text-2);
+  white-space: pre-line;
+}
+
+.recommend-note {
+  font-size: 12px;
+  color: #b25e1a;
+  background: #fdf6ec;
+  border: 1px solid #f0dcc0;
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin-bottom: 10px;
+  white-space: pre-wrap;
+}
+
+/* ---- 增强策略 ---- */
+.aug-grid {
+  display: flex;
+  flex-direction: column;
+}
+
+.aug-grid > * + * {
+  margin-top: 6px;
+}
+
+.aug-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-height: 28px;
+}
+
+.aug-row > * + * {
+  margin-left: 10px;
+}
+
+.aug-row .ant-checkbox-wrapper {
+  min-width: 200px;
+}
+
+.aug-param {
+  display: inline-flex;
+  align-items: center;
+}
+
+.aug-param > * + * {
+  margin-left: 4px;
+}
+
+.aug-pk {
+  font-size: 11px;
+  color: var(--xc-text-2);
+}
+
+.aug-actions {
+  display: flex;
+  margin-top: 10px;
+}
+
+.aug-actions > * + * {
+  margin-left: 10px;
+}
+
+.aug-preview {
+  margin-top: 10px;
+  border: 1px solid #d7e2f0;
+  border-radius: 8px;
+  background: #f8fbff;
+  padding: 10px;
+  text-align: center;
+}
+
+.aug-preview img {
+  max-width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+}
+
+.aug-preview-empty {
+  color: var(--xc-text-2);
+  font-size: 13px;
+  min-height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ---- 数据集可视化 ---- */
+.stats-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.stats-head > * + * {
+  margin-left: 10px;
+}
+
+.dataset-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 12px;
+}
+
+/* ---- 训练可视化页（左记录面板 + 右详情） ---- */
+.train-page {
+  display: flex;
+  align-items: stretch;
+  min-height: 0;
+  flex: 1;
+}
+
+.train-page > * + * {
+  margin-left: 14px;
+}
+
+.run-panel {
+  width: 280px;
+  flex: 0 0 auto;
+  border: 1px solid var(--xc-border);
+  border-radius: 8px;
+  background: var(--xc-surface);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 140px);
+  overflow: auto;
+}
+
+.run-panel > * + * {
+  margin-top: 10px;
+}
+
+.run-panel-title {
+  font-weight: 700;
+  color: #11809c;
+  font-size: 14px;
+}
+
+.run-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.run-list > * + * {
+  margin-top: 6px;
+}
+
+.run-item {
+  display: flex;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.run-item .run-dot {
+  margin-right: 8px;
+}
+
+.run-item > div {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-item:hover, .run-item.active {
+  background: rgba(17, 128, 156, 0.08);
+}
+
+.run-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-top: 5px;
+  flex: 0 0 auto;
+}
+
+.train-detail {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  max-height: calc(100vh - 140px);
+  padding-right: 4px;
+}
+
+.train-detail-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.train-detail-head > * + * {
+  margin-left: 10px;
+}
+
+.train-detail-head b {
+  font-size: 15px;
+  color: var(--xc-text-1);
+}
+
+.progress-meta {
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--xc-text-2);
+  margin-bottom: 10px;
+}
+
+.progress-meta > * + * {
+  margin-left: 18px;
+}
+
+.progress-meta b {
+  color: var(--xc-text-1);
+  font-weight: 600;
+}
+
+.train-progress {
+  display: flex;
+  align-items: center;
+}
+
+.train-progress > * + * {
+  margin-left: 12px;
+}
+
+.progress-track {
+  flex: 1;
+  height: 20px;
+  border-radius: 6px;
+  background: #edf2f7;
+  overflow: hidden;
+}
+
+.progress-chunk {
+  height: 100%;
+  background: #5ec6dd;
+  border-radius: 6px;
+  transition: width 0.3s;
+}
+
+.progress-text {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--xc-text-1);
+  white-space: nowrap;
+}
+
+/* ---- 训练曲线（Qt _PagePlot 1:1：图内标题/左上图例/竖虚线准星/跟随标签） ---- */
+.train-chart {
+  width: 100%;
+  position: relative;
+  margin-bottom: 6px;
+}
+
+/* uPlot 内建图例已隐藏；自绘图例固定图区左上（Qt place_legend） */
+.train-chart .chart-legend {
+  position: absolute;
+  top: 34px;
+  left: 46px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+  background: rgba(255, 255, 255, 0.85);
+  border-radius: 4px;
+  padding: 3px 8px;
+}
+
+.train-chart .chart-legend span + span {
+  margin-top: 3px;
+}
+
+.train-chart .chart-legend span {
+  font-size: 12px;
+  color: var(--xc-text-1);
+  display: inline-flex;
+  align-items: center;
+}
+
+.train-chart .chart-legend i {
+  width: 14px;
+  height: 0;
+  border-top: 3px solid;
+  margin-right: 6px;
+}
+
+/* 悬停跟随数值标签（Qt _PlotHover TextItem：视图顶部、光标半区另一侧） */
+.train-chart .chart-tip {
+  position: absolute;
+  top: 32px;
+  z-index: 4;
+  pointer-events: none;
+  white-space: pre;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid var(--xc-border);
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--xc-text-1);
+}
+
+/* 准星线仅竖向且为虚线（Qt InfiniteLine DashLine；uPlot 默认实线十字） */
+.train-chart .u-cursor-x {
+  width: 0;
+  border-left: 1px dashed #94a3b8;
+  background: none;
+}
+
+.train-chart .u-cursor-y {
+  display: none;
+}
+
+/* 图内标题（Qt pi.setTitle：12pt 加粗居中） */
+.train-chart .u-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #1f2937;
+}
+
+.final-metrics {
+  margin-top: 10px;
+  font-weight: 700;
+  color: #11809c;
+  font-size: 13px;
+  word-break: break-all;
+}
+
+.echo-table {
+  font-size: 12px;
+}
+
+.echo-row {
+  display: flex;
+  padding: 3px 0;
+  border-bottom: 1px dashed rgba(148, 163, 184, 0.25);
+}
+
+.echo-row .k {
+  margin-right: 12px;
+}
+
+.echo-row .k {
+  width: 120px;
+  flex: 0 0 auto;
+  color: var(--xc-text-2);
+}
+
+.echo-row .v {
+  color: var(--xc-text-1);
+  word-break: break-all;
+}
+
+.train-actions {
+  display: flex;
+  margin-top: 14px;
+}
+
+.train-actions > * + * {
+  margin-left: 10px;
+}
+
+.train-actions.end {
+  justify-content: flex-end;
+}
+
+.quick-spin {
+  display: inline-flex;
+  align-items: center;
+}
+
+.quick-spin > * + * {
+  margin-left: 6px;
+}
+
+.quick-spin i {
+  font-style: normal;
+  color: var(--xc-text-2);
+  font-size: 12px;
+}
+
+/* ---- 数据体检报告（Qt HealthReportDialog report 模式同构） ---- */
+.health-loading {
+  display: flex;
+  align-items: center;
+  padding: 24px 4px;
+  color: var(--xc-text-2);
+  font-size: 13px;
+}
+
+.health-loading > * + * {
+  margin-left: 10px;
+}
+
+.health-chips {
+  display: flex;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.health-chips > * + * {
+  margin-left: 18px;
+}
+
+.health-chips .warn {
+  color: #e8853d;
+}
+
+.health-chips .info {
+  color: #11809c;
+}
+
+.health-rows {
+  display: flex;
+  flex-direction: column;
+  margin-top: 10px;
+  max-height: 46vh;
+  overflow: auto;
+}
+
+.health-rows > * + * {
+  margin-top: 8px;
+}
+
+.health-row {
+  background: #ffffff;
+  border: 1px solid #e3ebf5;
+  border-left: 3px solid #11809c;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.health-row.warn {
+  border-left-color: #e8853d;
+}
+
+.health-row .cap b {
+  margin-right: 8px;
+}
+
+.health-row .cap b.warn {
+  color: #e8853d;
+}
+
+.health-row .cap b.info {
+  color: #11809c;
+}
+
+.health-row .detail {
+  color: var(--xc-text-2);
+  margin-top: 3px;
+}
+
+.health-row .suggest {
+  color: #11809c;
+  margin-top: 3px;
+}
+
+/* 开发者选项弹窗（Qt DevOptionsDialog 同构；字段行复用 qt-field） */
+.dev-form .qt-field {
+  flex: 1 1 100%;
+  max-width: none;
+}
+
+.dev-form .qt-field > .ant-input-number {
+  max-width: 180px;
+}
+
+.panel-hint {
+  font-size: 12px;
+  color: var(--xc-text-2);
+}
+
+.info-page {
+  padding: 14px 16px;
+  overflow: auto;
+  height: 100%;
+}
+
+/* 资产统计：顶点数直方图占两列（桶标签多、窄格里刻度拥挤），
+   摘要卡同行补位并整行对齐——原摘要行是独立 grid 项，会漂到隔壁图表列 */
+.dataset-chart-quality { grid-column: span 2; }
+.dataset-quality-note {
+  grid-column: span 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #d7e2f0;
+  border-radius: 8px;
+  background: #f8fbff;
+  color: #5a6b82;
+  font-size: 12px;
+  padding: 12px 14px;
+  text-align: center;
+}
+.dataset-quality-note-title {
+  color: #25406b;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}

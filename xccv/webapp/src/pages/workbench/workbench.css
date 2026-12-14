@@ -1,0 +1,250 @@
+/*
+ * 传统算子工作台页样式（对齐 Qt workbench.OperatorWorkbench 三区布局）：
+ * 左 340 算子库 / 中 自适应 单算子试跑 + 运行预览 / 右 320 组合测试 + 运行日志。
+ * 骨架类（.panel/.btn-row/.form-grid）复用 testing.css 的 QGroupBox 口径；
+ * 间距纪律：flex 容器不用 gap（Chromium 83），一律相邻兄弟 margin。
+ */
+
+/* 页面根高度由 shellHeight.ts 量测父容器写内联 px（height:100% 在
+ * 无显式高的滚动容器里解析失败，会回退 auto 被内容撑长整页滚动）。 */
+.wb-page {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  padding: var(--xc-gap-m);
+}
+
+.wb-page > * + * {
+  margin-left: var(--xc-gap-m);
+}
+
+.wb-left {
+  flex: none;
+  width: 340px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.wb-left > * + * {
+  margin-top: 10px;
+}
+
+.wb-center {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.wb-center > * + * {
+  margin-top: 10px;
+}
+
+.wb-right {
+  flex: none;
+  width: 320px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.wb-right > * + * {
+  margin-top: 10px;
+}
+
+.wb-op-list {
+  flex: 1;
+  min-height: 140px;
+  overflow: auto;
+  border: 1px solid var(--xc-border);
+  border-radius: var(--xc-r-list);
+  background: var(--xc-panel);
+}
+
+/* 算子列表行：QListWidgetItem 同款（悬停浅底、选中浅青底） */
+.wb-op-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  border: none;
+  background: none;
+  color: var(--xc-text-1);
+  font: inherit;
+  font-size: var(--xc-fs-hint);
+  text-align: left;
+  cursor: default;
+  padding: 3px 8px;
+}
+
+.wb-op-item:hover {
+  background: var(--xc-list-hover);
+}
+
+.wb-op-item-on,
+.wb-op-item-on:hover {
+  background: var(--xc-primary-tint);
+  color: var(--xc-primary-deep);
+}
+
+.wb-op-cat {
+  margin-left: auto;
+  color: var(--xc-text-2);
+  font-size: var(--xc-fs-hint);
+}
+
+.wb-detail {
+  max-height: 170px;   /* 对齐 Qt workbench.py detail_box.setMaximumHeight(170) */
+  overflow: auto;
+  font-size: var(--xc-fs-hint);
+  line-height: 1.6;
+  color: var(--xc-text-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.wb-form {
+  display: grid;
+  grid-template-columns: 128px 1fr;
+  gap: 8px;
+  align-items: center;
+}
+
+.wb-form > label {
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-2);
+  word-break: break-all;
+}
+
+.wb-preview-stage {
+  flex: 1;
+  min-height: 200px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  background: var(--xc-canvas);
+  border: 1px solid var(--xc-border);
+  border-radius: 10px;
+}
+
+.wb-preview-stage img {
+  max-width: 100%;
+  max-height: 420px;
+  object-fit: contain;
+}
+
+.wb-preview-note {
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-2);
+  line-height: 1.5;
+}
+
+/* 自定义算子编辑器（四页签；对齐 Qt OperatorEditorDialog 860×620） */
+.wb-op-editor-form {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 0;
+}
+
+.wb-op-editor-form label {
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-2);
+}
+
+.wb-op-editor-form .panel-hint,
+.wb-op-editor-form > span {
+  grid-column: 1 / -1;
+}
+
+.wb-op-editor-table {
+  padding: 4px 0;
+}
+
+.wb-op-editor-table > strong {
+  display: block;
+  margin: 8px 0 4px;
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-2);
+}
+
+.wb-op-editor-row {
+  display: flex;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.wb-op-editor-row > * + * {
+  margin-left: 8px;
+}
+
+.wb-op-editor-row > .ant-input,
+.wb-op-editor-row > .ant-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.wb-chain-list {
+  flex: 1;
+  min-height: 110px;
+  overflow: auto;
+  border: 1px solid var(--xc-border);
+  border-radius: var(--xc-r-list);
+  background: var(--xc-panel);
+}
+
+.wb-chain-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  border: none;
+  background: none;
+  color: var(--xc-text-1);
+  font: inherit;
+  font-size: var(--xc-fs-hint);
+  text-align: left;
+  cursor: default;
+  padding: 3px 8px;
+}
+
+.wb-chain-row:hover {
+  background: var(--xc-list-hover);
+}
+
+.wb-chain-row-on,
+.wb-chain-row-on:hover {
+  background: var(--xc-primary-tint);
+  color: var(--xc-primary-deep);
+}
+
+.wb-chain-idx {
+  flex: none;
+  color: var(--xc-text-2);
+  margin-right: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-log {
+  flex: 1;
+  min-height: 140px;
+  overflow: auto;
+  border: 1px solid var(--xc-border);
+  border-radius: var(--xc-r-list);
+  background: var(--xc-panel);
+  padding: 6px 8px;
+  font-size: var(--xc-fs-hint);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--xc-text-2);
+}
+
+.wb-log-err {
+  color: var(--xc-danger);
+}

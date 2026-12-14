@@ -1,0 +1,36 @@
+[
+  {"file": "App.tsx", "text": "使用文档_EN.md"},
+  {"file": "App.tsx", "text": "使用文档.md"},
+
+  {"file": "bridge/commands.ts", "text": "目录有而前端未声明："},
+  {"file": "bridge/commands.ts", "text": "前端声明而目录没有："},
+
+  {"file": "bridge/contracts.ts", "text": "未判"},
+  {"file": "bridge/contracts.ts", "text": "正常"},
+  {"file": "bridge/contracts.ts", "text": "漏检"},
+  {"file": "bridge/contracts.ts", "text": "过检"},
+  {"file": "bridge/contracts.ts", "text": "存疑"},
+  {"file": "bridge/contracts.ts", "text": "一致"},
+  {"file": "bridge/contracts.ts", "text": "A优"},
+  {"file": "bridge/contracts.ts", "text": "B优"},
+  {"file": "bridge/contracts.ts", "text": "未评估"},
+
+  {"file": "pages/testing/BatchDialog.tsx", "text": "/检出结果"},
+  {"file": "pages/testing/BatchDialog.tsx", "text": "/可视化"},
+
+  {"file": "pages/types.ts", "text": "测试平台批"},
+  {"file": "pages/types.ts", "text": "训练与工具批"},
+  {"file": "pages/types.ts", "text": "标注批"},
+  {"file": "pages/types.ts", "text": "壳集成批"},
+
+  {"file": "pages/annotate/index.ts"},
+  {"file": "pages/dashboard/index.ts"},
+  {"file": "pages/defectgen/index.ts"},
+  {"file": "pages/deploy/index.ts"},
+  {"file": "pages/flow/index.ts"},
+  {"file": "pages/modeltools/index.ts"},
+  {"file": "pages/settings/index.ts"},
+  {"file": "pages/testing/index.ts"},
+  {"file": "pages/training/index.ts"},
+  {"file": "pages/workbench/index.ts"}
+]

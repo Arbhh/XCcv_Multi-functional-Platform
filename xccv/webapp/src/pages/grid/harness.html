@@ -1,0 +1,16 @@
+﻿<!doctype html>
+<!-- 仅用于 E2E 直接渲染对比视图命名导出组件（训练域尚未挂载这两个面板）。
+     逻辑在 harness-main.ts：内联模块脚本会走 vite html-proxy（当前 dev 实例
+     对 /src 下嵌套 html 的 proxy 注册不可靠，报 "No matching HTML proxy
+     module found"），外链模块请求不经 html-proxy。 -->
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>grid harness</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/pages/grid/harness-main.ts"></script>
+  </body>
+</html>

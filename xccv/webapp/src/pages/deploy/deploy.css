@@ -1,0 +1,330 @@
+/* 部署平台：卡片墙 / 推理服务 / 模型加载 / C# 测试（对齐 Qt 截图与 Token）。 */
+
+.deploy-page {
+  min-height: 100%;
+  padding: 24px 28px 32px;
+  background: var(--xc-surface);
+}
+
+.deploy-view-head {
+  padding: 0 0 14px;
+  border-bottom: 1px solid var(--xc-divider);
+}
+
+.deploy-view-head h1 {
+  margin: 0;
+  font-size: var(--xc-fs-page-title);
+  font-weight: 600;
+  color: var(--xc-text-1);
+}
+
+.deploy-view-head p {
+  margin: 6px 0 0;
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-2);
+}
+
+.deploy-back {
+  margin-bottom: 12px;
+}
+
+/* ---------- 首页卡片墙 ---------- */
+/* 三卡随内容区自适应（固定 360px×3+gaps=1116px 超 1280×780
+   壳内内容区 1024px，实测 scroll 1116>client 1024 触发横向滚动条、
+   第三卡被截；minmax(0,1fr) 让列收缩到可用宽，卡片内部再自适应） */
+.deploy-card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-gap: 18px;
+  align-items: stretch;
+  margin-top: 26px;
+}
+
+.deploy-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  height: 178px;
+  padding: 18px 20px;
+  background: var(--xc-card);
+  border: 1px solid var(--xc-border);
+  border-radius: var(--xc-r-card);
+  box-shadow: 0 2px 8px rgba(17, 128, 156, 0.05);
+  cursor: pointer;
+  transition: border-color 0.15s, transform 0.15s;
+}
+
+.deploy-card:hover {
+  border-color: var(--card-color);
+  transform: translateY(-2px);
+}
+
+.deploy-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 4px;
+  border-radius: var(--xc-r-card) var(--xc-r-card) 0 0;
+  background: linear-gradient(90deg, var(--card-color), var(--xc-primary));
+}
+
+.deploy-card-head {
+  display: flex;
+  align-items: center;
+}
+
+.deploy-card-icon {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+  margin-right: 12px;
+  flex: none;
+}
+
+.deploy-card-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: var(--xc-fs-card-title);
+  font-weight: 600;
+  color: var(--card-color);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.deploy-card-desc {
+  flex: 1;
+  margin: 12px 0 0;
+  font-size: var(--xc-fs-hint);
+  line-height: 1.55;
+  color: var(--xc-text-2);
+  overflow-wrap: anywhere;
+}
+
+.deploy-card-foot {
+  font-size: var(--xc-fs-hint);
+  color: var(--card-color);
+}
+
+.deploy-home-foot {
+  margin-top: 32px;
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-3);
+}
+
+/* ---------- 子视图通用 GroupBox ---------- */
+.deploy-page-view {
+  padding-top: 18px;
+}
+
+.deploy-group {
+  margin: 18px 0 0;
+  padding: 18px 20px 20px;
+  background: var(--xc-panel);
+  border: 1px solid var(--xc-border);
+  border-radius: var(--xc-r-panel);
+  min-width: 0;
+}
+
+.deploy-group legend {
+  padding: 0 8px;
+  font-size: var(--xc-fs-group);
+  font-weight: 600;
+  color: var(--xc-primary-deep);
+}
+
+.deploy-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.deploy-row > * + * {
+  margin-left: 12px;
+}
+
+.deploy-row-status {
+  min-height: 36px;
+}
+
+.deploy-tip,
+.deploy-hint,
+.deploy-doc-hint {
+  margin: 12px 0 0;
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-2);
+  line-height: 1.6;
+}
+
+.deploy-doc-hint {
+  padding: 8px 12px;
+  background: var(--xc-primary-tint);
+  border-radius: var(--xc-r-input);
+  color: var(--xc-primary-deep);
+}
+
+.deploy-status-dot {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-1);
+}
+
+.deploy-status-dot .status-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  border: 2px solid var(--xc-text-3);
+  border-radius: 50%;
+  background: transparent;
+}
+
+.deploy-status-running .status-dot {
+  border-color: var(--xc-success);
+  background: var(--xc-success);
+}
+
+.deploy-status-starting .status-dot,
+.deploy-status-stopping .status-dot {
+  border-color: var(--xc-warn);
+  background: var(--xc-warn);
+}
+
+.deploy-field-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) 140px minmax(260px, 1.4fr);
+  grid-gap: 12px;
+  margin-top: 16px;
+  align-items: end;
+}
+
+.deploy-field {
+  display: block;
+  min-width: 0;
+}
+
+.deploy-field > span,
+.deploy-field-label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-2);
+}
+
+.deploy-row-actions {
+  margin-top: 16px;
+}
+
+/* ---------- 运行洞察 ---------- */
+.deploy-gpu-row {
+  display: flex;
+  align-items: center;
+}
+
+.deploy-gpu-row .deploy-field-label {
+  width: 96px;
+  margin: 0;
+}
+
+.deploy-gpu-bar {
+  flex: 1;
+  min-width: 120px;
+  margin: 0;
+}
+
+.deploy-gpu-text {
+  margin-left: 12px;
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-2);
+  white-space: nowrap;
+}
+
+.deploy-api-head {
+  display: flex;
+  align-items: center;
+  margin-top: 16px;
+}
+
+.deploy-api-head .deploy-field-label {
+  margin: 0;
+  flex: 1;
+}
+
+.deploy-api-list {
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  max-height: 180px;
+  overflow: auto;
+  list-style: none;
+  background: var(--xc-readonly-bg);
+  border: 1px solid var(--xc-border);
+  border-radius: var(--xc-r-input);
+}
+
+.deploy-api-list li {
+  padding: 3px 0;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-2);
+}
+
+/* ---------- 模型加载 ---------- */
+.deploy-models-grid {
+  display: grid;
+  grid-template-columns: minmax(320px, 420px) minmax(460px, 1fr);
+  grid-gap: 18px;
+  align-items: start;
+  margin-top: 18px;
+}
+
+.deploy-model-form > * + * {
+  margin-top: 12px;
+}
+
+.deploy-model-form .deploy-hint {
+  white-space: pre-wrap;
+}
+
+.deploy-model-kind {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: var(--xc-r-badge);
+  font-size: 13px;
+}
+
+.deploy-model-kind.model {
+  background: var(--xc-primary-tint);
+  color: var(--xc-primary-deep);
+}
+
+.deploy-model-kind.flow {
+  background: var(--xc-warn-tint);
+  color: var(--xc-warn-deep);
+}
+
+.deploy-status-footer {
+  margin-top: 16px;
+  padding: 10px 14px;
+  background: var(--xc-panel);
+  border: 1px solid var(--xc-border);
+  border-radius: var(--xc-r-input);
+}
+
+@media (max-width: 1180px) {
+  .deploy-card-grid {
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  }
+
+  .deploy-card {
+    width: 100%;
+  }
+
+  .deploy-field-grid,
+  .deploy-models-grid {
+    grid-template-columns: 1fr;
+  }
+}

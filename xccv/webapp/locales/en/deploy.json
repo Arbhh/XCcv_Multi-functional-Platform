@@ -1,0 +1,105 @@
+{
+  "home": {
+    "title": "Deployment",
+    "subtitle": "Three independent modules: Inference Service (with desktop status island) / Model Loading / C# Test — each opens in its own process, without interfering with the others",
+    "cards": {
+      "service": {
+        "title": "Inference Service",
+        "desc": "Start or stop the inference service; see GPU and endpoints at a glance, with the desktop status island pinned on top",
+        "hint": "Open →"
+      },
+      "models": {
+        "title": "Model Loading",
+        "desc": "Load .pt/.engine models or .xvap/.json flow packages as persistent APIs, with multiple APIs in parallel",
+        "hint": "Open →"
+      },
+      "csharp": {
+        "title": "C# Test",
+        "desc": "Run the C# Demo (WinForms): load a model → infer → read the raw JSON returned by the API",
+        "hint": "Open →"
+      }
+    },
+    "footnote": "Each module runs in its own window: closing the service window only minimizes it to the system tray (service and status island keep running); exiting Deployment stops the service."
+  },
+  "back": "Back to Deployment",
+  "common": {
+    "status": "Status",
+    "running": "Running",
+    "stopped": "Stopped",
+    "starting": "Starting",
+    "stopping": "Stopping",
+    "copy": "Copy",
+    "copied": "Copied",
+    "browse": "Browse…",
+    "cancel": "Cancel",
+    "close": "Close",
+    "refresh": "Refresh",
+    "tip": "Tip"
+  },
+  "service": {
+    "title": "Inference Service",
+    "subtitle": "Start the local inference API with parallel model loading and token auth.",
+    "group": "Inference Service",
+    "start": "Start Service",
+    "stop": "Stop Service",
+    "tip": "Once started, load .engine / .ovir models directly in the Testing page.",
+    "host": "Listen Address",
+    "port": "Port",
+    "apiKey": "API Key",
+    "regenKey": "Regenerate",
+    "island": "Status island",
+    "check": "Consistency Check",
+    "checkPickWeights": "Select a weights file",
+    "checkPickImage": "Select a check image",
+    "docs": "API Docs",
+    "authHint": "Auth: send header Authorization: Bearer <API Key>.",
+    "insight": "Runtime Insights",
+    "gpu": "GPU Memory",
+    "apis": "Endpoints",
+    "refreshApis": "Refresh Endpoints",
+    "noApis": "No endpoint data yet. Start the service and refresh.",
+    "docHint": "API docs: {{url}}/docs",
+    "checkOk": "Consistency check passed: {{msg}}",
+    "checkFail": "Consistency check failed: {{msg}}",
+    "startOk": "Service started: {{msg}}",
+    "stopOk": "Service stopped: {{msg}}",
+    "keyOk": "API Key regenerated",
+    "copyFail": "Copy failed. Please copy the API Key manually."
+  },
+  "models": {
+    "title": "Model Loading",
+    "subtitle": "Load models or flows into the service for parallel APIs.",
+    "path": "Model / Flow Path",
+    "alias": "API Alias",
+    "device": "Device",
+    "warmup": "Warm up after load",
+    "load": "Load into Service",
+    "note": "Note: loading is available only while the inference service is running. Models and flows are registered separately; unloading releases VRAM.",
+    "tableTitle": "Loaded APIs (models + flows, parallel)",
+    "colType": "Type",
+    "colId": "ID",
+    "colAlias": "Alias",
+    "colDevice": "Device",
+    "colTask": "Task",
+    "colPath": "Path",
+    "colAction": "Action",
+    "kindModel": "Model",
+    "kindFlow": "Flow",
+    "unload": "Unload",
+    "empty": "No models or flows loaded yet.",
+    "statusLine": "Service: {{status}} · Address: {{url}}",
+    "notRunning": "The inference service is not running. Start it first.",
+    "loadOk": "Loaded: {{msg}}",
+    "loadFail": "Load failed: {{msg}}",
+    "pickFile": "Select a model or flow file"
+  },
+  "csharp": {
+    "title": "C# Test",
+    "subtitle": "Verify inference service connectivity and auth with the C# Demo.",
+    "status": "Service Status",
+    "start": "Launch C# Demo",
+    "prereq": "Prerequisite: start the inference service first; the .NET runtime and C# Demo must be installed.",
+    "notRunning": "The inference service is not running. Start it before launching the C# Demo.",
+    "launched": "C# Demo launched: {{msg}}"
+  }
+}

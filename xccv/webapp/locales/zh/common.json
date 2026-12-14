@@ -1,0 +1,301 @@
+{
+  "app": {
+    "title": "XC视觉多功能平台",
+    "brandFull": "XC视觉多功能平台"
+  },
+  "home": {
+    "navLabel": "主界面导航",
+    "nav": {
+      "ai": "AI平台",
+      "trad": "传统平台",
+      "flow": "流程图",
+      "deploy": "部署平台"
+    },
+    "footer": {
+      "settings": "设置",
+      "docs": "使用文档",
+      "about": "关于"
+    },
+    "brandSub": "视觉多功能平台",
+    "pageTitles": {
+      "ai": "AI 平台",
+      "trad": "传统平台",
+      "flow": "流程图",
+      "deploy": "部署平台"
+    },
+    "hero": {
+      "title": "欢迎使用 XC视觉多功能平台",
+      "sub": "标注 → 训练 → 测试 → 部署，四步完成模型落地"
+    },
+    "recent": "最近项目",
+    "openProject": "打开项目",
+    "searchPlaceholder": "搜索平台 / 项目…",
+    "cardOpen": "打开",
+    "cards": {
+      "annotation": {
+        "title": "标注平台",
+        "desc": "绘制矩形 / 多边形，自动保存 labelme json；分类模式一键归档"
+      },
+      "training": {
+        "title": "训练平台",
+        "desc": "项目管理、数据集可视化、增强策略、参数配置与实时训练曲线"
+      },
+      "testing": {
+        "title": "测试平台",
+        "desc": "加载模型推理，置信度 / IOU 实时调节，bbox 与掩码可视化"
+      },
+      "tools": {
+        "title": "模型工具",
+        "desc": "剪枝、TensorRT 加速等模型后处理工具"
+      }
+    },
+    "time": {
+      "justNow": "刚刚",
+      "minAgo": "{{n}} 分钟前",
+      "hourAgo": "{{n}} 小时前",
+      "dayAgo": "{{n}} 天前"
+    },
+    "service": {
+      "running": "推理服务运行中",
+      "runningModels": "推理服务 · {{n}} 个模型",
+      "starting": "推理服务启动中…",
+      "stopped": "推理服务未运行",
+      "goto": "点击进入部署平台"
+    },
+    "settings": {
+      "title": "设置 - XCcv",
+      "note": "主题保存后立即生效；语言保存后各窗口自动切换。",
+      "resetGuide": "新手引导",
+      "resetGuideBtn": "重置",
+      "resetGuideDone": "已重置：下次进入主界面将重新显示新手引导"
+    },
+    "docsMissing": "未找到本地文档（docs/使用文档.md）。",
+    "about": {
+      "title": "关于 XCcv",
+      "line1": "零基础工业视觉平台：",
+      "line2": "标注 → 训练 → 测试 → 部署（C# 上位机 HTTP API）"
+    },
+    "guide": {
+      "title": "新手引导",
+      "step": "第 {{n}} / {{total}} 步",
+      "skip": "跳过引导",
+      "prev": "上一步",
+      "next": "下一步",
+      "done": "开始使用",
+      "annotateT": "① 标注平台",
+      "annotateD": "打开标注平台，绘制矩形/多边形标注数据，或用 AI 辅助预标注；labelme JSON 自动保存。",
+      "trainingT": "② 训练平台",
+      "trainingD": "新建项目、选择模型与数据集，配置增强策略与训练参数后开始训练；训练曲线实时可视。",
+      "testingT": "③ 测试平台",
+      "testingD": "加载训练好的权重推理验证，调节置信度/IOU，复盘检出结果并做 A/B 比对。",
+      "deployT": "④ 部署平台",
+      "deployD": "启动推理服务，供 C# 上位机经 HTTP API 调用；支持模型加载与一致性自检。"
+    }
+  },
+  "domain": {
+    "enter": "进入",
+    "locked": "随迁移开放",
+    "allCards": "功能域卡片",
+    "launchFail": "平台拉起失败"
+  },
+  "domainMeta": {
+    "dashboard": {
+      "title": "主界面",
+      "description": "功能域导航与全局状态总览"
+    },
+    "annotate": {
+      "title": "标注",
+      "description": "Web 标注画布与智能辅助（矩形 / 多边形 / SAM / 预标注）"
+    },
+    "training": {
+      "title": "训练平台",
+      "description": "项目管理 / 配置训练 / 实时曲线 / 历史视图"
+    },
+    "testing": {
+      "title": "测试平台",
+      "description": "标准页推理验证与项目复盘（阈值 / OK-NG / A-B 比对）"
+    },
+    "deploy": {
+      "title": "部署平台",
+      "description": "推理服务控制台 / 模型加载 / C# 测试 / 一致性自检"
+    },
+    "workbench": {
+      "title": "传统算子工作台",
+      "description": "算子库 / 单算子试跑 / 组合链测试（Web 三栏）"
+    },
+    "modeltools": {
+      "title": "模型工具",
+      "description": "结构化剪枝 / 加速导出（TensorRT·OpenVINO）/ 一致性 / 数据工具"
+    },
+    "flow": {
+      "title": "流程图",
+      "description": "三栏流程页：数据树 / 运行与批量 / 打包解包（画布编辑开宿主窗）"
+    },
+    "defectgen": {
+      "title": "缺陷合成",
+      "description": "缺陷样本合成工作台（本域已有本地 Web 服务后端）"
+    },
+    "settings": {
+      "title": "设置",
+      "description": "语言 / 偏好 / 环境体检入口"
+    }
+  },
+  "phase": {
+    "测试平台批": "测试平台批",
+    "训练与工具批": "训练与工具批",
+    "标注批": "标注批",
+    "壳集成批": "壳集成批"
+  },
+  "bridge": {
+    "ready": "本地应用已连接",
+    "connecting": "正在连接本地应用…",
+    "error": "本地桥未连接：请在 xccv/webapp 目录执行 pnpm dev 启动开发态桥服务",
+    "unavailable": "当前页面没有可用的本地桥（桌面壳之外的浏览器需经开发服务器代理）",
+    "mock": "模拟数据（未连接本地应用）",
+    "waitReadyTimeout": "等待桥就绪超时",
+    "notConnected": "桥未连接",
+    "respTimeout": "{{cmd}} 响应超时（{{s}}s）",
+    "cmdFailed": "命令失败",
+    "closed": "桥已关闭",
+    "httpHealth": "本地桥服务响应异常（{{status}}）",
+    "httpInvoke": "桥服务响应异常（{{status}}）",
+    "httpEvents": "事件流响应异常（{{status}}）",
+    "qwebchannelLoad": "无法加载 QWebChannel 客户端",
+    "noQtTransport": "未检测到桌面壳通道",
+    "qtHandshakeTimeout": "桌面壳通道握手超时",
+    "noBridgeHost": "桌面壳未注册桥宿主对象"
+  },
+  "splash": {
+    "loading": "正在加载…",
+    "patience": "仍在加载，可继续等待或查看日志（logs/）"
+  },
+  "lang": {
+    "label": "界面语言",
+    "zh": "中文",
+    "en": "English"
+  },
+  "theme": {
+    "label": "界面主题",
+    "light": "浅色",
+    "dark": "深色"
+  },
+  "action": {
+    "back": "返回",
+    "ok": "确定",
+    "cancel": "取消",
+    "close": "关闭",
+    "retry": "重试",
+    "refresh": "刷新"
+  },
+  "unit": {
+    "ms": "{{n}} ms",
+    "sec": "{{n}} s"
+  },
+  "error": {
+    "title": "操作失败",
+    "hintReason": "原因：",
+    "hintSteps": "排查：",
+    "hints": {
+      "bad_args": {
+        "reason": "参数不合法",
+        "steps": "检查输入的路径、端口、数值范围是否符合界面提示；文件类参数请确认目标存在且非空"
+      },
+      "internal": {
+        "reason": "内部错误",
+        "steps": "查看日志定位（平台页看 testing.log，推理服务看服务日志）；携带日志中的异常栈到设置→关于反馈"
+      },
+      "not_found": {
+        "reason": "目标不存在",
+        "steps": "确认项目/训练记录/模型文件未被移动、重命名或删除；刷新列表后重试（扫描以当前磁盘状态为准）"
+      },
+      "unsupported": {
+        "reason": "当前宿主不支持该操作",
+        "steps": "浏览器开发态缺少宿主 gui 钩子属预期限制；请用桌面壳（XCcv 主界面）执行该操作"
+      },
+      "busy": {
+        "reason": "任务进行中",
+        "steps": "等待当前任务完成或先取消现有任务；同类任务不并行（剪枝/加速/推理各有并发闸）"
+      },
+      "unknown_command": {
+        "reason": "未知命令（界面与宿主版本不匹配）",
+        "steps": "重启桌面壳使界面与后端回到同一版本；仍复现请检查 xccv/webapp/dist 是否为当前源码构建产物"
+      },
+      "timeout": {
+        "reason": "响应超时",
+        "steps": "任务数据量大或 GPU 繁忙时首响应偏慢，可稍后重试；降低批量/并发，确认推理服务仍在运行"
+      },
+      "connecting": {
+        "reason": "桥未就绪",
+        "steps": "宿主握手未完成，等待数秒后重试；长时间未恢复请重启平台窗口"
+      },
+      "send": {
+        "reason": "通信失败",
+        "steps": "确认宿主进程仍在运行（任务栏/托盘）；重启平台窗口重建通道"
+      },
+      "closed": {
+        "reason": "桥已关闭",
+        "steps": "宿主窗口已退出，重新打开平台窗口；若为意外退出请查看日志中的崩溃栈"
+      },
+      "network": {
+        "reason": "网络异常",
+        "steps": "确认服务地址与端口可达（浏览器直连该地址测试）；检查防火墙/代理是否拦截本机回环"
+      },
+      "http": {
+        "reason": "桥服务响应异常",
+        "steps": "确认桥服务端口未被占用且服务已启动；重启平台窗口后重试"
+      },
+      "error_400": {
+        "reason": "请求不合法",
+        "steps": "对照接口文档核对请求体字段与取值范围；图片类请求确认已按接口要求编码"
+      },
+      "error_401": {
+        "reason": "API Key 无效或缺失",
+        "steps": "请求头携带 X-API-Key，值与服务端配置一致；服务端更换 Key 后客户端需同步更新"
+      },
+      "error_403": {
+        "reason": "禁止访问",
+        "steps": "请求路径不在服务端白名单目录内；把模型/流程文件移入白名单目录或放宽服务端目录配置"
+      },
+      "error_404": {
+        "reason": "资源不存在",
+        "steps": "模型/流程须先经 load 接口加载再推理；确认 model_id/flow_id 与加载时返回的一致"
+      },
+      "error_413": {
+        "reason": "上传超限",
+        "steps": "单文件体积或批量总字节超过服务上限；压缩图片/减少单批张数，或调大服务端 max_upload_mb"
+      },
+      "error_429": {
+        "reason": "推理队列已满",
+        "steps": "并发请求数超过 max_batch 上限，稍后重试；客户端做退避重试或提高服务端并发配置"
+      },
+      "error_500": {
+        "reason": "服务内部错误",
+        "steps": "查看服务日志中的异常栈（回环请求保留原文便于定位）；确认模型文件完整、依赖版本与服务端一致"
+      },
+      "gpu_oom": {
+        "reason": "显存不足（CUDA out of memory）",
+        "steps": "减小 batch_size 或输入分辨率；关闭其他占用显存的程序，必要时换更小模型"
+      },
+      "model_missing": {
+        "reason": "模型未加载或权重缺失",
+        "steps": "先在模型面板加载权重再推理；确认权重路径存在且格式受支持（.pt/.engine）"
+      },
+      "file_missing": {
+        "reason": "文件或目录不存在",
+        "steps": "确认路径未被移动/删除且盘符正确；用「打开目录」按钮核对实际位置"
+      },
+      "decode_failed": {
+        "reason": "图片解码失败",
+        "steps": "确认文件为受支持格式（jpg/png/bmp/tif）且未损坏；中文路径乱码场景改用 ASCII 路径重试"
+      },
+      "port_conflict": {
+        "reason": "端口占用或不合法",
+        "steps": "换一个空闲端口（1024~65535）；查找并释放占用进程后重试"
+      },
+      "permission_denied": {
+        "reason": "权限不足",
+        "steps": "确认目标目录未被只读/占用保护；以管理员运行或把输出目录改到用户可写位置"
+      }
+    }
+  }
+}

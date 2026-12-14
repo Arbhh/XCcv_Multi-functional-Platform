@@ -1,0 +1,895 @@
+[
+  {
+    "name": "augment.preview",
+    "required": [
+      "name"
+    ],
+    "optional": [
+      "ops",
+      "probs"
+    ],
+    "gui": false,
+    "desc": "增强效果预览：随机抽一张数据集图，按算子启用概率掷硬币（与训练侧 maybe_apply_ops 同口径，resize 无条件应用），返回结果图与本次生效算子"
+  },
+  {
+    "name": "compare.data",
+    "required": [
+      "project",
+      "run_dirs"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "实验对比数据（参数/最终指标/逐轮曲线/混淆矩阵/类别/指纹告警）"
+  },
+  {
+    "name": "dataset.grid",
+    "required": [
+      "dataset_dir"
+    ],
+    "optional": [
+      "label",
+      "only_ok",
+      "only_unlabeled",
+      "only_ignore",
+      "task"
+    ],
+    "gui": false,
+    "desc": "数据集缩略图墙元数据（路径/状态/标签/角标/忽略区域数 + 筛选）"
+  },
+  {
+    "name": "dataset.health",
+    "required": [
+      "name"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "数据集体检（Qt 报告模式同口径：不均衡/样本过少/验证集覆盖/未标注/OK 负样本/忽略区域/疑似重复图/尺寸离群/缩放后过小实例；仅提示/警告两档不阻止训练；体检在桥工作线程执行）"
+  },
+  {
+    "name": "dataset.stats",
+    "required": [
+      "name"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "数据集统计（类别分布/图像尺寸/划分口径——信息页数据集可视化三图数据源；统计在桥工作线程执行）"
+  },
+  {
+    "name": "deploy.apis",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "读取 /openapi.json 接口清单（路径 + 方法，带 API Key）"
+  },
+  {
+    "name": "deploy.config",
+    "required": [
+      "host",
+      "port"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "持久化服务监听地址与端口"
+  },
+  {
+    "name": "deploy.consistency",
+    "required": [
+      "weights",
+      "image"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "本地权重与服务同图推理比对（IoU≥0.98/同类别/分数差<0.02）"
+  },
+  {
+    "name": "deploy.csharp",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "编译（必要时）并非阻塞启动 C# Demo（失败回原因文案）"
+  },
+  {
+    "name": "deploy.island",
+    "required": [
+      "enabled"
+    ],
+    "optional": [],
+    "gui": true,
+    "desc": "灵动岛开关（宿主创建/关闭悬浮窗并持久化 ui_prefs.json）"
+  },
+  {
+    "name": "deploy.metrics",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "读取 /metrics 原文（最多 20KB，带 API Key）"
+  },
+  {
+    "name": "deploy.model_load",
+    "required": [
+      "path"
+    ],
+    "optional": [
+      "alias",
+      "device",
+      "warmup"
+    ],
+    "gui": false,
+    "desc": "加载模型或流程包（.xvap/.json → flows/load，其余 → models/load）"
+  },
+  {
+    "name": "deploy.model_unload",
+    "required": [
+      "id"
+    ],
+    "optional": [
+      "kind"
+    ],
+    "gui": false,
+    "desc": "卸载已加载模型或流程（kind=model|flow）"
+  },
+  {
+    "name": "deploy.models",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "已加载模型/流程清单（models+flows 两路状态）"
+  },
+  {
+    "name": "deploy.open_window",
+    "required": [
+      "view"
+    ],
+    "optional": [],
+    "gui": true,
+    "desc": "部署子窗（service/models/csharp），由宿主界面钩子实现"
+  },
+  {
+    "name": "deploy.regen_key",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "重新生成 API Key（旧 Key 立即失效；运行中服务尝试重启生效）"
+  },
+  {
+    "name": "deploy.start",
+    "required": [],
+    "optional": [
+      "host",
+      "port"
+    ],
+    "gui": false,
+    "desc": "启动推理服务（engine_python 子进程；启动前检查端口，跨机监听提示风险）"
+  },
+  {
+    "name": "deploy.status",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "推理服务状态快照（三态/配置/GPU/接口清单/健康详情）"
+  },
+  {
+    "name": "deploy.stop",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "停止推理服务（POST /v1/admin/shutdown，宽限后 terminate 兜底）"
+  },
+  {
+    "name": "flow.batch",
+    "required": [
+      "flow_path",
+      "folder"
+    ],
+    "optional": [
+      "save_json",
+      "save_images",
+      "jpg_quality"
+    ],
+    "gui": false,
+    "desc": "流程批量：数据路径逐图跑新引擎，三件套导出（事件 flow.batch_progress/done/failed；旧链流程 unsupported）"
+  },
+  {
+    "name": "flow.batch_state",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "流程批量状态快照（切页恢复进度条用）"
+  },
+  {
+    "name": "flow.batch_stop",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "停止进行中的流程批量（当前图跑完即停）"
+  },
+  {
+    "name": "flow.chain_run",
+    "required": [
+      "steps",
+      "image"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "组合链试跑：按端口类型自动串链 → {summary, preview, snapshot}"
+  },
+  {
+    "name": "flow.custom_import",
+    "required": [
+      "path"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "导入 .xcvop 自定义算子包 + 热重载（→ {id}）"
+  },
+  {
+    "name": "flow.custom_list",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "自定义算子 id 列表（platform_data/operators）"
+  },
+  {
+    "name": "flow.custom_load",
+    "required": [
+      "op_id"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "读取自定义算子定义（→ {definition}）"
+  },
+  {
+    "name": "flow.custom_reload",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "热重载自定义算子目录（→ {count, loaded, errors}）"
+  },
+  {
+    "name": "flow.custom_save",
+    "required": [
+      "definition"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "校验并保存自定义算子 op.json + 热重载（→ {id}）"
+  },
+  {
+    "name": "flow.custom_template",
+    "required": [],
+    "optional": [
+      "kind"
+    ],
+    "gui": false,
+    "desc": "新建自定义算子模板（kind=script|composite → {definition}）"
+  },
+  {
+    "name": "flow.image_data",
+    "required": [
+      "path"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "本地图片 → data URL（长边 1600 降采样，流程页预览）"
+  },
+  {
+    "name": "flow.list_flows",
+    "required": [
+      "dir"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "模型目录一层内的流程文件 [{name, path, is_xvap}]"
+  },
+  {
+    "name": "flow.list_images",
+    "required": [
+      "dir"
+    ],
+    "optional": [
+      "search"
+    ],
+    "gui": false,
+    "desc": "数据路径下图片相对路径（递归+搜索过滤，上限 8000 条）"
+  },
+  {
+    "name": "flow.new_flow",
+    "required": [
+      "dir"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "新建最小空图流程 JSON（dir/flow_<时间戳>.json）→ {path}"
+  },
+  {
+    "name": "flow.node_library",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "算子节点库 + 端口类型表（工作台左栏/表单渲染）"
+  },
+  {
+    "name": "flow.op_run",
+    "required": [
+      "op",
+      "image"
+    ],
+    "optional": [
+      "params"
+    ],
+    "gui": false,
+    "desc": "单算子试跑：image_loader + 算子临时图 → {summary, preview, snapshot}"
+  },
+  {
+    "name": "flow.open_canvas",
+    "required": [
+      "flow_path"
+    ],
+    "optional": [],
+    "gui": true,
+    "desc": "打开流程画布窗（宿主实现：惰性 FlowGraphWebWindow 复用）"
+  },
+  {
+    "name": "flow.pack",
+    "required": [
+      "flow_path"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "打包流程为 .xvap（同目录同名；先校验不产出坏包；纯传统算子可零模型）"
+  },
+  {
+    "name": "flow.preview",
+    "required": [
+      "node_id"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "单节点运行预览 + 快照（组合链点选链行回看该步结果）"
+  },
+  {
+    "name": "flow.run",
+    "required": [
+      "flow_path"
+    ],
+    "optional": [
+      "image"
+    ],
+    "gui": false,
+    "desc": "运行流程（新链）：image 提供则覆盖读图节点；缺省直接用流程自带读图路径（对齐画布编辑器）→ {summary, preview, verdict}"
+  },
+  {
+    "name": "flow.unpack",
+    "required": [
+      "path"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "解包 .xvap 到同级（流程图写为 <同名>.json，模型释放到 流程模型/）"
+  },
+  {
+    "name": "home.recent_projects",
+    "required": [],
+    "optional": [
+      "limit"
+    ],
+    "gui": false,
+    "desc": "主界面最近项目（platform_data/projects 按 project.json mtime 倒序；对齐 Qt HomeWindow.recent_projects）"
+  },
+  {
+    "name": "image.load",
+    "required": [
+      "path"
+    ],
+    "optional": [
+      "max_side",
+      "quality"
+    ],
+    "gui": false,
+    "desc": "读取图片为 data URL；max_side 限制长边（缩略图，带缓存），0=原尺寸"
+  },
+  {
+    "name": "project.create",
+    "required": [
+      "name",
+      "dataset_dir",
+      "task"
+    ],
+    "optional": [
+      "model_dir",
+      "model_name"
+    ],
+    "gui": false,
+    "desc": "创建训练项目（数据集目录必须存在；项目名不可重复；模型名给定时按推荐学习率带入并落盘）"
+  },
+  {
+    "name": "project.delete",
+    "required": [
+      "name"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "删除训练项目（项目目录连同 project.json 与训练记录一并删除；对齐 Qt 卡片「删除」确认后的行为）"
+  },
+  {
+    "name": "project.get",
+    "required": [
+      "name"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "项目详情 + 训练记录列表 + 全量参数（训练信息页表单数据源）"
+  },
+  {
+    "name": "project.list",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "项目列表（按最近更新倒序）"
+  },
+  {
+    "name": "project.save",
+    "required": [
+      "name"
+    ],
+    "optional": [
+      "params"
+    ],
+    "gui": false,
+    "desc": "保存训练项目参数（白名单字段按 Project 字段类型归一；Web 训练表单与 Qt 表单共用 project.json 单一参数源）"
+  },
+  {
+    "name": "recommend.settings",
+    "required": [
+      "name"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "智能推荐配置（数据集事实 + 环境探测 → 参数键/值/理由清单；宁可不推荐也不能推荐错，由界面层应用）"
+  },
+  {
+    "name": "review.apply_conf",
+    "required": [
+      "conf"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "把 score 维阈值写入项目「检出流程」置信度节点（含留痕），当前会话即时生效"
+  },
+  {
+    "name": "review.cancel",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "取消进行中的复盘"
+  },
+  {
+    "name": "review.compare",
+    "required": [
+      "weights_b"
+    ],
+    "optional": [
+      "conf",
+      "iou"
+    ],
+    "gui": false,
+    "desc": "模型 A/B 比对：B 权重对同一数据集复推（进度 review.compare_progress，完成 review.compare_done，失败 review.compare_failed；同参数命中缓存免重推）"
+  },
+  {
+    "name": "review.generate_flow",
+    "required": [
+      "dims"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "按启用维度阈值生成流程图模板（<模型目录>/flow/<时间>_<模型名>.json）"
+  },
+  {
+    "name": "review.groups",
+    "required": [
+      "thresholds",
+      "scope"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "按阈值把本批图分成 正确/漏检/过检（或 OK/NG）——零重推理"
+  },
+  {
+    "name": "review.metrics",
+    "required": [
+      "dim",
+      "thr",
+      "scope"
+    ],
+    "optional": [
+      "fixed"
+    ],
+    "gui": false,
+    "desc": "当前阈值处指标（已评估=精确率/召回率/OK 误检；未评估=NG/OK 图数）"
+  },
+  {
+    "name": "review.reflow",
+    "required": [
+      "paths"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "回流所选图到数据集「待标注」（有 GT 带原标注，无 GT 带预测框；sha1 台账防重复回流并记录批次）"
+  },
+  {
+    "name": "review.result",
+    "required": [
+      "path"
+    ],
+    "optional": [
+      "thresholds"
+    ],
+    "gui": false,
+    "desc": "单图复盘结果 + 逐检出是否过阈（单图结果窗叠加渲染用）"
+  },
+  {
+    "name": "review.start",
+    "required": [
+      "weights",
+      "dataset_dir",
+      "project_dir"
+    ],
+    "optional": [
+      "conf",
+      "iou"
+    ],
+    "gui": false,
+    "desc": "复盘批量（进度 review.progress，结束 review.done/failed/cancelled）"
+  },
+  {
+    "name": "review.state",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "最近一次复盘的状态摘要（页面恢复/切页用）"
+  },
+  {
+    "name": "review.sweep",
+    "required": [
+      "dim",
+      "scope"
+    ],
+    "optional": [
+      "fixed"
+    ],
+    "gui": false,
+    "desc": "阈值扫描曲线（图口径：各分组图数随阈值变化）"
+  },
+  {
+    "name": "review.verdict",
+    "required": [
+      "path",
+      "status"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "标记单图复判状态（正常/漏检/过检/存疑/未判=清除覆盖）"
+  },
+  {
+    "name": "review.verdicts",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "全部复判状态与四状态统计（复判.json 与分组徽章）"
+  },
+  {
+    "name": "system.bootstrap",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "宿主自举：语言/主题/版本/宿主形态/命令清单"
+  },
+  {
+    "name": "system.launch_annotation",
+    "required": [],
+    "optional": [
+      "dataset"
+    ],
+    "gui": true,
+    "desc": "拉起标注平台并定位到数据集目录（数据体检「去标注平台处理」闭环；对齐 Qt launcher.launch_platform 透传）"
+  },
+  {
+    "name": "system.launch_platform",
+    "required": [
+      "key"
+    ],
+    "optional": [
+      "arg"
+    ],
+    "gui": true,
+    "desc": "拉起平台独立进程（主界面分发枢纽；key=launcher 平台键，arg 为可选定位参数，对齐 Qt 主界面卡片 launch_platform）"
+  },
+  {
+    "name": "system.open_path",
+    "required": [
+      "path"
+    ],
+    "optional": [],
+    "gui": true,
+    "desc": "用系统默认程序打开文件/文件夹"
+  },
+  {
+    "name": "system.pick_dir",
+    "required": [],
+    "optional": [
+      "title",
+      "path"
+    ],
+    "gui": true,
+    "desc": "选择文件夹（界面线程，由宿主提供对话框）"
+  },
+  {
+    "name": "system.pick_file",
+    "required": [],
+    "optional": [
+      "kind",
+      "path"
+    ],
+    "gui": true,
+    "desc": "选择文件：kind=weights 权重/流程包 | image 图片 | flow 流程文件"
+  },
+  {
+    "name": "system.reveal_path",
+    "required": [
+      "path"
+    ],
+    "optional": [],
+    "gui": true,
+    "desc": "在系统文件管理器中定位文件（打开文件所在位置）"
+  },
+  {
+    "name": "system.set_lang",
+    "required": [
+      "lang"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "切换界面语言（全平台共享偏好）"
+  },
+  {
+    "name": "system.set_theme",
+    "required": [
+      "theme"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "切换界面主题（全平台共享偏好）"
+  },
+  {
+    "name": "testing.batch_cancel",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "取消批量（当前图片后停止）"
+  },
+  {
+    "name": "testing.batch_start",
+    "required": [],
+    "optional": [
+      "paths",
+      "folder",
+      "root",
+      "conf",
+      "iou",
+      "tiled",
+      "out_dir",
+      "save_json",
+      "json_format",
+      "save_images",
+      "jpg_quality"
+    ],
+    "gui": false,
+    "desc": "批量推理（进度 testing.batch_progress，结束 testing.batch_done/failed）"
+  },
+  {
+    "name": "testing.list_images",
+    "required": [
+      "folder"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "扫描文件夹图片（含子目录，隐藏目录跳过，按路径排序）"
+  },
+  {
+    "name": "testing.load_model",
+    "required": [
+      "path"
+    ],
+    "optional": [
+      "device"
+    ],
+    "gui": false,
+    "desc": "加载权重/加速模型/含模型的流程包（引擎子进程）"
+  },
+  {
+    "name": "testing.model_info",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "当前已加载模型的信息（未加载为 null）"
+  },
+  {
+    "name": "testing.predict",
+    "required": [
+      "path",
+      "conf",
+      "iou"
+    ],
+    "optional": [
+      "tiled"
+    ],
+    "gui": false,
+    "desc": "单图推理（结果经 testing.result 事件推送；连续请求只保留最新）"
+  },
+  {
+    "name": "testing.unload_model",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "卸载模型并释放显存"
+  },
+  {
+    "name": "tools.cancel",
+    "required": [
+      "kind"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "取消模型工具作业（prune|export）"
+  },
+  {
+    "name": "tools.dataop",
+    "required": [
+      "tool",
+      "action"
+    ],
+    "optional": [
+      "args"
+    ],
+    "gui": false,
+    "desc": "数据工具（label_replace/label_delete/dataset_move/tiling_export/video_frames）：preview/scan 只读预览，apply/execute 显式执行"
+  },
+  {
+    "name": "tools.export",
+    "required": [
+      "backend",
+      "src",
+      "dst",
+      "imgsz"
+    ],
+    "optional": [
+      "half"
+    ],
+    "gui": false,
+    "desc": "加速导出作业（engine/ovir → worker trt/ov；事件 tools.progress/done/failed）"
+  },
+  {
+    "name": "tools.open_window",
+    "required": [
+      "tool"
+    ],
+    "optional": [],
+    "gui": true,
+    "desc": "模型工具子窗（prune/accel/toolbox/toolbox:<工具>/defectgen），由宿主界面钩子实现"
+  },
+  {
+    "name": "tools.prune",
+    "required": [
+      "mode",
+      "ratio"
+    ],
+    "optional": [
+      "project",
+      "run_dir",
+      "model_name"
+    ],
+    "gui": false,
+    "desc": "剪枝作业（pre/post；prune_worker 子进程，事件 tools.progress/done/failed）"
+  },
+  {
+    "name": "tools.state",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "模型工具作业状态快照（进度/文案/结果/错误）"
+  },
+  {
+    "name": "training.delete_run",
+    "required": [
+      "run_dir"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "删除单条训练记录（run 目录连同权重/指标/导出数据一并删除，不可恢复；对齐 Qt「删除本条训练记录」）"
+  },
+  {
+    "name": "training.dev_options_get",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "开发者选项读取（数据体检/训练前预检的阈值与开关，训练平台齿轮入口）"
+  },
+  {
+    "name": "training.dev_options_save",
+    "required": [
+      "options"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "开发者选项保存（缺失字段回退默认值；platform_data/dev_options.json 单一来源，体检与预检共用）"
+  },
+  {
+    "name": "training.history",
+    "required": [
+      "run_dir"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "训练记录详情（metrics.json：状态/参数快照/逐轮历史/最终指标/混淆矩阵/类别名单/错误信息——训练可视化页与历史回显数据源）"
+  },
+  {
+    "name": "training.models",
+    "required": [
+      "task"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "任务类型的内置模型清单（名称/显示描述/train_mode），训练表单模型下拉数据源"
+  },
+  {
+    "name": "training.open_compare_window",
+    "required": [
+      "project",
+      "run_dirs"
+    ],
+    "optional": [],
+    "gui": true,
+    "desc": "实验对比独立窗（由宿主界面钩子实现，可多开）"
+  },
+  {
+    "name": "training.open_project_window",
+    "required": [
+      "name"
+    ],
+    "optional": [],
+    "gui": true,
+    "desc": "宿主另开独立项目窗（对齐 Qt ProjectWindow：每项目一窗可多开，列表窗保持；项目窗关闭时经 training.projects_changed 通知刷新）"
+  },
+  {
+    "name": "training.preflight",
+    "required": [
+      "name"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "训练前预检：参数合理性提示/警告（不阻止训练，与 Qt 同口径）"
+  },
+  {
+    "name": "training.start",
+    "required": [
+      "name"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "启动训练（引擎子进程；事件 training.status/batch/epoch/done/failed/cancelled；train 类全局互斥）"
+  },
+  {
+    "name": "training.state",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "训练状态快照（运行中项目/输出目录/已收轮次；刷新与重连恢复用）"
+  },
+  {
+    "name": "training.stop",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "请求停止当前训练（优雅路径，宽限期后强杀）"
+  }
+]

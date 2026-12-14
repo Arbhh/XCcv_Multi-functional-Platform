@@ -1,0 +1,432 @@
+/*
+ * 主界面（对齐桌面端 app.py HomeWindow 1:1）：左侧导航（图标+文字+底部
+ * 系统区）+ 顶栏（品牌角块 + 页标题 + 搜索框 + 服务状态胶囊）+ 页面栈
+ * （AI 平台页 / 传统平台 / 流程图 / 部署平台）。
+ *
+ * 颜色一律取自 tokens.css 的 var(--xc-*)；Chromium 83 纪律：flex 容器
+ * 间距用 `> * + *` margin，不用 gap。
+ */
+
+/* ---------- 整体骨架：顶栏横贯整窗 + 下行（侧栏 200px | 页面栈）
+   （对齐 Qt HomeWindow：头部=品牌|页标题|弹簧|右侧容器横贯整窗，
+     侧栏从顶栏下方开始——此前侧栏通顶、顶栏只占右侧，品牌字样被
+     挤到侧栏旁边形成"移位"） ---------- */
+.home-shell {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.home-lower {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.home-side {
+  flex: none;
+  width: 200px;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px 16px;
+  background: var(--xc-nav-side-bg);
+  border-right: 1px solid var(--xc-border);
+}
+
+.home-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.home-nav > * + * {
+  margin-top: 10px;
+}
+
+.home-nav-btn {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 12px 14px;
+  border: none;
+  border-radius: var(--xc-r-btn);
+  background: transparent;
+  color: var(--xc-text-2);
+  font: inherit;
+  font-size: var(--xc-fs-group);
+  cursor: pointer;
+  text-align: left;
+}
+
+.home-nav-btn:hover {
+  background: var(--xc-btn-hover);
+  color: var(--xc-text-1);
+}
+
+.home-nav-btn-on,
+.home-nav-btn-on:hover {
+  background: var(--xc-primary-tint);
+  color: var(--xc-primary-deep);
+  font-weight: 700;
+}
+
+.home-nav-foot {
+  flex: none;
+  padding-top: 12px;
+  border-top: 1px solid var(--xc-divider);
+}
+
+.home-nav-foot .home-nav-btn {
+  padding: 9px 14px;
+  font-size: var(--xc-fs-hint);
+}
+
+/* ---------- 顶栏：品牌角块 + 页标题 + 搜索 + 服务胶囊（横贯整窗） ---------- */
+.home-topbar {
+  flex: none;
+  height: 62px;
+  display: flex;
+  align-items: center;
+  /* 右端含自建标题栏控件预留位（现阶段 0 宽
+     占位，落地时只调 --xc-titlebar-reserve，顶栏其余元素不重排） */
+  padding: 0 calc(24px + var(--xc-titlebar-reserve, 0px)) 0 0;
+  background: var(--xc-panel);
+  border-bottom: 1px solid var(--xc-divider);
+}
+
+.home-topbar > * + * {
+  margin-left: var(--xc-gap-m);
+}
+
+/* ---------- 页面栈 ---------- */
+.home-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+}
+
+.home-brand {
+  flex: none;
+  /* 宽度随文案自适应（固定 186px 会把英文小字「Multi-functional
+     Platform」挤成三行）；页标题随后紧贴，品牌块-页标题分组同 Qt */
+  display: flex;
+  align-items: center;
+  padding-left: 20px;
+}
+
+.home-brand > * + * {
+  margin-left: 10px;
+}
+
+.home-brand img {
+  width: 44px;
+  height: 44px;
+}
+
+.home-brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+  /* EN 长副标题在窄内容区允许收缩省略，不撑破顶栏 */
+  min-width: 0;
+}
+
+.home-brand-big {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--xc-text-1);
+  white-space: nowrap;
+}
+
+.home-brand-small {
+  font-size: 14px;
+  color: var(--xc-text-2);
+  white-space: nowrap;
+  /* EN 副标题（Multi-functional Platform）过长时省略，
+     不把顶栏整行撑宽触发横向滚动（zh 短文案不受影响） */
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-page-title {
+  font-size: var(--xc-fs-app-title);
+  font-weight: 700;
+  color: var(--xc-text-1);
+  white-space: nowrap;
+  /* EN 页标题过长时收缩省略，顶栏弹簧保证右侧控件不被挤出 */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-topbar-stretch {
+  flex: 1;
+}
+
+.home-search {
+  flex: none;
+  width: 220px;
+  padding: 7px 12px;
+  border: 1px solid var(--xc-border-strong);
+  border-radius: var(--xc-r-input);
+  background: var(--xc-panel);
+  color: var(--xc-text-1);
+  font: inherit;
+  font-size: var(--xc-fs-hint);
+}
+
+.home-search:focus {
+  border-color: var(--xc-primary);
+  outline: none;
+}
+
+/* 服务状态胶囊：状态点 + 文字，点击跳部署平台（对齐 _ServiceChip） */
+.home-service-chip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 6px 16px 6px 14px;
+  border: 1px solid var(--xc-border);
+  border-radius: 12px;
+  background: var(--xc-panel);
+  color: var(--xc-text-2);
+  font: inherit;
+  font-size: var(--xc-fs-hint);
+  cursor: pointer;
+}
+
+.home-service-chip > * + * {
+  margin-left: 8px;
+}
+
+.home-service-chip:hover {
+  border-color: var(--xc-primary);
+  background: var(--xc-card-hover);
+}
+
+.home-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+}
+
+/* 启动中呼吸动画（对齐 StatusDot.start_breath） */
+.home-dot-breath {
+  animation: home-dot-breath 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes home-dot-breath {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0.35;
+  }
+}
+
+/* ---------- AI 平台页 ---------- */
+.home-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  /* 1280×780 首屏不滚动容纳 Hero+最近项目+2×2 卡（纵向间距整体收紧） */
+  padding: 18px 44px 10px;
+}
+
+.home-page > * + * {
+  margin-top: 12px;
+}
+
+.home-hero {
+  display: flex;
+  align-items: center;
+}
+
+.home-hero > * + * {
+  margin-left: 16px;
+}
+
+.home-hero-logo {
+  width: 48px;
+  height: 48px;
+}
+
+.home-hero-title {
+  margin: 0;
+  font-size: var(--xc-fs-page-title);
+  font-weight: 700;
+  color: var(--xc-text-1);
+}
+
+.home-hero-sub {
+  margin: 4px 0 0;
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-2);
+}
+
+.home-recent-hint {
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-3);
+}
+
+.home-recent-row {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.home-recent-row > * + * {
+  margin-left: 10px;
+}
+
+.home-recent-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 8px 14px 7px;
+  border: 1px solid var(--xc-border);
+  border-radius: var(--xc-r-panel);
+  background: var(--xc-card);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.home-recent-chip:hover {
+  border-color: var(--xc-primary);
+  background: var(--xc-card-hover);
+}
+
+.home-recent-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--xc-text-1);
+}
+
+.home-recent-time {
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-3);
+}
+
+/* 平台卡片网格：2×2 居中（对齐 Qt QGridLayout AlignHCenter|AlignVCenter） */
+.home-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(2, 310px);
+  align-content: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+.home-card {
+  display: flex;
+  flex-direction: column;
+  width: 310px;
+  min-height: 208px;
+  padding: 16px 18px 12px 20px;
+  border: 1px solid var(--xc-border);
+  border-radius: var(--xc-r-card);
+  background: var(--xc-card);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+}
+
+.home-card:hover {
+  border-color: var(--xc-border-strong);
+  box-shadow: 0 6px 18px rgba(31, 41, 55, 0.12);
+  transform: translateY(-2px);
+}
+
+.home-card-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 17px;
+}
+
+.home-card-icon img {
+  width: 44px;
+  height: 44px;
+}
+
+.home-card-title {
+  margin-top: 8px;
+  font-size: var(--xc-fs-card-title);
+  font-weight: 700;
+  color: var(--xc-text-1);
+}
+
+.home-card-desc {
+  flex: 1;
+  margin-top: 8px;
+  font-size: var(--xc-fs-hint);
+  line-height: 1.5;
+  color: var(--xc-text-2);
+}
+
+.home-card-tip {
+  align-self: flex-end;
+  font-size: var(--xc-fs-hint);
+  font-weight: 700;
+}
+
+.home-version {
+  align-self: flex-end;
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-3);
+}
+
+/* ---------- 设置/关于对话框（对齐 Qt 设置对话框与 about 盒） ---------- */
+.home-setting-col > * + * {
+  margin-top: 12px;
+}
+
+.home-setting-row {
+  display: flex;
+  align-items: center;
+}
+
+.home-setting-row > * + * {
+  margin-left: var(--xc-gap-m);
+}
+
+.home-setting-row label {
+  flex: none;
+  /* 88px：英文「Guided tour」不折行的最小列宽（中文 4 字标签同样居左） */
+  width: 88px;
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-1);
+}
+
+.home-setting-note {
+  font-size: var(--xc-fs-hint);
+  line-height: 1.5;
+  color: var(--xc-text-2);
+}
+
+.home-about {
+  font-size: var(--xc-fs-hint);
+  line-height: 1.7;
+  color: var(--xc-text-1);
+  white-space: pre-line;
+}
+
+/* 新手引导：四步流程卡 */
+.guide-card { padding: 4px 2px 0; }
+.guide-dots { margin: 0 0 14px; }
+.guide-dot { display: inline-block; width: 24px; height: 4px; border-radius: 2px;
+  background: #d9e2ec; margin-right: 6px; vertical-align: middle; }
+.guide-dot-on { background: #4c8bf5; }
+.guide-pos { margin-left: 8px; color: #8a94a6; font-size: 12px; }
+.guide-card h3 { margin: 0 0 10px; font-size: 16px; }
+.guide-card p { margin: 0 0 16px; color: #5a6b82; line-height: 1.7; }
+.guide-actions { display: flex; align-items: center; }

@@ -1,0 +1,169 @@
+{
+  "home": {
+    "title": "XCcv 模型工具",
+    "subtitle": "结构化剪枝 / 加速导出（TensorRT·OpenVINO）/ 缺陷生成 / 数据工具",
+    "open": "点击打开窗口 →",
+    "defectgenHint": "缺陷生成将在独立窗口打开；浏览器开发态不可用。",
+    "cards": {
+      "prune": {
+        "title": "模型剪枝",
+        "desc": "结构化通道剪枝：压缩参数量、提升推理速度；剪后副本可在测试平台与原模型直接对比。"
+      },
+      "accel": {
+        "title": "模型加速（TensorRT / OpenVINO）",
+        "desc": "导出 TensorRT / OpenVINO 加速模型，产线提速；支持分类 / YOLO / Mask R-CNN。"
+      },
+      "defectgen": {
+        "title": "缺陷生成",
+        "desc": "DefectAugmentStudio：在背景板上合成缺陷样本（贴图/融合/批量），扩充训练集。"
+      },
+      "toolbox": {
+        "title": "百宝箱",
+        "desc": "数据工具集工作区：替换/删除标签、迁移标注数据、滑窗裁图、视频切分图片。"
+      }
+    }
+  },
+  "back": "返回模型工具",
+  "common": {
+    "cancel": "取消",
+    "close": "关闭",
+    "confirm": "确认",
+    "browseDir": "浏览目录…",
+    "browseFile": "浏览文件…",
+    "scan": "扫描预览",
+    "execute": "执行",
+    "result": "结果",
+    "idle": "空闲",
+    "running": "运行中",
+    "noRows": "预览无匹配项"
+  },
+  "prune": {
+    "title": "模型剪枝",
+    "subtitle": "结构化通道剪枝；训练前按项目数据集生成剪枝模型，训练后处理所选训练记录。",
+    "groupModel": "选择模型",
+    "project": "项目（来自训练平台）",
+    "record": "训练记录",
+    "manifest": "模型档案：{{text}}",
+    "noManifest": "尚未选择训练记录",
+    "groupMode": "剪枝模式",
+    "modePre": "训练前剪枝：按项目数据集生成剪枝模型",
+    "modePost": "训练后剪枝：对所选训练记录的权重执行剪枝",
+    "arch": "模型架构",
+    "ratio": "剪枝比例",
+    "inputSize": "输入尺寸：{{w}} × {{h}}（随项目增强策略 resize）",
+    "startPre": "▶ 生成剪枝模型",
+    "startPost": "▶ 执行剪枝",
+    "resultLabel": "剪枝结果",
+    "kill": "■ 紧急终止",
+    "notePre": "剪枝模型（.pt）保存到项目「模型储存路径\\pruned」文件夹；训练平台的模型下拉会自动出现该剪枝模型。",
+    "notePost": "剪枝结果保存为所选记录文件夹内的 best_pruned.pt（源权重不变）；训练平台记录卡片会显示「(已剪枝)」。",
+    "needProject": "请先选择项目",
+    "needRecord": "请先选择训练记录",
+    "unsupportedTask": "当前项目为无监督异常检测 / OCR：记忆库与 RNN 结构不支持通道剪枝，请改用图像分类或 Faster/Mask R-CNN 项目",
+    "unsupportedArch": "所选架构暂不支持剪枝（YOLO 默认关闭、maskrcnn18 不支持）；支持图像分类与 Faster/Mask R-CNN",
+    "started": "剪枝任务已启动：{{msg}}",
+    "cancelled": "已请求终止剪枝任务",
+    "done": "剪枝完成：{{msg}}",
+    "failed": "剪枝失败：{{msg}}",
+    "epochs": "{{done}}/{{total}} 轮"
+  },
+  "accel": {
+    "title": "模型加速（TensorRT / OpenVINO）",
+    "subtitle": "将权重导出为 TensorRT 引擎或 OpenVINO 模型，提升推理吞吐。",
+    "fileMode": "文件模式：无需选择项目，直接指定源权重文件。",
+    "group": "加速导出（TensorRT / OpenVINO）",
+    "target": "导出目标",
+    "targetEngine": "TensorRT 引擎（.engine，需 NVIDIA GPU）",
+    "targetOvir": "OpenVINO 模型（.ovir）",
+    "src": "源权重",
+    "imgsz": "输入尺寸",
+    "precision": "精度",
+    "fp16": "FP16 半精度（推荐：体积小、速度快）",
+    "fp32": "FP32 全精度",
+    "exportEngine": "▶ 导出 TensorRT 引擎",
+    "exportOvir": "▶ 导出 OpenVINO 模型",
+    "progress": "导出进度",
+    "building": "构建中…",
+    "resultLabel": "导出结果",
+    "note1": "加速模型输出为源权重同目录的同名 .engine / .ovir 文件；",
+    "note2": "TensorRT 构建需要 NVIDIA GPU 与 TensorRT 运行环境（建议在目标部署机执行）；",
+    "note3": "OpenVINO 导出 CPU 即可，目标机加载需安装 openvino 运行库；",
+    "note4": "测试平台可直接加载 .engine / .ovir 进行预测（需对应运行环境）。",
+    "needSrc": "请选择源权重文件",
+    "started": "导出任务已启动：{{msg}}",
+    "done": "导出完成：{{msg}}",
+    "kill": "■ 紧急终止",
+    "cancelled": "已请求终止导出任务",
+    "note5": "支持异常检测 / OCR 的模型仅以 .pt 部署（记忆库与 RNN 结构不参与加速导出）。"
+  },
+  "toolbox": {
+    "title": "百宝箱",
+    "search": "搜索工具（名称/关键词）…",
+    "empty": "没有匹配的工具",
+    "open": "打开工具 →",
+    "scan": "扫描预览",
+    "plan": "生成计划预览",
+    "estimate": "预估帧数",
+    "execute": "确认并执行",
+    "previewHint": "先扫描预览，确认后执行；自动包含子目录。",
+    "confirmTitle": "确认执行",
+    "confirmText": "将按预览结果执行 {{n}} 项，继续？",
+    "resultCount": "执行完成：{{n}} 项",
+    "previewCount": "预览命中 {{n}} 项",
+    "previewColumns": "预览结果",
+    "fields": {
+      "srcDir": "数据集目录",
+      "dstDir": "输出目录",
+      "sourceDir": "源目录",
+      "videoFile": "视频文件",
+      "oldLabel": "旧标签",
+      "newLabel": "新标签",
+      "regex": "正则模式（旧标签按整词匹配）",
+      "labels": "目标标签",
+      "mode": "模式",
+      "modeShapes": "只删匹配形状（保留图片）",
+      "modeImages": "整图过滤（删除图片与标注）",
+      "backup": "删除前备份",
+      "backupDir": "备份目录",
+      "keyword": "关键字",
+      "includeUnlabeled": "同时移动未标注图片（无 json 纯图片）",
+      "tile": "tile 边长（像素）",
+      "overlap": "相邻重叠率",
+      "bgKeep": "背景 tile 保留率",
+      "minVisibility": "目标最小可见率",
+      "exportFull": "同时导出整图副本",
+      "interval": "间隔帧数（与目标帧率二选一）",
+      "fps": "目标帧率（>0 优先生效）",
+      "maxDuration": "时长上限（秒，0=不限）",
+      "maxFrames": "导出帧数上限（0=不限）",
+      "dedup": "感知哈希去重（跳过连续近似帧）"
+    },
+    "tools": {
+      "label_replace": {
+        "title": "一键替换标签",
+        "desc": "按标签名批量替换数据集标注，先预览再执行。",
+        "keywords": "replace label 替换 标签 批量 正则"
+      },
+      "label_delete": {
+        "title": "删除指定标签",
+        "desc": "按标签删除形状或整图过滤，执行前可备份。",
+        "keywords": "delete label 删除 标签 过滤 整图"
+      },
+      "dataset_move": {
+        "title": "移动标注数据",
+        "desc": "按标签或关键字成对迁移图片与标注。",
+        "keywords": "move dataset 迁移 移动 标注 未标注 数据"
+      },
+      "tiling_export": {
+        "title": "滑窗裁图",
+        "desc": "大图滑窗切块，标注同步切分导出。",
+        "keywords": "tile tiling 裁图 切图 滑窗 大图 导出"
+      },
+      "video_frames": {
+        "title": "视频切分图片",
+        "desc": "按间隔帧数或目标帧率抽取视频画面。",
+        "keywords": "video frame 视频 抽帧 切分 图片 去重"
+      }
+    }
+  }
+}
