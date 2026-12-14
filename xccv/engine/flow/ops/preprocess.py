@@ -189,7 +189,9 @@ class Morphology(VisionNode):
         img = inputs["image"]
         kw = ensure_odd(params["kernel_w"], ctx, "核宽")
         kh = ensure_odd(params["kernel_h"], ctx, "核高")
-        kernel = np.ones((kw, kh), np.uint8)
+        # cv2 核形状=(行,列)=(高,宽)——此前 (kw, kh) 行列写反，方形核
+        # 不明显、矩形核方向镜像
+        kernel = np.ones((kh, kw), np.uint8)
         out = cv2.morphologyEx(img.mat, self._OPS[params["op"]], kernel,
                                iterations=int(params["iterations"]))
         return {"image": _as_image(out, img.meta)}
@@ -425,7 +427,7 @@ class RoiExtract(VisionNode):
         out = np.where(keep[..., None] if mat.ndim == 3 else keep, mat, 0)
         out = out.astype(mat.dtype)
         meta = dict(img.meta)
-        meta["roi_polygon_points"] = int(len(geo.data))
+        meta["roi_polygon_points"] = len(geo.data)
         return {"image": ImageData(mat=out, meta=meta)}
 
 

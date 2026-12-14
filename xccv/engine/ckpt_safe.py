@@ -1,7 +1,7 @@
 """安全 ckpt 加载入口（weights_only=True + numpy 类型白名单）。
 
 平台自有格式（xccv-* / xcve-heads-v2 / epoch 轮次存档）的内容面经实测均为
-纯张量+标量容器（实测内容面只含张量与标量，不内嵌整网对象），
+纯张量+标量容器（实测探针确认），
 统一经本入口加载以杜绝 pickle 代码执行面。numpy 白名单为保险性注册：
 真实产物实测无 numpy 嵌入，防训练侧未来产出 numpy 边缘值时回归。
 
@@ -12,6 +12,7 @@
 """
 
 import logging
+from typing import Any
 
 import numpy as np
 import torch
@@ -31,13 +32,14 @@ def _register_safe_types() -> None:
     if _REGISTERED:
         return
     try:
-        entries = [np.ndarray, np.dtype]
+        # ndarray/dtype 是类型、scalar/_reconstruct 是函数——add_safe_globals
+        # 白名单两类混装，静态类型只能用 Any 承载
+        entries: list[Any] = [np.ndarray, np.dtype]
         try:
             from numpy._core.multiarray import _reconstruct, scalar
-            entries += [scalar, _reconstruct]
         except ImportError:
-            from numpy.core.multiarray import _reconstruct, scalar
-            entries += [scalar, _reconstruct]
+            from numpy.core.multiarray import _reconstruct, scalar  # type: ignore[no-redef]
+        entries += [scalar, _reconstruct]
         dtypes = getattr(np, "dtypes", None)
         if dtypes is not None:
             entries += [getattr(dtypes, name) for name in

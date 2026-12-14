@@ -31,8 +31,8 @@ import torch.nn.functional as F
 import torchvision
 
 from ..dataset.base import TaskType
-from ..dataset.reader import is_negative_dir_name
-from ..io_utils import imread_unicode, save_json
+from ..dataset.reader import NEGATIVE_DIR_NAMES, is_negative_dir_name
+from ..io_utils import imread_unicode
 from .base import BaseModel, Prediction, TrainConfig, TrainReporter
 
 log = logging.getLogger(__name__)
@@ -164,7 +164,7 @@ class AnomalyModel(BaseModel):
         if use_pretrained:
             try:
                 weights = torchvision.models.ResNet18_Weights.IMAGENET1K_V1
-            except Exception:  # 旧 torchvision 兜底
+            except Exception:  # noqa: BLE001  旧 torchvision 无枚举，按名兜底
                 weights = "IMAGENET1K_V1"
         return torchvision.models.resnet18(weights=weights)
 
@@ -202,8 +202,18 @@ class AnomalyModel(BaseModel):
                      if is_negative_dir_name(c)}
         pool = ([s for s in data.train_samples if s.label in ok_labels]
                 if ok_labels else list(data.train_samples))
+        ok_source = "negative_dirs"
         if not pool:  # 数据全为 NG：按 label 不在 ok_labels 兜底取全部
             pool = list(data.train_samples)
+        if not ok_labels:
+            # 显式告警：无 OK/良品命名目录时按全部训练图建库——NG 图混入
+            # 记忆库会显著拉高误检，此前静默回退用户无感知
+            ok_source = "all_images_fallback"
+            log.warning(
+                "no OK/negative dir found (%s etc.); building the memory bank "
+                "from ALL %d train images — put normal samples into an OK dir "
+                "and defect samples into NG dirs to avoid contamination",
+                "/".join(sorted(NEGATIVE_DIR_NAMES)[:5]), len(pool))
         if not pool:
             raise ValueError("异常检测需要 OK/良品图（NEGATIVE_DIR_NAMES 目录）"
                              "或至少一组正常样本图")
@@ -300,6 +310,7 @@ class AnomalyModel(BaseModel):
                       "ok_fp_rate": (round(n_fp / n_ok_v, 4) if n_ok_v else None)},
             "classes": self.classes,
             "memory_patches": int(self.memory.shape[0]),
+            "ok_source": ok_source,
             "train_ok_images": len(pool),
             "val_ng_images": len(val_ng),
             "val_ok_images": len(val_ok),

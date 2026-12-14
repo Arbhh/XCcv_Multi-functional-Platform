@@ -5,7 +5,6 @@ list_nodes() 下发给前端的节点库数据自洽（的 schema 面板数据�
 """
 
 from .ir import PORT_TYPES
-from .node_base import VisionNode
 
 _REGISTRY: dict = {}
 

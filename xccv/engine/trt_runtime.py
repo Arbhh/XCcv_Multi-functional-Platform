@@ -66,7 +66,7 @@ def local_compute_capability():
             return None
         cap = torch.cuda.get_device_capability(0)
         return int(cap[0]), int(cap[1])
-    except Exception:
+    except Exception:  # noqa: BLE001  探测面：无 CUDA/驱动异常时按未知算力
         log.debug("CUDA 算力查询失败")
         return None
 
@@ -142,7 +142,7 @@ def _make_capture_logger(trt):
         def log(self, severity, msg):
             try:
                 keep = int(severity) <= int(trt.ILogger.WARNING)
-            except Exception:
+            except Exception:  # noqa: BLE001  枚举形态差异：全保留即可
                 log.debug("TRT 日志级别比较失败（全保留）")
                 keep = True
             if keep:
@@ -152,8 +152,8 @@ def _make_capture_logger(trt):
 
 
 def _trt_dtype_to_torch(dt):
-    import torch
     import tensorrt as trt
+    import torch
 
     return {
         trt.DataType.FLOAT: torch.float32,
@@ -190,7 +190,7 @@ class TrtEngine:
         # 绝不能被下面的 TypeError 转译伪装成"无 GPU"
         try:
             logger = _make_capture_logger(trt)
-        except Exception:
+        except Exception:  # noqa: BLE001  降级路径：普通 Logger 同样可用
             log.debug("捕获型 Logger 构造失败（降级普通 Logger）")
             logger = trt.Logger(trt.Logger.WARNING)
         try:
@@ -403,6 +403,10 @@ class TrtRcnnModel(BaseModel):
             raise RuntimeError("引擎尚未加载")
         if self._heads is None:
             raise RuntimeError("检测头未加载（引擎容器缺少头权重）")
+        # 灰度训练的模型按训练同口径先转灰（容器头 color_mode；.pt 侧同构）
+        if getattr(self, "color_mode", "color") == "gray":
+            gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
+            image_bgr = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
         H, W = self._engine.input_shape[1:]   # 引擎帧 = (min_size, max_size)
         h0, w0 = image_bgr.shape[:2]
         # T14 letterbox 对齐：与 torch 源模型 GeneralizedRCNNTransform 同口径
@@ -468,6 +472,8 @@ class TrtClassifierModel(BaseModel):
         self.num_classes = len(classes)
         self._input_size = input_size
         self._engine: TrtEngine | None = None
+        # 灰度训练标记（registry 按容器头 color_mode 回填；缺省彩色）
+        self.color_mode = "color"
         self.device = resolve_device(device)
         # 口径统一：与 ClassifierModel 的分数语义一致（softmax 概率）——
         # 测试平台结果表/服务契约按此展示，不再缺省
@@ -494,7 +500,6 @@ class TrtClassifierModel(BaseModel):
 
     def predict(self, image_bgr: np.ndarray, conf: float = 0.0, iou: float = 0.0) -> Prediction:
         import cv2
-        import torch
         from PIL import Image
         from torchvision import transforms as T
 
@@ -504,6 +509,10 @@ class TrtClassifierModel(BaseModel):
             raise RuntimeError("引擎尚未加载")
         hw = (self._input_size, self._input_size) if isinstance(self._input_size, int) \
             else tuple(self._input_size)
+        # 灰度训练的模型按训练同口径先转灰（容器头 color_mode；.pt 侧同构）
+        if getattr(self, "color_mode", "color") == "gray":
+            gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
+            image_bgr = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
         rgb = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB)
         x = T.Compose([
             T.Resize((int(hw[0]), int(hw[1]))),  # 与 ClassifierModel 同口径：方形拉伸

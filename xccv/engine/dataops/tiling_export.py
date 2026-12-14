@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """滑窗物理裁图导出：把大图按滑动窗切成 tile 图片并同步切分标注。
 
 口径对齐切图训练（engine.dataset.tiling）：
@@ -14,18 +13,21 @@ min_visibility=0.3。
 """
 
 import json
+import logging
 import random
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..io_utils import imread_unicode
 from ..dataset.tiling import _starts
-from .labelops import SamplePair, _load_json, scan_pairs
+from ..io_utils import imread_unicode
+from .labelops import _load_json, scan_pairs
 
 TILE_DEFAULT = 640
 OVERLAP_DEFAULT = 0.2
 BG_KEEP_DEFAULT = 0.15
 MIN_VIS_DEFAULT = 0.3
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -198,7 +200,9 @@ def plan_tiles(pairs: list, tile: int = TILE_DEFAULT, overlap: float = OVERLAP_D
             try:
                 data = _load_json(pair.json)
                 shapes = data.get("shapes", [])
-            except Exception:
+            except Exception:  # noqa: BLE001  导出面：坏标注按空形状 tile 导出
+                log.debug("label json read failed (tile exports as background): %s",
+                          pair.json)
                 shapes = []
         xs = _starts(iw, tile, overlap)
         ys = _starts(ih, tile, overlap)

@@ -82,7 +82,7 @@ def split_samples(samples: list[Sample], val_ratio: float, seed: int = 42,
         return train, val
 
     if stratify:
-        groups: dict[str, list[Sample]] = {}
+        groups = {}  # 类型承自上方 group_split 分支声明（str 键）
         for s in samples:
             groups.setdefault(s.label, []).append(s)
         train, val = [], []
@@ -93,14 +93,16 @@ def split_samples(samples: list[Sample], val_ratio: float, seed: int = 42,
             train += tr
             val += va
     elif stratify_labels:
-        groups = {}
+        # 键为「图内标签集合」的 frozenset（互斥于上方 str 键 groups——
+        # 命名区分避免同函数同名异型绑定）
+        label_groups: dict[frozenset[str], list[Sample]] = {}
         for s in samples:
             key = frozenset(sh.label for sh in s.shapes if sh.label) \
                 or frozenset({""})
-            groups.setdefault(key, []).append(s)
+            label_groups.setdefault(key, []).append(s)
         train, val = [], []
-        for key in sorted(groups, key=lambda k: sorted(k)):
-            items = groups[key][:]
+        for key in sorted(label_groups, key=lambda k: sorted(k)):
+            items = label_groups[key][:]
             rng.shuffle(items)
             tr, va = _split_pool(items)
             train += tr
@@ -110,7 +112,7 @@ def split_samples(samples: list[Sample], val_ratio: float, seed: int = 42,
         # 收敛指标失去参照。
         val_cls = {sh.label for s in val for sh in s.shapes if sh.label}
         all_cls = set()
-        for k in groups:
+        for k in label_groups:
             all_cls |= set(k)
         for cls in sorted(all_cls):
             if not cls or cls in val_cls:

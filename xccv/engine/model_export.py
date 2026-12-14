@@ -112,7 +112,7 @@ def _ensure_trt_dll_search_path() -> None:
         from .offline import WEIGHTS_DIR
 
         candidates.append(Path(WEIGHTS_DIR) / "tensorrt")
-    except Exception:
+    except Exception:  # noqa: BLE001  探测面：无 weights 目录等常态
         log.debug("TensorRT 候选目录探测失败")
     candidates.append(Path(sys.prefix) / "bin")
     for d in candidates:
@@ -120,7 +120,7 @@ def _ensure_trt_dll_search_path() -> None:
             os.environ["PATH"] = f"{d}{os.pathsep}{os.environ.get('PATH', '')}"
             try:
                 os.add_dll_directory(str(d))
-            except Exception:
+            except Exception:  # noqa: BLE001  老 OS 不支持 add_dll_directory
                 log.debug("TensorRT 运行库目录注册失败")
             log.info("TensorRT 运行库目录: %s", d)
             break
@@ -134,7 +134,7 @@ def tensorrt_available() -> bool:
         import tensorrt  # noqa: F401
 
         return True
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001  可用性探测：库缺失属常态
         log.info("TensorRT 不可用: %s", e)
         return False
 
@@ -404,7 +404,10 @@ def _rcnn_export_payload(model, structure: dict | None = None):
     meta = {"kind": "rcnn", "arch": model.arch,
             "task": model.task.value, "classes": model.classes,
             "min_size": min_size, "max_size": max_size,
-            "feat_keys": keys, "color_mode": "rgb"}
+            "feat_keys": keys,
+            # 灰度训练的模型随容器携带颜色模式，加载侧按同一预处理推理
+            # （此前恒记 rgb，灰度模型加速后预处理不一致）
+            "color_mode": str(getattr(model, "color_mode", "") or "color")}
     return (_FpnFeatures(net), (3, min_size, max_size),
             [f"feat_{k}" for k in keys], meta, heads_buf.getvalue())
 
@@ -456,7 +459,8 @@ def export_engine(src, dst, imgsz: int | tuple[int, int] | None = None,
         _torch_to_engine(model.net.cpu().eval(), (1, 3, h, w), dst, half=half,
                          meta={"kind": "classifier", "arch": model.arch,
                                "classes": model.classes, "image_size": size,
-                               "color_mode": "rgb"},
+                               "color_mode": str(getattr(model, "color_mode", "")
+                                                 or "color")},
                          progress=progress)
     elif isinstance(model, RCNNModel):
         kind = "torch"
@@ -694,7 +698,7 @@ def _build_engine_from_onnx(onnx_bytes: bytes, dst: Path, meta: dict | None = No
     try:  # 禁用 TF32：TF32 卷积的数值偏差经深层传播会被放大，影响与
         # torch 权重推理的一致性（检出分数在阈值边缘会翻转）
         config.clear_flag(trt.BuilderFlag.TF32)
-    except Exception:
+    except Exception:  # noqa: BLE001  老 TensorRT 无此标志，保持默认
         log.debug("TF32 标志清除失败（保持默认）")
     if half:
         # FP16 半精度：引擎内部卷积/矩阵乘以 FP16 执行（I/O 仍为 ONNX 的

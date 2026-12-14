@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """剪枝子进程入口（强制防死机项）。
 
 用法（父窗口 QProcess 启动）::
@@ -66,7 +65,7 @@ def _progress_factory(sleep_map: dict):
 
 
 def _install_memory_guard(limit_mb: int = 0) -> None:
-    """子进程内存自保线程——RSS 超限即主动退出（中文事件行）。
+    """内存自保兜底：子进程 RSS 超限即主动退出（中文事件行）。
 
     父窗口水位看门狗只在 UI 发起剪枝时存在；CLI/复现直跑本 worker 没有
     父看门狗，DepGraph 组合爆炸（实测工业优化 R-CNN 45GB+、YOLO 30GB+）
@@ -123,6 +122,8 @@ def _flush_and_exit(code: int) -> None:
 
 
 def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(prog="xccv.engine.prune_worker")
     ap.add_argument("--mode", choices=["pre", "post"])
     ap.add_argument("--src")

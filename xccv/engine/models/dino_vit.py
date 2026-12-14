@@ -19,9 +19,10 @@ import hashlib
 import logging
 import os
 from pathlib import Path
+from typing import Any
 
 import torch
-import torch.nn as nn
+from torch import nn
 
 log = logging.getLogger(__name__)
 
@@ -164,7 +165,9 @@ class _TimmViT(nn.Module):
     """timm VisionTransformer 包装：forward 与参考 ViTExtractor 逐行同构
     （patch_embed → _pos_embed → norm_pre → blocks → norm → 丢 cls）。"""
 
-    def __init__(self, backbone: nn.Module, depth: int):
+    def __init__(self, backbone: Any, depth: int):
+        """backbone 为 timm VisionTransformer 运行期对象（无静态存根，
+        patch_embed/_pos_embed/norm_pre 等属性动态访问）。"""
         super().__init__()
         if depth < 12:
             backbone.blocks = nn.Sequential(*list(backbone.blocks)[:depth])
@@ -232,7 +235,7 @@ def fingerprint_matches(digest_hex16: str) -> bool:
         if ckpt is None:
             return False
         return hashlib.sha256(ckpt.read_bytes()).hexdigest()[:16] == digest_hex16
-    except Exception:
+    except Exception:  # noqa: BLE001  指纹辅助面：读取失败按不一致处理
         return False
 
 

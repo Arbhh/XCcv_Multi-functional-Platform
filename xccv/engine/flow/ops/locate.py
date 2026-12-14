@@ -49,7 +49,15 @@ def _parse_roi(text: str, w: int, h: int) -> tuple[int, int, int, int]:
     x1, y1, x2, y2 = nums
     if x2 <= x1 or y2 <= y1:
         raise ValueError("ROI 宽或高为零/为负")
-    return (max(0, int(x1)), max(0, int(y1)), min(w, int(round(x2))), min(h, int(round(y2))))
+    roi = (max(0, int(x1)), max(0, int(y1)),
+           min(w, int(round(x2))), min(h, int(round(y2))))
+    if roi[2] <= roi[0] or roi[3] <= roi[1]:
+        # ROI 完全在图外时钳位产生空 patch——find_circle 对空 patch
+        # 调 cv2.threshold、find_corner 对空数组调 np.gradient 直接崩；
+        # 显式报错进节点错误隔离
+        raise ValueError(
+            f"ROI ({x1:g},{y1:g},{x2:g},{y2:g}) 完全超出图像 {w}x{h}")
+    return roi
 
 
 @register_node
@@ -415,7 +423,10 @@ class TemplateMatch(VisionNode):
         out = Path(out_dir)
         out.mkdir(parents=True, exist_ok=True)
         path = out / f"tmpl_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}.png"
-        imwrite_unicode(path, crop)
+        if not imwrite_unicode(path, crop):
+            # 录制写盘失败显式抛错（此前静默 False——template_path 指向
+            # 不存在的文件，直到匹配节点才报错且难归因）
+            raise OSError(f"模板写盘失败：{path}")
         return str(path)
 
     # ---- 金字塔匹配主体 ----

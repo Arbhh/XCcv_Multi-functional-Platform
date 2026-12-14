@@ -630,6 +630,14 @@ class CifModel(BaseModel):
                 if ok_labels else list(data.train_samples))
         if not pool:
             pool = list(data.train_samples)
+        ok_source = "negative_dirs"
+        if not ok_labels:
+            # 与 patchcore 同口径：无 OK 目录时显式告警再回退（NG 混入记忆库）
+            ok_source = "all_images_fallback"
+            log.warning(
+                "no OK/negative dir found; CIF builds its memory bank from ALL "
+                "%d train images — put normal samples into an OK dir to avoid "
+                "contamination", len(pool))
         if not pool:
             raise ValueError("异常检测需要 OK/良品图（NEGATIVE_DIR_NAMES 目录）"
                              "或至少一组正常样本图")
@@ -728,6 +736,7 @@ class CifModel(BaseModel):
                       "ok_fp_rate": (round(n_fp / n_ok_v, 4) if n_ok_v else None)},
             "classes": self.classes,
             "memory_nodes": int(self.memory.shape[0]),
+            "ok_source": ok_source,
             "memory_clusters": N_CLUSTERS,
             "support_images": len(train_pool),
             "calib_images": len(calib),

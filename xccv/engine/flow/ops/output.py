@@ -21,7 +21,7 @@ from datetime import datetime
 
 import numpy as np
 
-from ..ir import Geometry, ImageData, ImageList, MeasureResult, NumberVal, ResultList
+from ..ir import Geometry, ImageData, MeasureResult, NumberVal, ResultList
 from ..node_base import ParamSpec, Port, VisionNode
 from ..registry import register_node
 
@@ -35,6 +35,35 @@ def _result_dir(ctx, params) -> "Path":
     flow_dir = ctx.get("flow_dir")
     base = Path(flow_dir) if flow_dir else Path.cwd()
     return base / "流程结果"
+
+
+def collect_flow_outputs(ex_results) -> tuple:
+    """按拓扑序收集全图 ok 节点输出（收敛：四处重复实现的单实现）。
+
+    入参 = Executor.results（{node_id: NodeResult}）；返回
+    (detection, classification, geometries, measurements)——检出与分类按
+    内容区分（有框=检测、有概率=分类，Prediction 两属性恒存在）；
+    ImageData（画布预览图）不收集；测量/结果类（有 to_json）进列表。
+    此前 routes_flow / flow_platform 批量线程 / result_output 各自实现，
+    口径漂移（忽略图进出与否、拓扑序排序）已有多次缺陷记录。
+    """
+    det, cls_src, geo_list, meas_list = None, None, [], []
+    for nid in sorted(ex_results):
+        r = ex_results[nid]
+        if not getattr(r, "ok", False):
+            continue
+        for v in (getattr(r, "outputs", None) or {}).values():
+            if isinstance(v, ImageData):
+                continue
+            if hasattr(v, "kind"):
+                geo_list.append(v)
+            elif getattr(v, "boxes", None):
+                det = det or v
+            elif getattr(v, "probs", None):
+                cls_src = cls_src or v
+            elif hasattr(v, "to_json"):
+                meas_list.append(v)
+    return det, cls_src, geo_list, meas_list
 
 
 def _collect_result(v, ctx):
@@ -75,7 +104,9 @@ def _collect_result(v, ctx):
                 ev = extra["verdict"]
                 verdict = ev if verdict is None else (verdict and ev)
             det_list.extend(detection_rows(value, classes))
-            cls_list.extend(classification_topk(value, classes))
+            # 异常检测的 probs=[图像 z 分数]（非类别概率），不写入 classifications
+            if ctx.get("model_task") != "anomaly":
+                cls_list.extend(classification_topk(value, classes))
     return det_list, cls_list, geo_list, meas_list, verdict
 
 
@@ -140,9 +171,9 @@ class ResultOutput(VisionNode):
 
 def _encode_to(path, mat, fmt: str, quality: int) -> bool:
     """中文路径安全写图（imencode+tofile），jpg 支持质量参数。"""
-    import cv2
-
     from pathlib import Path
+
+    import cv2
 
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -254,8 +285,9 @@ class ImageSink(VisionNode):
         return {}
 
 
-CSV_COLUMNS = ("source", "time", "index", "label", "label_id", "score", "x1", "y1",
-               "x2", "y2", "bbox_area", "mask_area", "value", "unit", "passed")
+CSV_COLUMNS = ("source", "time", "index", "label", "label_id", "score", "text",
+               "x1", "y1", "x2", "y2", "bbox_area", "mask_area", "value",
+               "unit", "passed")
 
 
 def parse_csv_columns(text) -> list:
@@ -309,7 +341,13 @@ class CsvSink(VisionNode):
         num = inputs.get("number")
         value, unit = "", ""
         rv = inputs.get("result")
-        rv = getattr(rv, "value", rv) if isinstance(rv, ResultList) else rv
+        if isinstance(rv, ResultList):
+            # ResultList 的值属性是 values（ir.py；此前按 value 取落空
+            # → 逐图结果整列丢失）——展开为逐值多行
+            vals = rv.values or []
+            rows0 = [dict(base, value="" if v is None else v, unit="", passed="")
+                     for v in vals]
+            return rows0 or [dict(base, value="", unit="", passed="")]
         if isinstance(rv, MeasureResult):
             value = rv.value if rv.value is not None else rv.values
             unit = rv.unit
@@ -331,7 +369,8 @@ class CsvSink(VisionNode):
             for i, r in enumerate(detection_rows(rv, classes)):
                 x1, y1, x2, y2 = r["bbox"]
                 rows.append(dict(common, index=i, label=r["label"], label_id=r["label_id"],
-                                 score=r["score"], x1=x1, y1=y1, x2=x2, y2=y2,
+                                 score=r["score"], text=r.get("text", ""),
+                                 x1=x1, y1=y1, x2=x2, y2=y2,
                                  bbox_area=r["bbox_area"], mask_area=r.get("mask_area", "")))
         if not rows and (value != "" or passed is not None):
             rows.append(common)

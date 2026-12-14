@@ -15,9 +15,9 @@
 
 import json
 import logging
+
 log = logging.getLogger(__name__)
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -226,13 +226,21 @@ def apply_flow(pred: "Prediction", image_size: tuple[int, int], flow: dict,
         steps.append({"op": op, "before": before, "after": int(keep.sum())})
 
     labels, scores, boxes = [], [], []
-    masks = None if pred.masks is None else []
+    masks: list | None = None if pred.masks is None else []
+    texts: Any = getattr(pred, "texts", None)
+    out_texts: list | None = [] if texts is not None else None
     for i in np.where(keep)[0]:
         labels.append(int(pred.labels[i]))
         scores.append(float(pred.scores[i]))
         boxes.append([float(v) for v in pred.boxes[i]])
         if pred.masks is not None:
             masks.append(pred.masks[i])
+        if out_texts is not None:
+            out_texts.append(str(texts[i]) if i < len(texts) else "")
+    # 图像级附加字段随检出透传：异常检测 probs=[图像 z]（图像级，与框无关，
+    # 原样保留）；OCR texts=逐框文本（随框子集对齐）。此前重建 Prediction
+    # 时两者被丢弃——挂检出流程后异常图像分/OCR 识别文本消失。
+    probs = list(getattr(pred, "probs", None) or [])
 
     # 数量判定（基于过滤后数量）
     verdict = None
@@ -251,16 +259,20 @@ def apply_flow(pred: "Prediction", image_size: tuple[int, int], flow: dict,
     r_masks = None
     if pred.masks is not None:
         r_masks = [pred.masks[i] if i < len(pred.masks) else None for i in removed_idx]
+    r_texts = (None if out_texts is None
+               else [str(texts[i]) if i < len(texts) else "" for i in removed_idx])
     removed_pred = Prediction(
         labels=[int(pred.labels[i]) for i in removed_idx],
         scores=[float(pred.scores[i]) for i in removed_idx],
         boxes=[[float(v) for v in pred.boxes[i]] for i in removed_idx],
-        masks=r_masks)
+        masks=r_masks, texts=r_texts)
     info = {"steps": steps, "count_check": verdict,
             "removed": int(n - len(labels)), "removed_prediction": removed_pred}
     _LOG.info("检出过滤链完成：%d → %d（移除 %d，count_check=%s）",
               n, len(labels), info["removed"], verdict)
-    return Prediction(labels=labels, scores=scores, boxes=boxes, masks=masks), info
+    return Prediction(labels=labels, scores=scores, boxes=boxes, masks=masks,
+                      texts=out_texts,
+                      probs=([round(float(p), 6) for p in probs] or None)), info
 
 
 def flow_class_mismatch(flow: dict, classes: list[str]) -> list[str]:
@@ -316,7 +328,7 @@ def load_flow(path) -> dict | None:
         return None
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception:  # noqa: BLE001  配置读取面：坏文件按未配置处理
         log.debug("检出流程 JSON 解析失败（按未配置处理）")
         return None
     fmt = sniff_format(data)

@@ -34,7 +34,12 @@ from ..ir import Geometry, ImageData, ImageList, ResultItem, ResultList, result_
 from ..node_base import ParamSpec, Port, VisionNode
 from ..registry import get_node_class, register_node
 from .crop import (
-    _MARGIN_PX, _save_dir, _seq, _source_stem, _write, expand_box,
+    _MARGIN_PX,
+    _save_dir,
+    _seq,
+    _source_stem,
+    _write,
+    expand_box,
     grid_rects,
 )
 
@@ -218,7 +223,7 @@ class ModelOnList(VisionNode):
     }
 
     def run(self, inputs, params, ctx):
-        from ...models.prediction import Prediction   # 纯数据契约（torch-free）
+        from ...models.prediction import Prediction  # 纯数据契约（torch-free）
         from .ai_bridge import _load_model_session
 
         path = str(params.get("model_path") or "")
@@ -341,7 +346,7 @@ class MaskToBox(VisionNode):
     }
 
     def run(self, inputs, params, ctx):
-        from ...models.prediction import Prediction   # 纯数据契约（torch-free）
+        from ...models.prediction import Prediction  # 纯数据契约（torch-free）
         from .ai_bridge import DetectionPlus
 
         det = inputs["result"]
@@ -490,8 +495,7 @@ class MergeResults(VisionNode):
     }
 
     def run(self, inputs, params, ctx):
-        from ...models.prediction import Prediction   # 纯数据契约（torch-free）
-        from ..ir import NumberVal
+        from ...models.prediction import Prediction  # 纯数据契约（torch-free）
         from .ai_bridge import DetectionPlus
 
         # ---- 收集全部成对输入：(roi 或 None, 结果值) ----

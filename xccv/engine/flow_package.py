@@ -12,7 +12,6 @@ import json
 import struct
 from pathlib import Path, PureWindowsPath
 
-
 _MAGIC = b"XVAP"
 
 # 模型引用参数键（预留扩展接口）：两代流程 AI 节点分别用 model_file /

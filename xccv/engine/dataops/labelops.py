@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """labelme 数据集标签批量操作纯逻辑（替换 / 删除 / 迁移）。
 
 约定：
@@ -11,10 +10,14 @@
 """
 
 import json
+import logging
+import os.path as osp
 import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
 
@@ -82,7 +85,8 @@ def iter_labels(pair: SamplePair) -> set:
         return set()
     try:
         data = _load_json(pair.json)
-    except Exception:
+    except Exception:  # noqa: BLE001  扫描面：坏文件按无标签处理
+        log.debug("label json read failed (treat as unlabeled): %s", pair.json)
         return set()
     labels = set()
     for s in data.get("shapes", []):
@@ -123,7 +127,8 @@ def plan_replace(pairs: list, old: str, new: str, regex: bool = False) -> list:
             continue
         try:
             data = _load_json(pair.json)
-        except Exception:
+        except Exception:  # noqa: BLE001  扫描面：坏文件跳过并计数
+            log.debug("label json read failed (replace plan skips): %s", pair.json)
             continue
         entry = ReplaceEntry(json_path=pair.json)
         for idx, s in enumerate(data.get("shapes", [])):
@@ -212,7 +217,8 @@ def plan_delete(pairs: list, labels: list, mode: str = "shapes") -> list:
             continue
         try:
             data = _load_json(pair.json)
-        except Exception:
+        except Exception:  # noqa: BLE001  扫描面：坏文件跳过并计数
+            log.debug("label json read failed (migrate plan skips): %s", pair.json)
             continue
         shape_labels = [s.get("label") or "" for s in data.get("shapes", [])]
         if mode == "shapes":
@@ -250,11 +256,21 @@ def apply_delete(entries: list, backup_dir: Path | None = None) -> dict:
     备份目录防同名覆盖：同名文件追加 _N 序号。
     """
     n_shapes = n_json = n_images = n_skipped = 0
+    # 备份镜像相对结构——以全部条目的公共父目录为根（此前扁平化让
+    # 子目录同名互相 _N 序号错位，归属难辨）
+    _parents = {str(Path(e.json_path).parent) for e in entries if e.json_path} | \
+        {str(Path(e.image_path).parent) for e in entries
+         if getattr(e, "image_path", None)}
+    backup_root = Path(osp.commonpath(_parents)) if _parents else Path()
 
     def _backup(path: Path) -> None:
         if backup_dir is None:
             return
-        bdir = Path(backup_dir)
+        try:
+            sub = path.parent.relative_to(backup_root)
+        except ValueError:
+            sub = Path()
+        bdir = Path(backup_dir) / sub
         bdir.mkdir(parents=True, exist_ok=True)
         target = bdir / path.name
         if target.exists():

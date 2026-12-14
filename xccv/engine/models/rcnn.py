@@ -9,15 +9,15 @@ from pathlib import Path
 import cv2
 import numpy as np
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
+import torchvision
+from pycocotools import mask as maskUtils
 from pycocotools.coco import COCO
 from pycocotools.cocoeval import COCOeval
-from pycocotools import mask as maskUtils
+from torch import nn
 from torch.utils.data import DataLoader, Dataset
 from torchvision.models.detection import fasterrcnn_resnet50_fpn, maskrcnn_resnet50_fpn
 from torchvision.models.detection.mask_rcnn import MaskRCNNHeads, MaskRCNNPredictor
-import torchvision
 from torchvision.ops import sigmoid_focal_loss
 
 from ..dataset.base import TaskType
@@ -26,8 +26,9 @@ from ..dataset.transforms import maybe_apply_ops
 from ..io_utils import imread_unicode
 from ..metrics.detection import detection_confusion_matrix
 from ..metrics.loose import loose_bbox_metrics
-from .modules import CBAM, replace_convs_with_dcn
+from ..metrics.loose import sane as _sane  # 哨兵归零公共实现（G7 收口）
 from .base import BaseModel, Prediction, TrainConfig, TrainReporter, negative_fp_stats
+from .modules import CBAM, replace_convs_with_dcn
 
 log = logging.getLogger(__name__)
 
@@ -155,7 +156,7 @@ class RcnnDataset(Dataset):
         shapes = list(s.shapes)
         H, W = img.shape[:2]
         if e.x is None:  # 整图混入条目
-            e_x, e_y, tile = 0, 0, W if W >= H else H
+            e_x, e_y, tile = 0, 0, max(W, H)
             crop = img
         else:
             e_x, e_y, tile = e.x, e.y, self._tile
@@ -292,7 +293,8 @@ def _deepest_stages(body: nn.Module, n: int = 2) -> dict[str, int]:
         for name, module in body.named_children():
             try:
                 t = module(t)
-            except Exception:
+            except Exception:  # noqa: BLE001  特征探测：非特征子模块到此为止
+                log.debug("module %s probe failed (feature stages complete)", name)
                 break  # 非特征子模块（如裸 ResNet 的分类头），特征 stage 已记录完
             if t.dim() != 4 or t.shape[-1] < 2 or t.shape[-2] < 2:
                 break  # avgpool/flatten 等终止特征流的子模块不记录
@@ -422,12 +424,11 @@ def _load_slim_pretrained(net, num_classes: int) -> bool:
     （COCO 类数与用户类别数不一致的头层跳过，不静默丢弃）。缺文件/损坏
     只告警返回 False，不阻断训练。
     """
-    import io
     from pathlib import Path
 
-    from ..offline import WEIGHTS_DIR   # 约定：算法引擎权重目录（开发态=
+    from ..offline import WEIGHTS_DIR  # 约定：算法引擎权重目录（开发态=
+
     # xccv/engine/weights/，安装态=运行根 weights/，见 engine/offline.py）
-    from .modules import load_state_dict_compat
 
     roots = [WEIGHTS_DIR, Path(app_paths_fallback())]
     cands = []
@@ -468,7 +469,7 @@ def _load_slim_pretrained(net, num_classes: int) -> bool:
             net.load_state_dict(strict, strict=False)
             log.info("已注入 slim 预训练权重：%s", cand.name)
             return True
-        except Exception:  # noqa: BLE001  预训练失败不阻断训练
+        except Exception:
             log.warning("slim 预训练权重加载失败（忽略）：%s", cand.name,
                         exc_info=True)
     return False
@@ -556,7 +557,8 @@ def _vram_batch_cap(requested: int, min_size: int, use_amp: bool,
     """
     try:
         free_b, _total = torch.cuda.mem_get_info()
-    except Exception:
+    except Exception:  # noqa: BLE001  显存查询失败：按用户设置不降批
+        log.debug("CUDA free VRAM query failed (VRAM budget estimate skipped)")
         return requested
     per_img_gb = (max(min_size, 320) / 800.0) ** 2 * (1.4 if use_amp else 2.2)
     per_img_gb *= _vram_arch_factor(arch)
@@ -700,8 +702,7 @@ class RCNNModel(BaseModel):
             #（超时/校验与训练链路同口径；失败回退 torchvision 自带下载；
             # 进度经 notify 上报训练页，与 YOLO 预训练权重下载同源可见）
             try:
-                from ..weights.ensure_family_weights import (
-                    ensure_rcnn_backbones)
+                from ..weights.ensure_family_weights import ensure_rcnn_backbones
                 ensure_rcnn_backbones(arch, slim_head, notify=notify)
             except Exception:
                 log.warning("R-CNN 骨干初始权重预取失败"
@@ -728,9 +729,11 @@ class RCNNModel(BaseModel):
             # 参数量/显存约为 R50 版的一半，小数据集工业缺陷任务上精度接近；
             # ImageNet 骨干权重走随包 resnet18-f37072fd.pth（离线可用）
             from torchvision.models.detection import MaskRCNN
-            from torchvision.models.resnet import ResNet18_Weights
             from torchvision.models.detection.backbone_utils import (
-                BackboneWithFPN, resnet_fpn_backbone)
+                BackboneWithFPN,
+                resnet_fpn_backbone,
+            )
+            from torchvision.models.resnet import ResNet18_Weights
 
             weights18 = ResNet18_Weights.IMAGENET1K_V1 if use_pretrained else None
             if slim_head:
@@ -774,8 +777,7 @@ class RCNNModel(BaseModel):
             # slim 头组：FPN64 → 两层 256 FC + 4×64 掩码头（light 时 2×64）。
             # 键名按 torchvision 0.22 实测（TwoMLPHead 两参签名、mask 头 ModuleList
             # 索引直挂、predictor 键 conv5_mask/mask_fcn_logits）——转换器依赖此结构。
-            from torchvision.models.detection.faster_rcnn import (
-                FastRCNNPredictor, TwoMLPHead)
+            from torchvision.models.detection.faster_rcnn import FastRCNNPredictor, TwoMLPHead
 
             oc = net.backbone.out_channels
             net.roi_heads.box_head = TwoMLPHead(oc * 7 * 7, 256)
@@ -820,10 +822,10 @@ class RCNNModel(BaseModel):
         self._min_size = size
         resume = cfg.resume_from_pruned and getattr(self, "resume_weights", False)
         anchor_used = None
-        if getattr(cfg, "anchor_small", False):
+        if cfg.anchor_small:
             # 小目标锚框自适应（训练平台 UI 可选，默认关）：切图训练按 tile
             # 边长取底径，否则按入网短边；ckpt 记录 anchor_base 供加载重建
-            eff = int(cfg.tile_size) if (getattr(cfg, "tiling", False)
+            eff = int(cfg.tile_size) if (cfg.tiling
                                          and int(cfg.tile_size) > 0) else size
             anchor_used = _anchor_base(eff)
         if not resume:
@@ -848,7 +850,7 @@ class RCNNModel(BaseModel):
 
         try:
             tiling_cfg = None
-            if getattr(cfg, "tiling", False):
+            if cfg.tiling:
                 tiling_cfg = {"tile": int(cfg.tile_size),
                               "overlap": float(cfg.tile_overlap),
                               "bg_tile_keep": float(cfg.bg_tile_keep),
@@ -888,7 +890,8 @@ class RCNNModel(BaseModel):
                 per_img_gb *= _vram_arch_factor(self.arch)
                 try:
                     free_gb = torch.cuda.mem_get_info()[0] / 2**30
-                except Exception:
+                except Exception:  # noqa: BLE001  显存查询失败：不自动启检查点
+                    log.debug("CUDA free VRAM query failed (grad ckpt auto skipped)")
                     free_gb = None
                 need_ckpt = bool(free_gb and cfg.batch_size * per_img_gb > free_gb * 0.85)
             ckpt_patches = _apply_grad_checkpoint(self.net) if need_ckpt else []
@@ -906,7 +909,7 @@ class RCNNModel(BaseModel):
                      "开" if need_ckpt else "关")
             pin = self.device == "cuda"
             gen = (torch.Generator().manual_seed(cfg.seed)
-                   if getattr(cfg, "deterministic", False) else None)  # 
+                   if getattr(cfg, "deterministic", False) else None)
             loader = DataLoader(train_set, batch_size=bs, shuffle=True,
                                 num_workers=cfg.workers, collate_fn=_collate,
                                 pin_memory=pin,
@@ -1151,10 +1154,8 @@ class RCNNModel(BaseModel):
             return out
         coco_gt = vloader.dataset.coco
         coco_dt = coco_gt.loadRes(dets)
-        # pycocotools 对"无有效评估组合"返回哨兵值 -1，
-        # 平台展示口径统一归零，保证指标始终在 [0,1]
-        def _sane(x: float) -> float:
-            return round(max(0.0, float(x)), 4)
+        # pycocotools 对"无有效评估组合"返回哨兵值 -1，平台展示口径统一
+        # 归零（_sane 由 metrics.loose 公共提供，不再本文件重写）
 
         iou_types = ["bbox"] + (["segm"] if self.with_masks else [])
         out = {}
@@ -1169,8 +1170,10 @@ class RCNNModel(BaseModel):
         # 宽松口径：IoU 阈值 {0.10,0.25,0.50} 三档 AP 平均（比 COCO 的
         # [0.50:0.95] 十档平均宽松得多，工业缺陷框匹配更宽容）；
         # COCO 标准口径照常并存。逐类 AP@50 取宽松数组 IoU 0.50 档
-        # （与标准 map50 同口径）。
-        out.update(loose_bbox_metrics(coco_gt, dets, per_class=True))
+        # （与标准 map50 同口径）；coco_dt 传已构造产物（G7：同一批
+        # dets 不再二次 loadRes）。
+        out.update(loose_bbox_metrics(coco_gt, dets, per_class=True,
+                                      coco_dt=coco_dt))
         return out
 
     def _collect_detections(self, vloader) -> list:

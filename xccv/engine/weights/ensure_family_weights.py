@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """SAM / DINO / DINOv2 / R-CNN 骨干权重的运行时接管下载（与 CLI 共享层）。
 
 需求：训练/推理/标注启动时探测到预训练权重缺失即自动经统一下载器补齐——
@@ -318,7 +317,7 @@ class WeightEntry:
 def sam_entries() -> list:
     """SAM 族条目（AI 智能标注，落 WEIGHTS_DIR/sam/，与 ai_assist 对齐）。
 
-    sha256 为官方资产指纹（本机官方来源产物实测，torchvision 条目与
+    sha256 为官方资产指纹（官方来源产物实测，torchvision 条目与
     官方文件名前缀自洽互证）——下载完成后强校验防镜像替换。
     """
     pts = (("sam2.1_t.pt", "SAM2.1-T：均衡（默认档）",
@@ -438,7 +437,7 @@ def download_named(name: str, dest: Path, urls: tuple, min_bytes: int,
             if notify:
                 notify(f"就绪 {name}", 1.0)
             return "新下载完成"
-        except Exception as exc:  # noqa: BLE001（逐源记录，最后统一上报）
+        except Exception as exc:  # noqa: BLE001 - 逐源记录，最后统一上报
             errors.append(f"源{idx} {type(exc).__name__}: {str(exc)[:160]}")
             log.warning("权重下载失败（%s/%s，%s）：%s", idx, len(urls), url, exc)
             try:

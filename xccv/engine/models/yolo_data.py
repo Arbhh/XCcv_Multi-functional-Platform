@@ -98,7 +98,7 @@ class InMemoryYoloDataset(YOLODataset):
         ul_task = {"segmentation": "segment"}.get(task, task)  # ultralytics 任务名
         super().__init__(*args, task=ul_task, **kwargs)
 
-    def get_img_files(self, img_path):  # noqa: ARG002 - 原实现按目录/清单扫描磁盘
+    def get_img_files(self, img_path):
         """直接使用样本清单中的原图路径（不扫描、不复制）。"""
         return [str(s.image_path) for s in self._samples]
 
@@ -160,7 +160,7 @@ class InMemoryYoloDataset(YOLODataset):
             label["rect_shape"] = self.batch_shapes[self.batch[index]]
         return self.update_labels_info(label)
 
-    def load_image(self, i: int, rect_mode: bool = True):  # noqa: ARG002
+    def load_image(self, i: int, rect_mode: bool = True):
         """读原图并长边缩放到 imgsz（保持长宽比，与 get_image_and_label 同一几何）。"""
         im = self._read_original(i)
         h0, w0 = im.shape[:2]
@@ -178,7 +178,7 @@ def make_yolo_trainer(task: str):
     """构造内存训练器类：task 为 detect/segment，分别继承对应官方 Trainer。"""
     base = SegmentationTrainer if task == "segmentation" else DetectionTrainer
 
-    class XccvYoloTrainer(base):
+    class XccvYoloTrainer(base):  # type: ignore[misc,valid-type]  # 运行期动态基类（detect/segment 二选一）
         """数据装配内存化 + 剪枝模型恢复训练。"""
 
         _xccv_data: dict = {}

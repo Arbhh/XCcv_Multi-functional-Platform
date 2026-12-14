@@ -27,7 +27,9 @@ _collect_* 分支；per_image/dims 结构三口径同构（只增不改）。
 """
 
 from __future__ import annotations
+
 import logging
+
 log = logging.getLogger(__name__)
 
 import json
@@ -112,6 +114,16 @@ def read_gt_shapes(json_path: Path) -> tuple[list, list]:
     """labelme json → ([xyxy 框], [标签])（read_gt_full 的 GT 部分）。"""
     boxes, labels, _, _ = read_gt_full(json_path)
     return boxes, labels
+
+
+def gt_json_ok(json_path: Path) -> bool:
+    """GT json 可读性：存在且能解析为 dict 才参与评估——损坏文件
+    不再按「已审无缺陷」口径当空 GT（检出会全记 OK 误检，结论反向失真）。"""
+    try:
+        data = json.loads(Path(json_path).read_text(encoding="utf-8"))
+        return isinstance(data, dict)
+    except Exception:  # noqa: BLE001  可读性探测：任何解析失败都算不可读
+        return False
 
 
 def _match_full(det_boxes, det_labels, det_scores,
@@ -353,6 +365,11 @@ def collect_match_stats(results: list, iou_thr: float = 0.5, task=None,
         path = Path(str(r.get("path") or r.get("file") or ""))
         dets = r.get("detections") or []
         json_path = path.with_suffix(".json")
+        # GT JSON 不可读≠已审无缺陷——从统计排除并单列（此前按空 GT
+        # 评估，检出全记 OK 误检）
+        if json_path.exists() and not gt_json_ok(json_path):
+            stats.setdefault("gt_unreadable", []).append(str(path))
+            continue
         gt_boxes, gt_labels, regions, skipped_shapes = read_gt_full(json_path)
         if skipped_shapes:
             # circle/line 等不支持形状不参与框匹配——聚合计数供 UI 提示

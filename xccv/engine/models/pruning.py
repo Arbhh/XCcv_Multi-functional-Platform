@@ -159,7 +159,7 @@ def prune_model(model, example_inputs, ratio: float, ignored_layers=None,
             try:
                 progress(phase, detail=detail)
             except Exception:  # noqa: BLE001  上报失败不影响剪枝
-                pass
+                log.debug("progress callback failed (ignored)")
 
     if ratio <= 0:
         return "off"
@@ -237,8 +237,8 @@ def prune_checkpoint(src: Path, dst: Path, ratio: float, progress=None) -> dict:
     if progress is not None:
         try:
             progress("load", detail=f"已加载 {src.name}")
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception:  # noqa: BLE001  上报失败不影响剪枝
+            log.debug("progress callback failed (ignored)")
     if isinstance(ckpt, dict) and ckpt.get("format") == "xccv-classifier":
         log.info("识别为分类权重 (arch=%s)", ckpt.get("arch"))
         return _prune_classifier_ckpt(ckpt, dst, ratio, progress)
@@ -260,8 +260,8 @@ def pretrain_prune(model_name: str, task, num_classes: int, ratio: float,
     通道耦合追踪与 ignored 策略与训练后剪枝完全一致。
     """
     task = TaskType(task)
-    w = int(image_width) if int(image_width) > 0 else 0
-    h = int(image_height) if int(image_height) > 0 else 0
+    w = max(0, int(image_width))
+    h = max(0, int(image_height))
     classes = list(classes or [])
     log.info("训练前剪枝: 模型=%s 任务=%s 类别数=%d 比例=%s 输入=%s 设备=%s",
              model_name, task.value, num_classes, ratio, (h, w) if w and h else "默认",
@@ -374,8 +374,8 @@ def _finish(ckpt, dst: Path, net, info: str, before: int, after: int,
     if progress is not None:
         try:
             progress("save", detail=str(dst.name))
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception:  # noqa: BLE001  上报失败不影响剪枝
+            log.debug("progress callback failed (ignored)")
     # 剪枝产物 v2：结构描述（scheme=形状移植）+ state_dict——不再内嵌整网
     # 对象（去 pickle），加载侧按 state_dict 形状重建剪后网络
     ckpt["pruned_v2"] = {"scheme": "shape-transplant", "info": info}
@@ -413,7 +413,7 @@ def _prune_rcnn_ckpt(ckpt: dict, dst: Path, ratio: float,
                      progress=None) -> dict:
     from .rcnn import RCNNModel
 
-    # 实测：工业优化 R-CNN（DCN 可变形卷积
+    # 第二层（实测）：工业优化 R-CNN（DCN 可变形卷积
     # + CBAM）剪枝 = DepGraph 组合爆炸——DCN 的 unwrapped 参数与 CBAM
     # gate 使依赖分组递归失控，内存可达 45GB+（与 YOLO DepGraph 同源，
     # torch-pruning 对 unwrapped/多分支结构不可用）。受控停用：默认快速

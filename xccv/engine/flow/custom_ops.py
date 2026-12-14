@@ -152,7 +152,7 @@ def _compile_script(op_id: str, code: str):
     glb = {"__builtins__": dict(_SAFE_BUILTINS), "__name__": f"custom_{op_id}",
            "np": np, "cv2": cv2, "math": math, "ImageData": ImageData,
            "Geometry": Geometry, "MeasureResult": MeasureResult, "NumberVal": NumberVal}
-    exec(compile(code, f"<custom/{op_id}>", "exec"), glb)  # noqa: S102  已经 AST 安检
+    exec(compile(code, f"<custom/{op_id}>", "exec"), glb)
     return glb["run"]
 
 
@@ -217,7 +217,7 @@ def _placeholders(obj) -> set:
 
 
 def _norm_type(t: str) -> str:
-    return t[6:] if t.startswith("xccv2/") else t
+    return t.removeprefix("xccv2/")
 
 
 def validate_op_def(d) -> list:
