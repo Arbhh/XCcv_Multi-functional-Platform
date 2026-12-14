@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """滑窗裁图导出：数据目录 → tile 图片 + 同步切分标注（窗口坐标）。
 
 默认参数对齐切图训练现行口径（tile=640 / overlap=0.2 / bg_tile_keep=0.15 /
@@ -10,19 +9,33 @@ import logging
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
-    QCheckBox, QFormLayout, QGroupBox, QLabel, QMessageBox, QProgressBar,
-    QPushButton, QVBoxLayout,
+    QCheckBox,
+    QFormLayout,
+    QGroupBox,
+    QLabel,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QVBoxLayout,
 )
 
-from ...engine.dataops.tiling_export import (
-    BG_KEEP_DEFAULT, MIN_VIS_DEFAULT, OVERLAP_DEFAULT, TILE_DEFAULT,
-    export_tiles, plan_tiles,
-)
 from ...engine.dataops.labelops import scan_pairs
+from ...engine.dataops.tiling_export import (
+    BG_KEEP_DEFAULT,
+    MIN_VIS_DEFAULT,
+    OVERLAP_DEFAULT,
+    TILE_DEFAULT,
+    export_tiles,
+    plan_tiles,
+)
 from ...i18n import tr
 from .base import DataToolWindow
 from .common import (
-    DirRow, NoWheelDoubleSpin, NoWheelSpin, PreviewTable, confirm_execute,
+    DirRow,
+    NoWheelDoubleSpin,
+    NoWheelSpin,
+    PreviewTable,
+    confirm_execute,
     rel_display,
 )
 from .registry import ToolSpec, register
@@ -137,6 +150,9 @@ class TilingExportWindow(DataToolWindow):
         self.exec_btn.setEnabled(bool(self._plan))
 
     def _export(self):
+        # 执行互斥——运行中重复导出同一计划
+        if self._busy():
+            return
         dst = self.dst_row.path()
         if dst is None:
             QMessageBox.information(self, tr("请检查"), tr("请填写输出目录"))

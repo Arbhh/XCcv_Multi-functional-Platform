@@ -4,16 +4,16 @@
 已被主界面「流程图」页（flow_platform.FlowPage + FlowGraphWebWindow
 HTML 画布）完全取代，0.7.5 起弃用归档。本文件承接旧版文件中仍被
 FlowPage / FlowGraphWebWindow / 测试使用的**纯逻辑与共享助手**：
-流程 JSON 读写、.xvap 物化、打包前校验、问题清单弹窗。
+流程 JSON 读写、.xvap 物化、打包前校验。
 
-纪律：本文件只放跨窗口共享的逻辑；UI 窗口类不在此处。
+纪律：本文件只放跨窗口共享的逻辑，模块导入零 Qt——桥进程（Web 承载壳）
+直接复用校验与物化。校验未通过的问题清单弹窗属界面，由 Qt 调用方经
+ui_widgets.show_problem_list 呈现。
 """
 
 import json
 import logging
 from pathlib import Path
-
-from PyQt5.QtWidgets import QMessageBox
 
 from ..engine import detection_flow as df
 from ..engine import flow_package as fp
@@ -22,7 +22,6 @@ from ..i18n import tr
 log = logging.getLogger(__name__)
 
 _EMPTY_FLOW = {"last_node_id": 0, "last_link_id": 0, "nodes": [], "links": []}
-_MODEL_FILE_DLG = tr('模型权重 (*.pt *.engine *.onnx *.ovir);;所有文件 (*)')
 
 
 def _write_flow_json(path: Path, flow: dict) -> None:
@@ -45,24 +44,30 @@ def _model_file_problems(model_file: str) -> list[str]:
     """
     p = Path(model_file)
     if not p.is_file():
-        return [tr('模型节点引用的权重文件不存在：{}').format(model_file)]
+        return [tr('模型节点引用的权重文件不存在：{path}').format(path=model_file)]
     with p.open("rb") as f:
         head = f.read(8)
     if len(head) < 4:
-        return [tr('模型文件为空或损坏：{}').format(p.name)]
+        return [tr('模型文件为空或损坏：{path}').format(path=p.name)]
     suffix = p.suffix.lower()
     if suffix == ".xvap":
         if not head.startswith(_MAGIC_XVAP):
-            return [tr('流程包文件不是有效的 .xvap（缺 XVAP 头）：{}').format(p.name)]
+            return [tr('流程包文件不是有效的 .xvap（缺 XVAP 头）：{path}').format(path=p.name)]
     elif suffix in (".pt", ".pth"):
         if head.startswith(_LEGACY_CRYPTO_MAGIC):
-            return [tr('模型文件是旧版加密容器（.xva/.xcs），当前版本只支持明文权重，请重新训练或重新导出：{}').format(p.name)]
+            return [tr('模型文件是旧版加密容器（.xva/.xcs），当前版本只支持明文权重，请重新训练或重新导出：{path}').format(path=p.name)]
         if not head.startswith(_TORCH_HEADS):
-            return [tr('模型文件不是有效的 torch 权重（既非 zip 也非 pickle 格式）：{}').format(p.name)]
+            return [tr('模型文件不是有效的 torch 权重（既非 zip 也非 pickle 格式）：{path}').format(path=p.name)]
     return []
 
 
-_XCV_MODEL_NODES = ("model_detection", "model_instance_seg", "model_classification")
+_XCV_MODEL_NODES = (
+    "model_detection",
+    "model_instance_seg",
+    "model_classification",
+    "model_anomaly",
+    "model_ocr",
+)
 
 
 def _xcv_pack_problems(flow: dict) -> list[str]:
@@ -74,14 +79,14 @@ def _xcv_pack_problems(flow: dict) -> list[str]:
     - 模型节点（目标检测/实例分割/分类）必须已选权重且文件头可读；
     - 连通性/端口类型/有环/多输入 → Executor 静态校验。
     """
+    import xccv.engine.flow.legacy_adapter  # noqa: F401  过滤节点注册
+
     from ..engine.detection_flow import region_param_problems
     from ..engine.flow import Executor, FlowError
     from ..engine.flow.node_base import RunContext
+    from ..engine.flow.ops import load_all
     from ..engine.flow.port_migrate import migrate_ports
     from ..engine.flow.registry import get_node_class, node_title
-    from ..engine.flow.ops import load_all
-
-    import xccv.engine.flow.legacy_adapter  # noqa: F401  过滤节点注册
 
     load_all()
     flow = migrate_ports(flow)   # 旧端口布局连线 → 当前布局
@@ -89,20 +94,19 @@ def _xcv_pack_problems(flow: dict) -> list[str]:
     norm = []
     for i, n in enumerate(flow.get("nodes") or [], start=1):
         t = str(n.get("type", ""))
-        if t.startswith("xccv2/"):
-            t = t[6:]
+        t = t.removeprefix("xccv2/")
         if get_node_class(t) is None:
-            problems.append(tr('节点 {}：类型 {!r} 未注册（可能混入了旧版节点，请改用「传统算子」面板节点）').format(i, n.get('type')))
+            problems.append(tr('节点 {idx}：类型 {kind!r} 未注册（可能混入了旧版节点，请改用「传统算子」面板节点）').format(idx=i, kind=n.get('type')))
             continue
         props = dict(n.get("properties") or n.get("params") or {})
         cls = get_node_class(t)
         errs = cls().validate(props)
         for e in errs:
-            problems.append(tr('节点 {}（{}）：{}').format(i, node_title(cls), e))
+            problems.append(tr('节点 {idx}（{kind}）：{detail}').format(idx=i, kind=node_title(cls), detail=e))
         if t in _XCV_MODEL_NODES:
             mp = str(props.get("model_path") or "")
             if not mp:
-                problems.append(tr('节点 {}（{}）：尚未选择权重文件').format(i, node_title(cls)))
+                problems.append(tr('节点 {idx}（{kind}）：尚未选择权重文件').format(idx=i, kind=node_title(cls)))
             else:
                 problems += _model_file_problems(mp)
         norm.append({**n, "type": t})
@@ -110,7 +114,7 @@ def _xcv_pack_problems(flow: dict) -> list[str]:
         Executor({"nodes": norm, "links": flow.get("links") or []},
                  RunContext()).validate()
     except FlowError as e:
-        problems.append(tr('流程结构问题：{}').format(e))
+        problems.append(tr('流程结构问题：{detail}').format(detail=e))
     # 必需输入缺连线（Executor.validate 不查必填，运行期才会报——打包期提前拦）
     linked_in = {(int(lk[3]), int(lk[4])) for lk in flow.get("links") or []}
     for i, n in enumerate(norm, start=1):
@@ -119,14 +123,14 @@ def _xcv_pack_problems(flow: dict) -> list[str]:
             continue
         for slot, port in enumerate(cls.INPUTS):
             if port.required and (int(n.get("id")), slot) not in linked_in:
-                problems.append(tr('节点 {}（{}）：必需输入「{}」缺少连线').format(i, node_title(cls), port.name))
+                problems.append(tr('节点 {idx}（{kind}）：必需输入「{port}」缺少连线').format(idx=i, kind=node_title(cls), port=port.name))
     # 区域参数用打包口径严查（节点 validate 为宽容口径，这里补严）
     for i, n in enumerate(norm, start=1):
         cls = get_node_class(str(n.get("type", "")))
         if cls is not None and getattr(cls, "OP", "") in ("region_block", "region_keep"):
             props = dict(n.get("properties") or {})
             problems += region_param_problems(
-                props.get("regions"), tr('节点 {}（{}）：').format(i, node_title(cls)))
+                props.get("regions"), tr('节点 {idx}（{kind}）：').format(idx=i, kind=node_title(cls)))
     return problems
 
 
@@ -160,7 +164,7 @@ def validate_flow_for_pack(flow: dict) -> list[str]:
         if not model_nodes:
             problems.append(tr('流程中没有模型节点（推理无从开始）'))
         elif len(model_nodes) > 1:
-            problems.append(tr('流程中有 {} 个模型节点，运行时只会使用第一个（请删掉多余模型节点）').format(len(model_nodes)))
+            problems.append(tr('流程中有 {n} 个模型节点，运行时只会使用第一个（请删掉多余模型节点）').format(n=len(model_nodes)))
         for n in model_nodes:
             mf = (n.get("properties") or n.get("params") or {}).get("model_file")
             if not mf:
@@ -174,7 +178,7 @@ def validate_flow_for_pack(flow: dict) -> list[str]:
         reached = len(chain.get("nodes", []))
         if declared > reached:
             problems.append(
-                tr('有 {} 个后处理节点未与模型节点连通（其参数不会生效），请检查连线').format(declared - reached))
+                tr('有 {n} 个后处理节点未与模型节点连通（其参数不会生效），请检查连线').format(n=declared - reached))
     else:
         chain = flow
 
@@ -182,23 +186,14 @@ def validate_flow_for_pack(flow: dict) -> list[str]:
     for i, node in enumerate(chain.get("nodes", []), start=1):
         op = node.get("op")
         params = node.get("params") or {}
-        ctx = tr('节点 {}（{}）：').format(i, op)
+        ctx = tr('节点 {idx}（{kind}）：').format(idx=i, kind=op)
         if op in ("region_block", "region_keep"):
             problems += df.region_param_problems(params.get("regions"), ctx)
         if op == "count_check":
             lo, hi = int(params.get("min") or 0), int(params.get("max") or 0)
             if lo and hi and lo > hi:
-                problems.append(tr('{}数量判定下限 {} 大于上限 {}').format(ctx, lo, hi))
+                problems.append(tr('{ctx}数量判定下限 {lo} 大于上限 {hi}').format(ctx=ctx, lo=lo, hi=hi))
     return problems
-
-
-def _show_pack_problems(parent, problems: list[str]) -> None:
-    box = QMessageBox(parent)
-    box.setIcon(QMessageBox.Warning)
-    box.setWindowTitle(tr("无法打包：请先解决以下问题"))
-    box.setText(tr("打包前校验未通过（不产出坏包）：") + "\n\n" + "\n".join(
-        f"· {p}" for p in problems))
-    box.exec_()
 
 
 def _materialize_xvap(path: Path) -> tuple[Path, dict]:

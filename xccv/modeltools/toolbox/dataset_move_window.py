@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """移动标注文件：按标签/关键字筛选，图片+JSON 成对迁移。
 
 支持移动未标注图片（无 json 的纯图片同样按规则纳入）；目标
@@ -8,8 +7,14 @@
 import logging
 
 from PyQt5.QtWidgets import (
-    QCheckBox, QFormLayout, QGroupBox, QLabel, QLineEdit, QMessageBox,
-    QPushButton, QVBoxLayout,
+    QCheckBox,
+    QFormLayout,
+    QGroupBox,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QVBoxLayout,
 )
 
 from ...engine.dataops.labelops import apply_move, plan_move, scan_pairs
@@ -116,7 +121,8 @@ class DatasetMoveWindow(DataToolWindow):
         self.exec_btn.setEnabled(bool(self._plan))
 
     def _execute(self):
-        if not self._plan:
+        # 执行互斥——运行中重复执行同一计划=双重移动（防重复破坏）
+        if self._busy() or not self._plan:
             return
         dst = self.dst_row.path()
         if not confirm_execute(self, tr("将移动 {n} 对文件到目标目录。继续？").format(n=len(self._plan))):

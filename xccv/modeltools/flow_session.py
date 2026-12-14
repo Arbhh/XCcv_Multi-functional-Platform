@@ -68,10 +68,10 @@ def node_library_payload() -> dict:
     无 Qt 依赖：画布桥接与「传统平台」算子工作台共用（本函数首次调用时
     完成全部算子注册，幂等）。
     """
+    from ..engine.flow import legacy_adapter as _la  # noqa: F401  过滤节点注册
     from ..engine.flow.ir import PORT_TYPES
     from ..engine.flow.ops import load_all
     from ..engine.flow.registry import list_nodes
-    from ..engine.flow import legacy_adapter as _la  # noqa: F401  过滤节点注册
 
     load_all()
     return {"event": "node_library", "port_types": PORT_TYPES,
@@ -140,11 +140,12 @@ class FlowSession:
 
     def run(self, flow: dict, to_node: int | None = None, label: str = "",
             flow_dir: str | Path | None = None, source_name: str = "",
-            flow_name: str = "") -> dict:
+            flow_name: str = "", use_cache: bool = True) -> dict:
         """全图运行；to_node 给定时只执行其上游闭包（运行到此节点）。
 
         flow_dir/source_name/flow_name 写入会话共享键（输出类节点落盘
-        定位与结果 JSON 的 source/flow_name 用）。
+        定位与结果 JSON 的 source/flow_name 用）。use_cache=False 用于
+        生产全图/批量（每帧换图，缓存不可命中，省去全图内容摘要开销）。
         """
         ex = self._build(flow)
         if self._key != _graph_key(_normalize_types(flow)) or to_node is None:
@@ -155,7 +156,7 @@ class FlowSession:
             self.ctx.set("source_name", source_name)
         if flow_name:
             self.ctx.set("flow_name", flow_name)
-        results = ex.run(to_node=to_node)
+        results = ex.run(to_node=to_node, use_cache=use_cache)
         summary = self._summarize(results, focus=to_node)
         self.write_run_log(summary, label=label)
         return summary

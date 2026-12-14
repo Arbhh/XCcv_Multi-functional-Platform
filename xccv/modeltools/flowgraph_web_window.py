@@ -84,7 +84,7 @@ class _Bridge(QObject):
 
     @pyqtSlot(str)
     def postMessage(self, text: str):
-        self._dispatch(text[5:] if text.startswith("XCCV:") else text)
+        self._dispatch(text.removeprefix("XCCV:"))
 
     @pyqtSlot(str)
     def message(self, text: str):
@@ -200,13 +200,17 @@ class _Bridge(QObject):
 
     def do_save_xvap(self, msg):
         flow = msg.get("flow") or {}
-        from .flow_shared import _show_pack_problems, validate_flow_for_pack
+        from .flow_shared import validate_flow_for_pack
 
         # 画布打包与 Qt 侧打包走同一套打包前校验（此前画布通道绕过校验，
         # 实测假权重/非法区域/未连通节点/数量判定均未被拦截）
         problems = validate_flow_for_pack(flow)
         if problems:
-            _show_pack_problems(self.win, problems)
+            from ..ui_widgets import show_problem_list
+
+            show_problem_list(
+                self.win, tr("无法打包：请先解决以下问题"),
+                tr("打包前校验未通过（不产出坏包）："), problems)
             self.send({"event": "status",
                        "text": tr("打包取消：流程校验未通过（见弹窗清单）")})
             return
