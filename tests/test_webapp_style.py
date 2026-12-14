@@ -21,11 +21,11 @@ REPO = Path(__file__).resolve().parent.parent
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
-_TOKENS_CSS = REPO / "webapp" / "src" / "styles" / "tokens.css"
-_THEME_TS = REPO / "webapp" / "src" / "app" / "theme.ts"
-_APP_CSS = REPO / "webapp" / "src" / "App.css"
+_TOKENS_CSS = REPO / "xccv" / "webapp" / "src" / "styles" / "tokens.css"
+_THEME_TS = REPO / "xccv" / "webapp" / "src" / "app" / "theme.ts"
+_APP_CSS = REPO / "xccv" / "webapp" / "src" / "App.css"
 # 页面级样式：各平台自己的样式表（总样式库 tokens.css → 各平台抽调）
-_TESTING_CSS = REPO / "webapp" / "src" / "pages" / "testing" / "testing.css"
+_TESTING_CSS = REPO / "xccv" / "webapp" / "src" / "pages" / "testing" / "testing.css"
 
 # 桌面端 Token 名 → Web 侧 CSS 变量名
 _COLOR_MAP = {

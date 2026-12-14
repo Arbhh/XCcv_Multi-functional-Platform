@@ -1,0 +1,310 @@
+"""flow_web 纯逻辑回归：图构建 / 端口配对 / 链校验报错 / 运行预览 / 批量三件套。
+
+零 torch：传统算子进程内 cv2 执行（AI 算子不在本测试范围）；临时目录 +
+小图 mock 数据路径，覆盖桥命令背后的全部纯函数口径。
+"""
+
+import json
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO))
+
+from xccv.modeltools import flow_web
+from xccv.modeltools.flow_session import FlowSession
+
+
+def _write_image(path: Path, w=48, h=32) -> Path:
+    """小图落盘（中文文件名安全：imencode + tofile，与生产口径一致）。"""
+    img = np.zeros((h, w, 3), np.uint8)
+    img[8:24, 12:36] = (0, 140, 255)
+    ok, buf = cv2.imencode(".jpg", img)
+    assert ok
+    path.parent.mkdir(parents=True, exist_ok=True)
+    buf.tofile(str(path))
+    return path
+
+
+def _invert_flow() -> dict:
+    """最小新链流程：读入图片 + 反色。"""
+    return {"schema": 3, "nodes": [
+        {"id": 1, "type": "xccv2/image_loader",
+         "properties": {"path": "", "is_grayscale": False}},
+        {"id": 2, "type": "xccv2/invert", "properties": {}}],
+        "links": [[1, 1, 0, 2, 0]]}
+
+
+class NodeLibraryTest(unittest.TestCase):
+    def test_library_shape(self):
+        lib = flow_web.node_library()
+        self.assertIn("port_types", lib)
+        names = {n["name"] for n in lib["nodes"]}
+        self.assertIn("image_loader", names)
+        for node in lib["nodes"]:
+            self.assertIsInstance(node["inputs"], list)
+            self.assertIsInstance(node["outputs"], list)
+            self.assertIsInstance(node["params"], dict)
+
+
+class GraphBuildTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.img = _write_image(Path(self.tmp.name) / "样例图.jpg")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_single_op_graph(self):
+        graph = flow_web.single_op_graph("invert", str(self.img))
+        self.assertEqual([n["id"] for n in graph["nodes"]], [1, 2])
+        self.assertEqual(graph["links"], [[1, 1, 0, 2, 0]])
+        self.assertEqual(graph["nodes"][0]["properties"]["path"], str(self.img))
+
+    def test_single_op_without_image_input_rejected(self):
+        with self.assertRaises(ValueError):
+            flow_web.single_op_graph("不存在的算子", str(self.img))
+
+    def test_chain_graph_serial_links(self):
+        graph, error = flow_web.chain_graph(
+            [{"op": "invert"}, {"op": "gaussian_blur"}], str(self.img))
+        self.assertIsNone(error)
+        self.assertEqual(graph["schema"], 3)
+        # 图像头 → 反色 → 高斯模糊（image 端口连上一步）
+        self.assertEqual(graph["links"], [[1, 1, 0, 2, 0], [2, 2, 0, 3, 0]])
+        self.assertEqual(graph["nodes"][2]["type"], "xccv2/gaussian_blur")
+        # 每步参数带 schema 默认值
+        self.assertIn("ksize", graph["nodes"][2]["properties"])
+
+    def test_chain_graph_unknown_op_error(self):
+        graph, error = flow_web.chain_graph([{"op": "不存在"}], str(self.img))
+        self.assertIsNone(graph)
+        self.assertIn("不存在", error)
+
+    def test_chain_graph_type_mismatch_error(self):
+        # 反色的输出是 image；找 require 非 image 输入的算子构造失配
+        lib = {n["name"]: n for n in flow_web.node_library()["nodes"]}
+        mismatch = next((name for name, n in lib.items()
+                         if any(p["required"] and p["type"] != "image"
+                                for p in n["inputs"])), None)
+        if mismatch is None:
+            self.skipTest("注册表无必需非图像输入的算子")
+        graph, error = flow_web.chain_graph([{"op": mismatch}], str(self.img))
+        self.assertIsNone(graph)
+        self.assertIn("无法连接", error)
+
+
+class RunPreviewTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.img = _write_image(Path(self.tmp.name) / "试跑.jpg")
+        self.session = FlowSession()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_op_run_summary_and_preview(self):
+        result = flow_web.run_graph(
+            self.session, flow_web.single_op_graph("invert", str(self.img)),
+            focus=2, label="测试")
+        summary = result["summary"]
+        self.assertEqual(summary["ok_count"], summary["total"])
+        self.assertEqual(summary["errors"], {})
+        self.assertTrue(result["preview"]["data_url"].startswith("data:image/jpeg"))
+        self.assertIn("输出图像", result["preview"]["note"])
+
+    def test_chain_run_and_step_preview(self):
+        graph, error = flow_web.chain_graph(
+            [{"op": "invert"}, {"op": "gaussian_blur"}], str(self.img))
+        self.assertIsNone(error)
+        result = flow_web.run_graph(self.session, graph, focus=3)
+        self.assertEqual(result["summary"]["ok_count"], 3)
+        # 组合链点选链行：flow.preview 取中间步骤
+        step = flow_web.preview_data_url(self.session, 2)
+        self.assertTrue(step["data_url"].startswith("data:image/jpeg"))
+
+    def test_preview_before_run(self):
+        note = flow_web.preview_data_url(self.session, 2)
+        self.assertIsNone(note["data_url"])
+
+
+class FlowIoTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_is_xcv_flow(self):
+        self.assertTrue(flow_web.is_xcv_flow(_invert_flow()))
+        self.assertFalse(flow_web.is_xcv_flow(
+            {"nodes": [{"type": "xccv/model_detection"}]}))
+        self.assertFalse(flow_web.is_xcv_flow({"nodes": []}))
+
+    def test_list_flows_and_new_flow(self):
+        (self.root / "检出流程.json").write_text("{}", encoding="utf-8")
+        (self.root / "~$cache.json").write_text("{}", encoding="utf-8")
+        (self.root / "sub").mkdir()
+        (self.root / "sub" / "nested.json").write_text("{}", encoding="utf-8")
+        flows = flow_web.list_flows(self.root)
+        names = [f["name"] for f in flows]
+        self.assertEqual(names, ["检出流程.json"])   # 一层 + 排除 ~ 前缀
+        self.assertFalse(flows[0]["is_xvap"])
+        path = flow_web.new_flow_json(self.root)
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(payload, {"schema": 3, "nodes": [], "links": []})
+
+    def test_load_flow_any_xvap(self):
+        from xccv.engine import flow_package as fp
+
+        xvap = self.root / "流程包.xvap"
+        fp.save_xvap(xvap, _invert_flow(), {})
+        flow_path, flow = flow_web.load_flow_any(xvap)
+        self.assertEqual(flow_path, self.root / "流程包.json")
+        self.assertEqual(flow["nodes"][1]["type"], "xccv2/invert")
+        self.assertTrue(flow_path.is_file())
+
+    def test_list_images_dir_search_and_cap(self):
+        _write_image(self.root / "a" / "第一张.jpg")
+        _write_image(self.root / "b" / "第二张.png")
+        res = flow_web.list_images_dir(self.root)
+        self.assertEqual(res["files"], ["a/第一张.jpg", "b/第二张.png"])
+        self.assertFalse(res["truncated"])
+        res = flow_web.list_images_dir(self.root, "第二")
+        self.assertEqual(res["files"], ["b/第二张.png"])
+
+    def test_image_data_url_downscale(self):
+        img_path = _write_image(self.root / "大图.jpg", w=3200, h=200)
+        url = flow_web.image_data_url(img_path)
+        self.assertTrue(url.startswith("data:image/jpeg"))
+        # 长边已降采样到 1600：解码后核对
+        _head, b64 = url.split(",", 1)
+        arr = cv2.imdecode(np.frombuffer(
+            __import__("base64").b64decode(b64), np.uint8), cv2.IMREAD_COLOR)
+        self.assertEqual(max(arr.shape[:2]), 1600)
+
+
+class BatchExecuteTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "数据"
+        _write_image(self.root / "图1.jpg")
+        _write_image(self.root / "子目录" / "图2.jpg")
+        self.out_dir = Path(self.tmp.name) / "输出"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_batch_three_artifacts(self):
+        images = flow_web.list_images_dir(self.root)["files"]
+        progress = []
+        result = flow_web.batch_execute(
+            _invert_flow(), images, self.root, self.out_dir,
+            flow_name="流程.json",
+            progress=lambda d, t, n: progress.append((d, t, n)))
+        self.assertFalse(result["stopped"])
+        self.assertEqual(len(result["results"]), 2)
+        self.assertTrue((self.out_dir / "批量摘要.json").is_file())
+        self.assertTrue((self.out_dir / "检出结果" / "图1.jpg").with_suffix(".json").is_file())
+        self.assertTrue((self.out_dir / "可视化" / "子目录" / "图2.jpg").is_file())
+        # 镜像相对目录：子目录 JSON 也在
+        self.assertTrue((self.out_dir / "检出结果" / "子目录" / "图2.json").is_file())
+        self.assertEqual(progress[-1], (2, 2, "图2.jpg"))
+        summary = json.loads((self.out_dir / "批量摘要.json").read_text(encoding="utf-8"))
+        self.assertEqual(summary["total"], 2)
+
+    def test_batch_stop_flag(self):
+        stop = threading.Event()
+        stop.set()
+        images = flow_web.list_images_dir(self.root)["files"]
+        result = flow_web.batch_execute(
+            _invert_flow(), images, self.root, self.out_dir, stop=stop)
+        self.assertTrue(result["stopped"])
+        self.assertEqual(result["results"], [])
+
+    def test_batch_flow_without_loader_fails_per_image(self):
+        flow = {"schema": 3, "nodes": [
+            {"id": 2, "type": "xccv2/invert", "properties": {}}], "links": []}
+        images = flow_web.list_images_dir(self.root)["files"]
+        result = flow_web.batch_execute(flow, images, self.root, self.out_dir)
+        self.assertTrue(all("error" in r for r in result["results"]))
+
+
+class HandlerContractTest(unittest.TestCase):
+    """桥目录登记与参数键（handlers/flow.py）。"""
+
+    def test_commands_registered(self):
+        from xccv.bridge import catalog
+
+        names = ("flow.node_library", "flow.op_run", "flow.chain_run",
+                 "flow.preview", "flow.list_flows", "flow.list_images",
+                 "flow.image_data", "flow.run", "flow.batch",
+                 "flow.batch_stop", "flow.batch_state", "flow.pack",
+                 "flow.unpack", "flow.new_flow", "flow.open_canvas")
+        for name in names:
+            spec = catalog.get(name)
+            self.assertIsNotNone(spec, name)
+            self.assertIsNotNone(catalog.handler(name), name)
+        self.assertTrue(catalog.get("flow.open_canvas").gui)
+        self.assertEqual(catalog.get("flow.op_run").required, ("op", "image"))
+        self.assertEqual(catalog.get("flow.chain_run").required, ("steps", "image"))
+        self.assertEqual(catalog.get("flow.run").required, ("flow_path",))
+        self.assertEqual(catalog.get("flow.run").optional, ("image",))
+        self.assertEqual(catalog.get("flow.batch").required, ("flow_path", "folder"))
+
+    def test_old_chain_flow_unsupported(self):
+        from xccv.bridge.errors import BridgeError
+        from xccv.bridge.handlers import flow as flow_cmd
+
+        with tempfile.TemporaryDirectory() as td:
+            legacy = Path(td) / "旧链.json"
+            legacy.write_text(json.dumps(
+                {"nodes": [{"type": "xccv/model_detection",
+                            "properties": {"model_file": ""}}]}), encoding="utf-8")
+            be = type("_Be", (), {"publish": lambda self, *a: None})()
+            with self.assertRaises(BridgeError) as ctx:
+                flow_cmd.flow_run(be, {"flow_path": str(legacy), "image": "x.jpg"})
+            self.assertEqual(ctx.exception.code, "unsupported")
+            self.assertIn("旧链", str(ctx.exception))
+
+    def test_run_without_image_uses_flow_loader_path(self):
+        """未传 image：直接用流程自带读图节点 path 运行（画布编辑器口径）。"""
+        from xccv.bridge.handlers import flow as flow_cmd
+
+        with tempfile.TemporaryDirectory() as td:
+            img = _write_image(Path(td) / "自带图.jpg")
+            flow_file = Path(td) / "流程.json"
+            flow_def = _invert_flow()
+            flow_def["nodes"][0]["properties"]["path"] = str(img)
+            flow_file.write_text(json.dumps(flow_def), encoding="utf-8")
+            be = type("_Be", (), {"publish": lambda self, *a: None})()
+            result = flow_cmd.flow_run(be, {"flow_path": str(flow_file)})
+            self.assertEqual(result["summary"]["ok_count"],
+                             result["summary"]["total"])
+            self.assertTrue(
+                str(result["preview"]["data_url"]).startswith("data:image/jpeg"))
+
+    def test_run_without_image_and_empty_loader_path_rejected(self):
+        """未传 image 且流程读图节点无 path：bad_args 提示先选图。"""
+        from xccv.bridge.errors import BridgeError
+        from xccv.bridge.handlers import flow as flow_cmd
+
+        with tempfile.TemporaryDirectory() as td:
+            flow_file = Path(td) / "流程.json"
+            flow_file.write_text(json.dumps(_invert_flow()), encoding="utf-8")
+            be = type("_Be", (), {"publish": lambda self, *a: None})()
+            with self.assertRaises(BridgeError) as ctx:
+                flow_cmd.flow_run(be, {"flow_path": str(flow_file)})
+            self.assertEqual(ctx.exception.code, "bad_args")
+            self.assertIn("读入图片", str(ctx.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()

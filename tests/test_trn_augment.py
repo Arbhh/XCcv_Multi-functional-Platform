@@ -18,8 +18,14 @@ import numpy as np
 
 from xccv.engine.dataset.base import Shape
 from xccv.engine.dataset.transforms import (
-    AUGMENT_OPS, AUGMENT_PROB, apply_ops, maybe_apply_ops, random_brightness,
-    random_contrast, random_rescale, resize,
+    AUGMENT_OPS,
+    AUGMENT_PROB,
+    apply_ops,
+    maybe_apply_ops,
+    random_brightness,
+    random_contrast,
+    random_rescale,
+    resize,
 )
 
 
@@ -163,18 +169,13 @@ class MaybeApplyOpsTest(unittest.TestCase):
 同步重建，本文件用真实 InMemoryYoloDataset 验证镜像一致性。
 """
 
-import json
-import random
 import tempfile
 import unittest
 from pathlib import Path
 
-import cv2
-import numpy as np
-
 from tests.synthetic import make_labelme_dataset
 from xccv.engine.dataset import transforms as T
-from xccv.engine.dataset.base import Shape, TaskType
+from xccv.engine.dataset.base import TaskType
 from xccv.engine.dataset.prepare import dataset_fingerprint
 from xccv.engine.dataset.reader import scan_labelme_dataset
 from xccv.engine.models.yolo_data import InMemoryYoloDataset, build_labels_from_shapes
@@ -436,7 +437,7 @@ class GuardDecisionTest(unittest.TestCase):
     def test_consistent_aspect_passes(self):
         tw = __import__("xccv.training.training_window", fromlist=["x"])
         self.assertIsNone(
-            tw.rotate_guard_decision({"rotate90": {}}, {}, {1.5, 1.5}))
+            tw.rotate_guard_decision({"rotate90": {}}, {}, {1.5}))
 
     def test_inconsistent_aspect_blocks(self):
         tw = __import__("xccv.training.training_window", fromlist=["x"])
@@ -538,18 +539,13 @@ class YoloAugmentTrainE2ETest(unittest.TestCase):
 # == 来源模块：test_reader_converters ==
 """数据读取/划分/内存标签构造/准备的单元测试（训练数据零落盘）。"""
 
-import tempfile
 import unittest
-from pathlib import Path
 
-import numpy as np
-
-from xccv.engine.dataset.base import TaskType
+from tests.synthetic import make_classification_dataset
 from xccv.engine.dataset.converters import split_samples
 from xccv.engine.dataset.prepare import prepare
-from xccv.engine.dataset.reader import scan_classification_dataset, scan_labelme_dataset
+from xccv.engine.dataset.reader import scan_classification_dataset
 from xccv.engine.models.yolo_data import build_label_dict
-from tests.synthetic import make_classification_dataset, make_labelme_dataset
 
 
 class ReaderConverterTest(unittest.TestCase):

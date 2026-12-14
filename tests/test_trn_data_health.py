@@ -22,11 +22,16 @@ from tests.synthetic import make_classification_dataset, make_labelme_dataset
 from xccv.engine.dataset.base import TaskType
 from xccv.training import dev_options as dev_mod
 from xccv.training.data_health import (
-    LEVEL_INFO, LEVEL_WARN, run_health_check,
+    LEVEL_INFO,
+    LEVEL_WARN,
+    run_health_check,
 )
 from xccv.training.dev_options import DevOptions
 from xccv.training.preflight import (
-    DatasetFacts, dataset_facts, param_findings, recommend_settings,
+    DatasetFacts,
+    dataset_facts,
+    param_findings,
+    recommend_settings,
 )
 
 
@@ -122,9 +127,8 @@ class HealthCheckTest(_TempHome):
         self.assertIn("15", few.detail)
 
     def test_duplicate_images_detected(self):
-        import numpy as np
 
-        from xccv.engine.io_utils import imwrite_unicode, imread_unicode
+        from xccv.engine.io_utils import imread_unicode, imwrite_unicode
 
         det, _ = make_labelme_dataset(self.root / "det", n_images=4)
         # 复制一张图为两个新名字（同一内容 → dHash 相同），json 一并复制入扫
@@ -272,14 +276,17 @@ class PreflightTest(unittest.TestCase):
 """
 
 import json
-import tempfile
 import unittest
 from pathlib import Path
 
 from xccv.engine.dataset.base import Sample, Shape
-from xccv.engine.dataset.converters import (_group_key, _yolo_det_line,
-                                            _yolo_seg_line, split_counts,
-                                            split_samples)
+from xccv.engine.dataset.converters import (
+    _group_key,
+    _yolo_det_line,
+    _yolo_seg_line,
+    split_counts,
+    split_samples,
+)
 from xccv.engine.dataset.reader import is_negative_dir_name, read_labelme_json
 
 
@@ -498,15 +505,12 @@ class FlowSchemaContract(unittest.TestCase):
   发现链、注册项（骨干权重缺失时数学项照测）。
 """
 
-import json
-import tempfile
 import time
 import unittest
 from pathlib import Path
 
 import numpy as np
 
-from xccv.engine.dataset.base import TaskType
 from xccv.engine.metrics.batch_match import collect_match_stats
 from xccv.testing.review_logic import classify_images, stats_line
 
@@ -786,8 +790,7 @@ class SubspaceAdMathTest(unittest.TestCase):
         self.assertEqual(task, TaskType.ANOMALY)
 
 
-import torch  # noqa: E402 （SubspaceAdMathTest 用；置底避免顶部拖慢其它用例）
-
+import torch
 
 # == 数据工具纯逻辑（dataops）契约 ==
 
@@ -823,6 +826,7 @@ class DataopsScanTest(unittest.TestCase):
 
     def test_scan_counts(self):
         import tempfile
+
         from xccv.engine.dataops.labelops import scan_pairs
         d = Path(tempfile.mkdtemp())
         _mk_pair(d, "a", "划痕")
@@ -842,6 +846,7 @@ class DataopsRecursiveScanTest(unittest.TestCase):
 
     def test_scan_includes_subdirectories(self):
         import tempfile
+
         from xccv.engine.dataops.labelops import scan_pairs
         root = Path(tempfile.mkdtemp())
         (root / "train").mkdir()
@@ -858,6 +863,7 @@ class DataopsRecursiveScanTest(unittest.TestCase):
 
     def test_same_stem_in_different_dirs_stays_separate(self):
         import tempfile
+
         from xccv.engine.dataops.labelops import scan_pairs
         root = Path(tempfile.mkdtemp())
         a, b = root / "a", root / "b"
@@ -884,7 +890,11 @@ class DataopsReplaceTest(unittest.TestCase):
 
     def test_replace_plain_and_flags(self):
         from xccv.engine.dataops.labelops import (
-            apply_replace, iter_labels, plan_replace, scan_pairs)
+            apply_replace,
+            iter_labels,
+            plan_replace,
+            scan_pairs,
+        )
         d = self._prepare()
         entries = plan_replace(scan_pairs(d), "划痕", "裂纹")
         self.assertEqual(len(entries), 1)
@@ -895,7 +905,11 @@ class DataopsReplaceTest(unittest.TestCase):
 
     def test_replace_regex_fullmatch(self):
         from xccv.engine.dataops.labelops import (
-            apply_replace, iter_labels, plan_replace, scan_pairs)
+            apply_replace,
+            iter_labels,
+            plan_replace,
+            scan_pairs,
+        )
         d = self._prepare()
         entries = plan_replace(scan_pairs(d), "划.*", "裂纹", regex=True)
         self.assertEqual(len(entries), 1)
@@ -909,8 +923,8 @@ class DataopsDeleteTest(unittest.TestCase):
     """删除标签：删形状 / 整图过滤；删空 json 消失；可选备份。"""
 
     def test_delete_shapes_and_empty_json_removed(self):
-        import json
         import tempfile
+
         from xccv.engine.dataops.labelops import apply_delete, plan_delete, scan_pairs
         d = Path(tempfile.mkdtemp())
         _mk_pair(d, "a", "划痕")
@@ -922,6 +936,7 @@ class DataopsDeleteTest(unittest.TestCase):
 
     def test_delete_images_with_backup(self):
         import tempfile
+
         from xccv.engine.dataops.labelops import apply_delete, plan_delete, scan_pairs
         d = Path(tempfile.mkdtemp())
         _mk_pair(d, "a", "划痕")
@@ -946,6 +961,7 @@ class DataopsMoveTest(unittest.TestCase):
 
     def test_move_labeled_and_unlabeled(self):
         import tempfile
+
         from xccv.engine.dataops.labelops import apply_move, plan_move, scan_pairs
         d = self._prepare()
         dst = Path(tempfile.mkdtemp()) / "out"
@@ -957,7 +973,6 @@ class DataopsMoveTest(unittest.TestCase):
         self.assertTrue((dst / "a.json").exists())
 
     def test_move_conflict_skipped(self):
-        import tempfile
         from xccv.engine.dataops.labelops import apply_move, plan_move, scan_pairs
         d = self._prepare()
         plan = plan_move(scan_pairs(d), labels=["划痕"], include_unlabeled=False)
@@ -1009,6 +1024,7 @@ class DataopsTilingTest(unittest.TestCase):
     def test_export_writes_pairs(self):
         import json
         import tempfile
+
         from xccv.engine.dataops.labelops import scan_pairs
         from xccv.engine.dataops.tiling_export import export_tiles, plan_tiles
         d = self._prepare()
@@ -1026,6 +1042,7 @@ class DataopsTilingRecursiveTest(unittest.TestCase):
 
     def test_same_stem_subdirs_unique_output_names(self):
         import tempfile
+
         from xccv.engine.dataops.labelops import scan_pairs
         from xccv.engine.dataops.tiling_export import plan_tiles
         root = Path(tempfile.mkdtemp())
@@ -1045,6 +1062,7 @@ class DataopsFramesTest(unittest.TestCase):
 
     def _mk_video(self, frames=6):
         import tempfile
+
         import cv2
         import numpy as np
         path = Path(tempfile.mkdtemp()) / "v.avi"
@@ -1058,8 +1076,7 @@ class DataopsFramesTest(unittest.TestCase):
         return path
 
     def test_estimate_and_export(self):
-        from xccv.engine.dataops.video_frames import (
-            FramePlan, export_frames, plan_estimate)
+        from xccv.engine.dataops.video_frames import FramePlan, export_frames, plan_estimate
         v = self._mk_video(6)
         est = plan_estimate(FramePlan(video=v, dst=v.parent, interval=3))
         self.assertTrue(est["ok"])

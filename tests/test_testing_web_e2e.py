@@ -1,4 +1,4 @@
-"""测试平台 Web 承载窗口的端到端契约（Windows 桌面会话，QtWebEngine）。
+"""测试平台 Web 承载窗口的端到端契约（Windows 桌面平台，QtWebEngine）。
 
 QtWebEngine 窗口不能 offscreen 自动化（构建即挂起），本用例仅在桌面会话
 可用时执行；会话不可用时跳过，不影响其余门禁。
@@ -22,7 +22,7 @@ REPO = Path(__file__).resolve().parent.parent
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
-_DIST = REPO / "webapp" / "dist"
+_DIST = REPO / "xccv" / "webapp" / "dist"
 
 
 def _session_available() -> bool:
@@ -38,13 +38,13 @@ def _session_available() -> bool:
 
 @unittest.skipUnless(
     (_DIST / "index.html").is_file(),
-    "webapp/dist 未构建（源码检出/CI 无前端构建）；web job 的 Playwright E2E 已覆盖产物形态")
+    "xccv/webapp/dist 未构建（源码检出/CI 无前端构建）；web job 的 Playwright E2E 已覆盖产物形态")
 class BuildArtifactTest(unittest.TestCase):
-    """构建产物形态（纯静态，不需桌面会话；需先 pnpm build）。"""
+    """构建产物形态（纯静态，不需桌面会话）。"""
 
     def test_dist_exists(self):
         self.assertTrue((_DIST / "index.html").is_file(),
-                        "缺 webapp/dist 产物（先跑 pnpm build）")
+                        "缺 xccv/webapp/dist 产物（先跑 pnpm build）")
 
     def test_classic_script_is_deferred(self):
         html = (_DIST / "index.html").read_text(encoding="utf-8")
@@ -71,21 +71,30 @@ class BuildArtifactTest(unittest.TestCase):
 
 
 class HostWiringTest(unittest.TestCase):
-    """宿主接线（静态）。"""
+    """宿主接线（静态）：视图 + 桥通道装配收敛于共享骨架，各域承载壳经骨架装配。"""
 
     def test_host_binds_web_channel_to_page(self):
-        src = (REPO / "xccv" / "testing" / "testing_web_window.py").read_text(
-            encoding="utf-8")
-        self.assertIn("setWebChannel", src,
+        shell = (REPO / "xccv" / "bridge" / "web_shell.py").read_text(encoding="utf-8")
+        self.assertIn("setWebChannel", shell,
                       "漏了 setWebChannel：页面拿不到 window.qt.webChannelTransport")
-        self.assertIn('registerObject("xccvBridge"', src)
+        self.assertIn('registerObject("xccvBridge"', shell)
+        self.assertIn("windowCloseRequested.connect(self.close)", shell,
+                      "子窗/项目窗依赖页面 window.close() 关闭本窗")
+        for name in ("testing/testing_web_window.py",
+                     "training/training_web_window.py",
+                     "main_web_window.py",
+                     "modeltools/modeltools_web_window.py"):
+            src = (REPO / "xccv" / name).read_text(encoding="utf-8")
+            self.assertNotIn("setWebChannel", src,
+                             f"{name} 不得另手搭通道副本（应走 WebShellMixin）")
+            self.assertIn("_init_web_shell(", src, name)
 
 
 @unittest.skipUnless(
     _session_available() and (_DIST / "index.html").is_file(),
-    "桌面会话不可用或 webapp/dist 未构建（源码检出/CI），跳过 QtWebEngine 端到端用例")
+    "桌面会话不可用或 xccv/webapp/dist 未构建，跳过 QtWebEngine 端到端用例")
 class LiveBridgeTest(unittest.TestCase):
-    """桌面会话：窗口构建 → 页面加载 → 桥握手 → 命令往返。"""
+    """窗口构建 → 页面加载 → 桥握手 → 命令往返。"""
 
     def test_page_loads_and_bridge_responds(self):
         os.environ["QT_QPA_PLATFORM"] = "windows"

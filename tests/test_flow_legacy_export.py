@@ -20,13 +20,15 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
 
-import xccv.engine.flow.ops.preprocess  # noqa: F401
+import xccv.engine.flow.ops.preprocess
 import xccv.engine.flow.ops.source  # noqa: F401
 from xccv.engine import detection_flow as df
 from xccv.engine.flow.executor import Executor, format_session_logs
 from xccv.engine.flow.ir import ImageData
 from xccv.engine.flow.legacy_adapter import (
-    apply_flow_safe, chain_to_xcv_graph, sniff_format,
+    apply_flow_safe,
+    chain_to_xcv_graph,
+    sniff_format,
 )
 from xccv.engine.flow.node_base import RunContext
 from xccv.engine.flow.registry import get_node_class, list_nodes
@@ -257,19 +259,13 @@ class LoggingCaptureTest(unittest.TestCase):
 # -*- coding: utf-8 -*-
 """检出过滤流程 / 引擎容器 / maskrcnn18 / DCN 导出等新增能力测试。"""
 
-import json
 import os
-import sys
-import tempfile
 import unittest
-from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import numpy as np
 import torch
 
-from xccv.engine import detection_flow as df
 from xccv.engine.dataset.base import TaskType
 from xccv.engine.models import create_model
 from xccv.engine.models.base import Prediction

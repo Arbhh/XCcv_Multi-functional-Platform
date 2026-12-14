@@ -9,11 +9,10 @@ import unittest
 import numpy as np
 
 from xccv.engine.flow.executor import Executor, FlowError
-from xccv.engine.flow.ir import ImageData, PORT_TYPES, Geometry
+from xccv.engine.flow.ir import PORT_TYPES, Geometry, ImageData
 from xccv.engine.flow.node_base import Port, VisionNode
-from xccv.engine.flow.registry import register_node, registered_names
-
 from xccv.engine.flow.ops import load_all
+from xccv.engine.flow.registry import register_node, registered_names
 
 load_all()   # 导入即注册（幂等）；画布节点库/工作台同一入口
 

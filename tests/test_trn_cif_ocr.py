@@ -27,15 +27,15 @@ import torch
 from xccv.engine.dataset.base import TaskType
 from xccv.engine.models.cif import (
     _BiTFMP,
-    _HyperMemoryBank,
     _build_adj,
     _compute_anomaly_score,
     _construct_hypergraph,
     _euclidean_dist,
+    _hyper_search,
+    _HyperMemoryBank,
     _kcenter_greedy,
     _kmeans,
     _nearest_neighbors,
-    _hyper_search,
     _sample_nodes,
     _z_from_conf,
 )
@@ -348,14 +348,10 @@ class CollectStatsAnomalyTest(unittest.TestCase):
 """
 
 import json
-import tempfile
 import unittest
-from pathlib import Path
 
-import cv2
 import numpy as np
 
-from xccv.engine.dataset.base import TaskType
 from xccv.engine.dataset.prepare import prepare
 from xccv.engine.metrics.batch_match import collect_match_stats  # noqa: F401
 from xccv.engine.models.anomaly import (
@@ -364,7 +360,7 @@ from xccv.engine.models.anomaly import (
     image_ap,
     image_auroc,
 )
-from xccv.engine.models.registry import create_model, list_models
+from xccv.engine.models.registry import create_model
 
 _IMAGE_SIZE__v07_a1_anomaly = 128
 _N_OK = 6
@@ -496,19 +492,15 @@ class ScoreUtilsTest(unittest.TestCase):
 断言 loss 收敛 + 精确匹配率阈值 + best.pt 权重回环 + JSON text 键。
 """
 
-import json
-import tempfile
 import unittest
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from xccv.engine.dataset.base import TaskType
-from xccv.engine.dataset.prepare import prepare
 from xccv.engine.models.base import Prediction
-from xccv.engine.models.registry import create_model, list_models, load_model
 from xccv.engine.models.ocr import OcrModel, _levenshtein
+from xccv.engine.models.registry import load_model
 
 _TEXTS = ["CAT", "DOG", "A12", "G55"]
 _FONT = None

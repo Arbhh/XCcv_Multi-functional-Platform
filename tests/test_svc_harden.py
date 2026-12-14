@@ -1,11 +1,9 @@
-# -*- coding: utf-8 -*-
 """服务硬化契约：metrics 只读凭据 / health 分级 / WS 限帧限速 /
 跨机脱敏 / config ACL / defectgen 会话令牌 / C# Demo Key 不走命令行。
 
 全部离线 CPU（假模型直插 manager 池），不依赖真实权重与 GPU。
 """
 
-import inspect
 import os
 import threading
 import time
@@ -21,8 +19,8 @@ from fastapi.testclient import TestClient
 
 from xccv.service.api import deps
 from xccv.service.config import ServiceConfig, tighten_file_acl
-from xccv.service.main import create_app
 from xccv.service.core.model_manager import ModelEntry
+from xccv.service.main import create_app
 from xccv.service.security import sanitize_error
 
 _KEY = "harden-key"
@@ -97,7 +95,7 @@ class MetricsEndpointTest(unittest.TestCase):
         self.assertIn("# TYPE xccv_requests_total counter", body)
         self.assertIn('xccv_requests_total{endpoint="/v1/health"', body)
         self.assertIn("# TYPE xccv_models_loaded gauge", body)
-        self.assertIn(f"xccv_models_loaded 1", body)
+        self.assertIn("xccv_models_loaded 1", body)
         self.assertIn("uptime_seconds", body)
 
     def test_infer_histogram_recorded(self):
@@ -112,16 +110,54 @@ class MetricsEndpointTest(unittest.TestCase):
 
     def test_reject_counter(self):
         self.app.state.gate = threading.BoundedSemaphore(1)
+        self.app.state.queue_wait_s = 0
         self.app.state.gate.acquire()   # 占满单槽闸门（模拟推理执行中）
         try:
             r = self.c.post("/v1/infer/image", headers={"X-XCcv-Key": _KEY},
                             files={"image": ("a.png", _png_bytes(), "image/png")},
                             data={"model_id": "t-1"})
             self.assertEqual(r.status_code, 429)
+            self.assertEqual(r.headers.get("retry-after"), "1")
         finally:
             self.app.state.gate.release()
         body = self.c.get("/metrics", headers={"X-XCcv-Key": _MKEY}).text
         self.assertIn('xccv_rejected_total{reason="queue_full"}', body)
+
+
+class GpuAdmissionTimeoutTest(unittest.TestCase):
+    """GPU 准入与请求准入分离：模型/流程串行锁有界等待，超时 429 语义。"""
+
+    def test_model_lock_timeout_raises_busy(self):
+        from xccv.service.core.model_manager import ModelBusy, ModelManager
+
+        mgr = ModelManager(lock_wait_s=0)
+        entry = ModelEntry(
+            model_id="m-timeout", alias="t", path="fake.pt",
+            model=_FakeModel(), task="detection", classes=["a"],
+            device="cpu", loaded_at=time.time())
+        mgr._entries[entry.model_id] = entry
+        entry.lock.acquire()
+        try:
+            with self.assertRaises(ModelBusy):
+                mgr.infer(entry.model_id, np.zeros((8, 8, 3), np.uint8),
+                          0.25, 0.2)
+        finally:
+            entry.lock.release()
+
+    def test_flow_lock_timeout_raises_busy(self):
+        from xccv.service.core.flow_manager import FlowBusy, FlowEntry, FlowManager
+
+        mgr = FlowManager(lock_wait_s=0)
+        entry = FlowEntry(flow_id="f-timeout", alias="t", path="f.json",
+                          flow={"nodes": [], "links": []}, session=None,
+                          loaded_at=time.time())
+        mgr._entries[entry.flow_id] = entry
+        entry.lock.acquire()
+        try:
+            with self.assertRaises(FlowBusy):
+                mgr.run(entry.flow_id, Path("x.png"), "x.png")
+        finally:
+            entry.lock.release()
 
 
 class HealthTierTest(unittest.TestCase):
@@ -368,9 +404,8 @@ class BindSecurityTest(unittest.TestCase):
                                           state=SimpleNamespace())), \
                     mock.patch.object(svc_main, "enforce_bind_security",
                                       guard_spy), \
-                    mock.patch("uvicorn.Server", _StubServer):
-                with self.assertRaises(RuntimeError):
-                    svc_main.main(["--host", "0.0.0.0", "--port", "8601"])
+                    mock.patch("uvicorn.Server", _StubServer), self.assertRaises(RuntimeError):
+                svc_main.main(["--host", "0.0.0.0", "--port", "8601"])
         self.assertEqual(calls[-1][1], "0.0.0.0")
         self.assertFalse(calls[-1][0].allow_any_path)
 

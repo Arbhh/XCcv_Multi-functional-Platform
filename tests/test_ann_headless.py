@@ -21,8 +21,6 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import cv2
-import numpy as np
 from PyQt5.QtCore import QPointF
 from PyQt5.QtWidgets import QApplication
 
@@ -30,7 +28,6 @@ import xccv.annotation  # noqa: F401 先导入：固定 PyQt5 绑定并在需要
 from labelme.app import MainWindow
 from labelme.config import get_default_config
 from labelme.shape import Shape
-
 from tests.synthetic import make_classification_dataset, make_labelme_dataset
 
 _APP = QApplication.instance() or QApplication(sys.argv)
@@ -157,8 +154,9 @@ class LabelmeForkTest(unittest.TestCase):
         修复前 slot 只回写勾选状态（自赋值空转），配置从不更新，
         勾选后删除依旧不弹窗。
         """
-        from PyQt5.QtWidgets import QApplication, QMessageBox
         from unittest import mock
+
+        from PyQt5.QtWidgets import QApplication, QMessageBox
 
         win = _make_window(self.det_dir)
         json_path = self.det_dir / "img00.json"

@@ -25,8 +25,13 @@ from pathlib import Path
 import numpy as np
 
 from xccv.engine.io_utils import imwrite_unicode
-from xccv.training.data_grid import (GridEntry, badge_text, filter_grid_entries,
-                                     make_thumbnail, scan_grid_entries)
+from xccv.training.data_grid import (
+    GridEntry,
+    badge_text,
+    filter_grid_entries,
+    make_thumbnail,
+    scan_grid_entries,
+)
 
 
 def _write_png(path: Path, w: int = 40, h: int = 30):
@@ -216,7 +221,6 @@ class WidgetSmokeTest(unittest.TestCase):
 """
 
 import json
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -227,13 +231,16 @@ from xccv.engine.metrics.batch_match import (
     threshold_metrics,
 )
 from xccv.testing.batch_review import (
+    STATUS_FP,
+    STATUS_MISSED,
+    STATUS_OK,
+    STATUS_UNJUDGED,
     execute_reflow,
     load_review,
     plan_reflow,
     review_stats,
     save_review,
     suggest_status,
-    STATUS_FP, STATUS_MISSED, STATUS_OK, STATUS_UNJUDGED,
 )
 
 LABELME_DEFECT = {
@@ -541,23 +548,23 @@ class WindowWiringTest(unittest.TestCase):
 # == 来源模块：test_v07_o2ext_dims ==
 """多维度阈值扩展——算子/统计/生成器/面板回归锁。"""
 
-import json
-import tempfile
 import unittest
 from pathlib import Path
 
-import numpy as np
-
 from xccv.engine.flow.node_base import RunContext
-from xccv.engine.flow.ops.det_filters import (FilterBboxSide,
-                                             FilterForeground, FilterGrayDiff,
-                                             box_dims, box_image_dims)
-from xccv.engine.flow.threshold_flow import (build_threshold_graph,
-                                             flow_filename,
-                                             save_threshold_flow)
-from xccv.engine.io_utils import imwrite_unicode
-from xccv.engine.metrics.batch_match import (collect_match_stats,
-                                             threshold_metrics_for)
+from xccv.engine.flow.ops.det_filters import (
+    FilterBboxSide,
+    FilterForeground,
+    FilterGrayDiff,
+    box_dims,
+    box_image_dims,
+)
+from xccv.engine.flow.threshold_flow import (
+    build_threshold_graph,
+    flow_filename,
+    save_threshold_flow,
+)
+from xccv.engine.metrics.batch_match import threshold_metrics_for
 from xccv.engine.models.base import Prediction
 
 
@@ -812,16 +819,12 @@ class PanelSmokeTest(unittest.TestCase):
 # == 来源模块：test_v07_o3_o4_o5 ==
 """Loss 判读、缩放 8×8 校验、灰度模式、划分环形图回归锁。"""
 
-import json
 import os
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
-import numpy as np
-
-from xccv.engine.io_utils import imread_unicode, imwrite_unicode
+from xccv.engine.io_utils import imread_unicode
 from xccv.engine.models.base import TrainConfig
 from xccv.training.loss_diagnosis import diagnose
 from xccv.training.scale_guard import scale_issue, scale_issue_text
@@ -931,8 +934,9 @@ class GrayModeTest(unittest.TestCase):
             self.assertTrue(np.array_equal(gray[:, :, 1], gray[:, :, 2]))
 
     def test_config_snapshot_carries_color_mode(self):
-        from xccv.engine.models.base import _with_run_meta
         from datetime import datetime
+
+        from xccv.engine.models.base import _with_run_meta
 
         cfg = TrainConfig(task="detection", dataset_dir=Path("."),
                           output_dir=Path("."), model_name="yolo11n",
@@ -1007,16 +1011,10 @@ class SplitDonutTest(unittest.TestCase):
 # == 来源模块：test_v07_o6_ok ==
 """OK 负样本可见性回归锁（体检第 7 项 + 三处呈现）。"""
 
-import json
-import tempfile
 import unittest
 from pathlib import Path
 
-import numpy as np
-
-from xccv.engine.dataset.reader import NEGATIVE_DIR_NAMES
-from xccv.engine.io_utils import imwrite_unicode
-from xccv.training.data_health import run_health_check, LEVEL_INFO
+from xccv.training.data_health import LEVEL_INFO, run_health_check
 from xccv.training.dataset_stats import collect_stats
 
 
@@ -1104,7 +1102,7 @@ class OkVisibilityTest(unittest.TestCase):
 
     def test_labelme_badge_wiring(self):
         """labelme 宿主良品目录接线：助手语义 + OK 标记方法在位。"""
-        import labelme.app  # noqa: F401  宿主模块可离线导入
+        import labelme.app
         from xccv.engine.dataset.reader import is_negative_dir_name
 
         self.assertTrue(is_negative_dir_name("OK"))
@@ -1114,23 +1112,14 @@ class OkVisibilityTest(unittest.TestCase):
 # == 来源模块：test_v07_o8_ignore ==
 """`__ignore__` 忽略区域近似语义回归锁（训练剔除 + 评估同口径）。"""
 
-import json
-import tempfile
 import unittest
 from pathlib import Path
 
-import numpy as np
-
 from xccv.engine.dataset.base import Shape, TaskType
-from xccv.engine.dataset.ignore import (IGNORE_LABEL, filter_ignore_shapes,
-                                        suppress_boxes)
+from xccv.engine.dataset.ignore import IGNORE_LABEL, filter_ignore_shapes, suppress_boxes
 from xccv.engine.dataset.prepare import prepare
 from xccv.engine.dataset.reader import scan_labelme_dataset
-from xccv.engine.io_utils import imwrite_unicode
-from xccv.engine.metrics.batch_match import collect_match_stats, read_gt_shapes
 from xccv.engine.models.yolo_data import build_labels_from_shapes
-from xccv.training.data_health import LEVEL_INFO, run_health_check
-from xccv.training.dataset_stats import collect_stats
 
 
 def _write_png__v07_o8_ignore(path: Path):

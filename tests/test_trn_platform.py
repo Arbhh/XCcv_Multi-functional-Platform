@@ -28,7 +28,11 @@ from xccv.engine.dataset.base import TaskType
 from xccv.training import project as project_mod
 from xccv.training.dataset_stats import collect_stats
 from xccv.training.project import (
-    create_project, delete_project, list_projects, load_project, save_project,
+    create_project,
+    delete_project,
+    list_projects,
+    load_project,
+    save_project,
 )
 from xccv.training.trainer_thread import TrainThread
 
@@ -315,7 +319,7 @@ class TrainingWindowTest(unittest.TestCase):
 
     def test_spin_no_wheel(self):
         """参数框滚轮不应改变数值（防误触）。"""
-        from PyQt5.QtCore import QPoint, QEvent, QPointF, Qt
+        from PyQt5.QtCore import QPoint, QPointF, Qt
         from PyQt5.QtGui import QWheelEvent
 
         pw = self._open("ui")
@@ -337,29 +341,21 @@ class TrainingWindowTest(unittest.TestCase):
 """训练历史记录：metrics.json 留档、历史扫描、训练可视化页历史列表。"""
 
 import os
-import re
 import sys
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt5.QtCore import QEvent, QPoint, QPointF, Qt
+from PyQt5.QtCore import QPoint, QPointF, Qt
 from PyQt5.QtGui import QWheelEvent
 from PyQt5.QtWidgets import QApplication, QMessageBox
 
-from tests.synthetic import make_classification_dataset, make_labelme_dataset
-from xccv.engine.dataset.base import TaskType
 from xccv.engine.io_utils import read_json
 from xccv.engine.models import TrainConfig, create_model
 from xccv.engine.models.yolo import YoloModel
-from xccv.training import project as project_mod
-from xccv.training.project import create_project
 from xccv.training.runs import RunRecord, format_duration, load_run, scan_runs
 from xccv.training.training_window import _IntAxis, _PagePlot, _PlotHover
-
 
 
 def _write_metrics(run_dir: Path, **overrides):
@@ -406,23 +402,22 @@ class RunScanTest(unittest.TestCase):
         self.assertEqual(rec.model_name, "yolo11n")
 
     def test_interrupted_record(self):
+        """白名单口径：只有权重没有 metrics.json 的目录不是训练记录。"""
         run = self.root / "20260904_100001_resnet18"
         run.mkdir()
-        (run / "best.pt").write_bytes(b"x")  # 只有权重没有指标 → 中断
-        rec = scan_runs(self.root)[0]
-        self.assertEqual(rec.status, "interrupted")
-        self.assertEqual(rec.status_text, "已中断")
+        (run / "best.pt").write_bytes(b"x")  # 只有权重没有指标 → 不进历史
+        self.assertEqual(scan_runs(self.root), [])
 
     def test_failed_record_and_corrupt_json(self):
-        failed = self.root / "20260904_100002_m1"
-        failed.mkdir()
-        (failed / "data").mkdir()  # 有残留无产出 → 失败
+        """白名单口径：有残留产出的目录（检出结果等）不混入；指标损坏按失败留档。"""
+        stray = self.root / "20260904_100002_m1"
+        stray.mkdir()
+        (stray / "data").mkdir()  # 有残留无 metrics.json → 不进历史
         corrupt = self.root / "20260904_100003_m2"
         corrupt.mkdir()
         (corrupt / "metrics.json").write_text("{broken", encoding="utf-8")
         statuses = {r.run_dir.name: r.status for r in scan_runs(self.root)}
-        self.assertEqual(statuses["20260904_100002_m1"], "failed")
-        self.assertEqual(statuses["20260904_100003_m2"], "failed")
+        self.assertEqual(statuses, {"20260904_100003_m2": "failed"})
 
     def test_empty_subdir_skipped_and_order_desc(self):
         (self.root / "20260904_100000_a").mkdir()
@@ -875,7 +870,7 @@ class PlotLegendLifecycleTest(unittest.TestCase):
     """图例不锚定 ViewBox：避免窗口销毁时 geometryChanged 访问已删除对象。"""
 
     def test_legend_has_no_viewbox_anchor(self):
-        from xccv.training.panels.common import _PagePlot, _add_legend
+        from xccv.training.panels.common import _add_legend, _PagePlot
         plot = _PagePlot()
         try:
             legend = _add_legend(plot)
@@ -900,6 +895,7 @@ class PhaseStatusMessageTest(unittest.TestCase):
     @staticmethod
     def _dummy():
         from PyQt5.QtWidgets import QLabel, QProgressBar
+
         from xccv.training.panels.history_view import HistoryViewMixin
 
         class _Dummy(HistoryViewMixin):
@@ -1062,7 +1058,7 @@ class TrainProcProtocolTest(unittest.TestCase):
         self.assertEqual(got["status"], ("装配数据", -1.0))   # frac=None → 不确定
 
     def test_on_finished_foreign_thread_defers_timer_stop(self):
-        """_on_finished 在外部线程调用时经 _cleanupUi 队列投递。
+        """跨线程收尾回归：_on_finished 在外部线程调用时经 _cleanupUi 队列投递。
 
         真实 QTimer 禁止跨线程操作——跨线程 emit 走队列连接，stop 只在
         事件循环处理（UI 线程）后发生，而非 _on_finished 内直接调。

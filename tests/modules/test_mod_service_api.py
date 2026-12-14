@@ -4,9 +4,7 @@
 绝不读写真实 platform_data 配置（同 tests/test_v050_service 口径）。
 """
 
-import tempfile
 import unittest
-from pathlib import Path
 
 
 def _cfg():

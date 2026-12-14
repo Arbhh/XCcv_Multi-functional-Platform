@@ -40,16 +40,20 @@ class LaunchersContractTest(unittest.TestCase):
         spec.loader.exec_module(mod)
         self.assertEqual(
             mod.PLATFORMS,
-            {"main": "xccv.app",
+            {"main": "xccv.main_web_window",
+             "main_qt": "xccv.app",
              "annotation": "xccv.annotation.annotator_window",
              "defectgen": "xccv.defectgen.defectgen_window",
-             "deploy": "xccv.deploy_platform",
+             "deploy": "xccv.main_web_window",
+             "deploy_qt": "xccv.deploy_platform",
              "flow": "xccv.flow_platform",
-             "modeltools": "xccv.modeltools.modeltools_window",
+             "modeltools": "xccv.modeltools.modeltools_web_window",
+             "modeltools_qt": "xccv.modeltools.modeltools_window",
              "service": "xccv.service.main",
              "testing": "xccv.testing.testing_web_window",
              "testing_qt": "xccv.testing.testing_window",
-             "training": "xccv.training.training_window"})
+             "training": "xccv.training.training_web_window",
+             "training_qt": "xccv.training.training_window"})
         # 每个平台 bat 都经 run.py 转发且平台名在映射内
         import re
 
@@ -1314,7 +1318,7 @@ class DocReconcileDependencyTest(unittest.TestCase):
             doc_reconcile.check_dependency_matrix(root, problems)
             self.assertTrue(problems)
             joined = "；".join(problems)
-            # 拆分后 torch 口径随引擎组对账：漂移报文以基准版本与
+            # 双组拆分后 torch 口径随引擎组对账：漂移报文以基准版本与
             # 壳层组零 ML 断言呈现（引擎组缺失单独报）
             self.assertIn("torch==2.7.1", joined)
             self.assertIn("1.8.0", joined)
@@ -1683,7 +1687,7 @@ class OvExportContractTest(unittest.TestCase):
         self.assertIn("openvino", str(ctx.exception))
 
     def test_ov_dynamic_batch_ir_loads_and_space_dim_rejected(self):
-        """真实动态 IR 的分级口径（openvino 在位才跑）。
+        """真实动态 IR 的分级口径回归（openvino 在位才跑）。
 
         OpenVINO 档以 dynamic_batch=True 导出——IR 首维为动态（-1）。
         曾因先 int(动态维) 抛 "to_shape was called on a dynamic shape"
@@ -1961,13 +1965,19 @@ class TrtContractTest(unittest.TestCase):
         self.assertIs(sig.parameters["dynamic_batch"].default, False)
 
     def test_engine_meta_carries_color_mode(self):
-        """引擎元数据 color_mode 契约：TRT 两条导出 meta 均声明 rgb。"""
+        """引擎元数据 color_mode 契约：两条导出 meta 均随模型携带颜色模式。
+
+        此前恒写死 "rgb"——灰度训练的分类/R-CNN 模型加速后预处理不一致
+        （推理侧按容器头 color_mode 转灰，导出侧必须如实记录）。
+        """
         from xccv.engine import model_export
 
         # 元数据由导出函数构造——构造点契约用源码断言（TRT 环境不可建）
         src = inspect.getsource(model_export)
-        self.assertEqual(src.count('"color_mode": "rgb"'), 2,
-                         "classifier 与 rcnn 两条 meta 都要声明 color_mode")
+        self.assertEqual(src.count('"color_mode": str(getattr'), 2,
+                         "classifier 与 rcnn 两条 meta 都要随模型携带 color_mode")
+        self.assertNotIn('"color_mode": "rgb"', src,
+                         "不得再写死 rgb（灰度模型加速导出预处理契约）")
 
 
 if __name__ == '__main__':

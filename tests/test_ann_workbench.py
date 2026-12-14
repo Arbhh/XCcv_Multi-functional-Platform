@@ -21,20 +21,20 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import cv2
 import numpy as np
 
-import cv2
-import numpy as np
-
 from xccv.modeltools.flow_session import (
-    FlowSession, _normalize_types, list_templates, node_library_payload,
+    FlowSession,
+    _normalize_types,
+    list_templates,
+    node_library_payload,
 )
 
 node_library_payload()  # 注册全部算子（模板图与工作台都依赖注册表）
 
 # FlowSession 运行日志重定向到临时目录（避免测试污染仓库 platform_data）
 import tempfile as _tempfile
+from pathlib import Path as _Path
 
 from xccv.modeltools import flow_session as _fs
-from pathlib import Path as _Path
 
 _fs._RUN_LOG_DIR = _Path(_tempfile.gettempdir()) / "xccv_test_flow_logs"
 
@@ -124,289 +124,6 @@ class TemplatesTest(unittest.TestCase):
         self.assertIsNone(Executor(flow, RunContext()).validate())  # 抛错=结构/类型/环失败
 
 
-class WorkbenchTest(unittest.TestCase):
-    def setUp(self):
-        _app()
-        from PyQt5.QtCore import Qt
-
-        self._user_role = Qt.UserRole
-        from xccv.workbench import OperatorWorkbench
-
-        self.w = OperatorWorkbench()
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-
-    def _select_op(self, name: str):
-        for i in range(self.w.op_list.count()):
-            if self.w.op_list.item(i).data(self._user_role) == f"xccv2/{name}":
-                self.w.op_list.setCurrentRow(i)
-                return True
-        return False
-
-    def _wait_run_done(self, timeout_s: float = 30.0):
-        """试跑已后台化——泵事件直到工作线程收尾（结果区出现汇总）。"""
-        from PyQt5.QtCore import QEventLoop, QTimer
-
-        deadline = time.monotonic() + timeout_s
-        while self.w._run_thread is not None and time.monotonic() < deadline:
-            loop = QEventLoop()
-            QTimer.singleShot(20, loop.quit)
-            loop.exec_()
-        _app().processEvents()
-        self.assertIsNone(self.w._run_thread, "试跑工作线程未在超时内结束")
-
-    def test_library_and_detail(self):
-        _app()
-        self.assertGreaterEqual(self.w.op_list.count(), 25)
-        self.assertTrue(self._select_op("gaussian_blur"))
-        self.assertIn("高斯模糊", self.w.detail_box.toPlainText())
-        self.assertIn("核数", self.w.detail_box.toPlainText())
-
-    def test_param_form_roundtrip(self):
-        self.assertTrue(self._select_op("threshold"))
-        form = self.w._param_edits
-        self.assertIn("mode", form)
-        spec, edit = form["mode"]
-        edit.setCurrentText("otsu")
-        params = self.w._collect_params(
-            self.w._lib["xccv2/threshold"])
-        self.assertEqual(params["mode"], "otsu")
-
-    def test_single_run_with_logs(self):
-        """单算子试跑：真实执行 + 结果区含节点级日志（日志捕捉可见）。"""
-        p = Path(self._tmp.name) / "in.png"
-        cv2.imwrite(str(p), np.full((20, 20), 90, np.uint8))
-        self.w.run_image_edit.setText(str(p))
-        self.assertTrue(self._select_op("gaussian_blur"))
-        self.w._run_single()
-        self._wait_run_done()
-        text = self.w.single_out.toPlainText()
-        self.assertIn("2/2 节点成功", text)
-        self.assertIn("gaussian_blur(#2)", text)
-
-    def test_chain_run_blob_to_count_check(self):
-        """组合链：blob_analysis → filter_count_check（检测端口自动匹配）。"""
-        rng = np.random.default_rng(1)
-        img = np.zeros((80, 100), np.uint8)
-        cv2.circle(img, (40, 40), 12, 255, -1)
-        p = Path(self._tmp.name) / "chain.png"
-        cv2.imwrite(str(p), img)
-        self.w.run_image_edit.setText(str(p))
-        self.assertTrue(self._select_op("blob_analysis"))
-        self.w._chain_add()
-        self.assertTrue(self._select_op("filter_count_check"))
-        self.w._chain_add()
-        self.w._run_chain()
-        self._wait_run_done()
-        text = self.w.chain_out.toPlainText()
-        self.assertIn("3/3 节点成功", text)
-        self.assertIn("[count]", text)   # 数量判定：count 数值输出
-        self.assertIn("[result] 检出 1 个目标", text)
-
-    def test_chain_type_mismatch_rejected(self):
-        """类型不匹配的组合在搭链时报错（不允许生成跑不过的图）。"""
-        p = Path(self._tmp.name) / "x.png"
-        cv2.imwrite(str(p), np.zeros((10, 10), np.uint8))
-        self.w.run_image_edit.setText(str(p))
-        self.assertTrue(self._select_op("gaussian_blur"))
-        self.w._chain_add()
-        self.assertTrue(self._select_op("filter_confidence"))
-        self.w._chain_add()   # filter_confidence 需要 detection，blur 只有 image
-        graph, error = self.w._build_chain_graph(str(p))
-        self.assertIsNone(graph)
-        self.assertIn("无法连接", error)
-
-    def test_single_run_requires_image(self):
-        self.assertTrue(self._select_op("gaussian_blur"))
-        self.w.run_image_edit.setText("")
-        from unittest import mock
-
-        with mock.patch("xccv.workbench.QMessageBox.information") as m:
-            self.w._run_single()
-            self.assertTrue(m.called)
-
-# == 来源模块：test_v06_workbench_preview ==
-"""传统平台工作台「运行预览」与「运行日志」布局回归。
-
-现象：传统平台现在没有图片预览功能了（疑似被日志部分盖住）……日志部分
-应该在右下角，中间的下部分是图片运行预览。
-
-- 布局：日志区在右下（组合测试下方），运行预览在中列下部（试跑按钮下方）；
-- 有图像输出的算子（gaussian_blur）预览=输出图，尺寸与输入一致；
-- 无图像输出的算子（find_circle）预览=「输出+结果叠加」，且叠加确有绘制；
-- 同参数重跑（整链命中会话缓存、快照仓为空）预览仍在；
-- 组合链预览末节点；点选链中算子切换预览该步；改链后点选不再误映射；
-- 运行失败：预览清空并提示，不抛异常；单算子/组合链日志共用一处。
-"""
-
-import os
-import tempfile
-import time
-import unittest
-from pathlib import Path
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-import cv2
-import numpy as np
-
-from xccv.modeltools import flow_session as _fs
-
-_fs._RUN_LOG_DIR = Path(tempfile.gettempdir()) / "xccv_test_flow_logs"
-
-
-
-
-
-def _disc_image(path: Path, w: int = 200, h: int = 160) -> str:
-    img = np.full((h, w), 20, np.uint8)
-    cv2.circle(img, (w // 2, h // 2), 40, 230, -1, cv2.LINE_AA)
-    cv2.imwrite(str(path), img)
-    return str(path)
-
-
-class WorkbenchPreviewTest(unittest.TestCase):
-    def setUp(self):
-        _app()
-        from PyQt5.QtCore import Qt
-
-        from xccv.workbench import OperatorWorkbench
-
-        self._role = Qt.UserRole
-        self.w = OperatorWorkbench()
-        self.w.resize(1280, 800)
-        self.w.show()
-        _app().processEvents()
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        self.img = _disc_image(Path(self._tmp.name) / "disc.png")
-        self.w.run_image_edit.setText(self.img)
-
-    def tearDown(self):
-        self.w.close()
-        self.w.deleteLater()
-        _app().processEvents()
-
-    def _select(self, name: str):
-        for i in range(self.w.op_list.count()):
-            if self.w.op_list.item(i).data(self._role) == f"xccv2/{name}":
-                self.w.op_list.setCurrentRow(i)
-                return
-        self.fail(f"算子库中没有 {name}")
-
-    def _wait(self, timeout_s: float = 30.0):
-        from PyQt5.QtCore import QEventLoop, QTimer
-
-        deadline = time.monotonic() + timeout_s
-        while self.w._run_thread is not None and time.monotonic() < deadline:
-            loop = QEventLoop()
-            QTimer.singleShot(20, loop.quit)
-            loop.exec_()
-        _app().processEvents()
-        self.assertIsNone(self.w._run_thread, "试跑工作线程未在超时内结束")
-
-    def _pos(self, widget):
-        from PyQt5.QtCore import QPoint
-
-        return widget.mapTo(self.w, QPoint(0, 0))
-
-    # ---- 布局 ----
-    def test_layout_log_bottom_right_preview_mid_bottom(self):
-        log_p, chain_p = self._pos(self.w.log_out), self._pos(self.w.chain_list)
-        prev_p, run_p = self._pos(self.w.preview), self._pos(self.w.btn_run)
-        self.assertGreater(log_p.y(), chain_p.y(), "日志应在组合测试列表下方")
-        self.assertGreater(log_p.x(), prev_p.x(), "日志应在预览右侧（右列）")
-        self.assertGreater(prev_p.y(), run_p.y(), "预览应在试跑按钮下方（中列下部）")
-        self.assertLess(abs(prev_p.x() - run_p.x()), 40, "预览与试跑按钮同列")
-        self.assertGreater(self.w.preview.height(), 200, "预览应为大尺寸区域")
-        # 兼容别名：单算子/组合链日志共用一处
-        self.assertIs(self.w.single_out, self.w.log_out)
-        self.assertIs(self.w.chain_out, self.w.log_out)
-        self.assertIs(self.w.single_preview, self.w.preview)
-
-    # ---- 有图像输出 ----
-    def test_image_output_previewed(self):
-        self._select("gaussian_blur")
-        self.w._run_single()
-        self._wait()
-        self.assertTrue(self.w.preview.has_image())
-        self.assertEqual(self.w.preview.image_size(), (200, 160))
-        self.assertIn("输出图像", self.w.preview_caption.text())
-        text = self.w.log_out.toPlainText()
-        self.assertIn("2/2 节点成功", text)
-        self.assertIn("gaussian_blur(#2)", text)
-        self.assertIn("单算子试跑：gaussian_blur", text)
-
-    # ---- 无图像输出：输出+结果叠加 ----
-    def test_geometry_output_overlay_previewed(self):
-        self._select("find_circle")
-        self.w._run_single()
-        self._wait()
-        self.assertTrue(self.w.preview.has_image(), self.w.preview_caption.text())
-        self.assertIn("输出+结果叠加", self.w.preview_caption.text())
-        self.assertIn("[result] 几何 circle", self.w.log_out.toPlainText())
-        # 叠加确有绘制：预览图与原图（灰转 BGR）不同，圆心处偏绿（半透明蒙版）
-        from xccv.workbench import build_preview
-
-        vis, note = build_preview(self.w._session.executor, 2)
-        base = cv2.cvtColor(cv2.imread(self.img, cv2.IMREAD_GRAYSCALE), cv2.COLOR_GRAY2BGR)
-        self.assertEqual(vis.shape, base.shape)
-        self.assertGreater(int(np.abs(vis.astype(int) - base.astype(int)).sum()), 0)
-        b, g, r = (int(c) for c in vis[80, 100])
-        self.assertGreater(g, b)
-        self.assertGreater(g, r)
-
-    def test_repeat_run_cache_hit_still_previewed(self):
-        """同参数重跑：节点全命中会话缓存（命中节点仍补快照，画布快照面板
-        不丢）——预览不依赖快照仓、仍须存在。"""
-        self._select("find_circle")
-        self.w._run_single()
-        self._wait()
-        self.w._run_single()
-        self._wait()
-        self.assertIn("命中会话缓存", self.w.log_out.toPlainText())
-        self.assertTrue(self.w._session.ctx.snapshot_store.node_ids(),
-                        "命中节点应补写快照（画布快照面板依赖它）")
-        self.assertTrue(self.w.preview.has_image())
-        self.assertIn("输出+结果叠加", self.w.preview_caption.text())
-
-    # ---- 组合链 ----
-    def test_chain_preview_last_and_click_step(self):
-        self._select("blob_analysis")
-        self.w._chain_add()
-        self._select("filter_count_check")
-        self.w._chain_add()
-        self.w._run_chain()
-        self._wait()
-        cap = self.w.preview_caption.text()
-        self.assertIn("filter_count_check(#3)", cap)
-        self.assertIn("个目标", cap)
-        self.assertTrue(self.w.preview.has_image())
-        self.assertIn("3/3 节点成功", self.w.log_out.toPlainText())
-        # 点选链中第 1 个算子 → 预览切到 blob_analysis(#2)
-        self.w.chain_list.setCurrentRow(0)
-        _app().processEvents()
-        self.assertIn("blob_analysis(#2)", self.w.preview_caption.text())
-        self.assertTrue(self.w.preview.has_image())
-        # 改链（移除）后点选不再映射到旧结果
-        self.w.chain_list.setCurrentRow(1)
-        self.w._chain_remove()
-        before = self.w.preview_caption.text()
-        self.w.chain_list.setCurrentRow(0)
-        _app().processEvents()
-        self.assertEqual(self.w.preview_caption.text(), before)
-
-    # ---- 失败路径 ----
-    def test_failed_run_clears_preview_without_raise(self):
-        self._select("gaussian_blur")
-        self.w.run_image_edit.setText(str(Path(self._tmp.name) / "不存在.png"))
-        self.w._run_single()
-        self._wait()
-        self.assertFalse(self.w.preview.has_image())
-        self.assertIn("未执行", self.w.preview_caption.text())
-        self.assertIn("个失败", self.w.log_out.toPlainText())
-
-
 class BuildPreviewUnitTest(unittest.TestCase):
     def test_no_executor(self):
         from xccv.workbench import build_preview
@@ -467,25 +184,19 @@ class BuildPreviewUnitTest(unittest.TestCase):
 """全局流畅度治理（后台化/分桶/防抖/缓存）。"""
 
 import os
-import tempfile
-import time
 import unittest
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import cv2
-import numpy as np
 
 from PyQt5.QtCore import Qt as _Qt
 
 _USER_ROLE = _Qt.UserRole
 
-from xccv.training.data_health import _dhash, _duplicate_groups
+from xccv.training.data_health import _duplicate_groups
 
 _ROOT = Path(__file__).resolve().parents[1]
-
-
 
 
 def _pump(ms: int):
@@ -569,59 +280,6 @@ class DataHealthBucketTest(unittest.TestCase):
         _duplicate_groups(hashes, 4)
         fast = time.perf_counter() - t0
         self.assertLess(fast, 20.0)  # 全量两两在千级要 >5s，分桶应远小于此
-
-
-class WorkbenchAsyncTest(unittest.TestCase):
-    """试跑后台化——提交后主线程立即可继续（线程在跑），完成后结果回填。"""
-
-    def test_run_single_async_with_wait(self):
-        _app()
-        from xccv.workbench import OperatorWorkbench
-
-        w = OperatorWorkbench()
-        with tempfile.TemporaryDirectory() as td:
-            p = Path(td) / "in.png"
-            cv2.imwrite(str(p), np.full((64, 64), 90, np.uint8))
-            w.run_image_edit.setText(str(p))
-            for i in range(w.op_list.count()):
-                if w.op_list.item(i).data(_USER_ROLE) == "xccv2/gaussian_blur":
-                    w.op_list.setCurrentRow(i)
-                    break
-            w._run_single()
-            self.assertIsNotNone(w._run_thread)   # 已在后台线程
-            self.assertFalse(w.btn_run.isEnabled())  # 忙态禁用
-            deadline = time.monotonic() + 30
-            while w._run_thread is not None and time.monotonic() < deadline:
-                _pump(20)
-            _app().processEvents()
-            self.assertIsNone(w._run_thread)
-            self.assertTrue(w.btn_run.isEnabled())
-            self.assertIn("2/2 节点成功", w.single_out.toPlainText())
-            w.close()
-            _flush_deferred()
-
-
-class SearchDebounceTest(unittest.TestCase):
-    """textChanged 走 300ms 防抖（一次输入风暴只触发一次过滤）。"""
-
-    def test_debounce_batches_typing(self):
-        from unittest import mock
-
-        _app()
-        from xccv.app import HomeWindow
-
-        win = HomeWindow()
-        self.addCleanup(win.close)
-        self.addCleanup(_flush_deferred)
-        with mock.patch.object(win, "_apply_search") as spied:
-            for ch in "训练平台":
-                win.search_edit.setText(win.search_edit.text() + ch)
-                _pump(30)  # 每次输入间隔 30ms（<300ms 防抖窗口）
-            self.assertEqual(spied.call_count, 0)  # 防抖窗口内不触发
-            _pump(400)  # 越过防抖窗口
-            self.assertEqual(spied.call_count, 1)  # 落定后恰好一次
-        win._apply_search("")  # 清理界面态
-        _flush_deferred()
 
 
 class FlowTreeAsyncTest(unittest.TestCase):

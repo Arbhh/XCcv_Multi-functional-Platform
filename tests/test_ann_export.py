@@ -21,17 +21,16 @@ import cv2
 import numpy as np
 
 os_patched = True
-import os  # noqa: E402
-import tempfile  # noqa: E402
-import unittest  # noqa: E402
-from pathlib import Path  # noqa: E402
+import os
+import tempfile
+import unittest
+from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from xccv.engine import result_json  # noqa: E402
-from xccv.engine.dataset.base import TaskType  # noqa: E402
-from xccv.engine.models.base import Prediction  # noqa: E402
-from xccv.engine.tiled_infer import _nms_merge, tiled_predict  # noqa: E402
+from xccv.engine import result_json
+from xccv.engine.models.base import Prediction
+from xccv.engine.tiled_infer import _nms_merge, tiled_predict
 
 
 def _payload(file: str, w: int, h: int, dets: list) -> dict:
@@ -97,7 +96,7 @@ class CocoExportTest(unittest.TestCase):
         ]
         coco = result_json.to_coco(payloads, classes=["cat", "dog", "bird"])
         cats = {c["name"]: c["id"] for c in coco["categories"]}
-        # 零检出类别 bird 也在 categories（完整性验收点）
+        # 零检出类别 bird 也在 categories（完整性检查点）
         self.assertEqual(cats, {"cat": 1, "dog": 2, "bird": 3})
         self.assertEqual(len(coco["images"]), 2)
         self.assertEqual([im["file_name"] for im in coco["images"]],
@@ -313,14 +312,13 @@ class BatchThreadFormatTest(unittest.TestCase):
             self.assertEqual(len(payload["detections"]), 1)
 
 # == 来源模块：test_v044_fixes ==
-"""标注回传批注修复测试：输出目录选文件夹、蒙版收集全图输出、
+"""标注结果写回批注修复测试：输出目录选文件夹、蒙版收集全图输出、
 批量设置弹窗参数生效、检出名称可设置、下拉首项自动打开、测试平台传统流程模式。"""
 
 import json
 import os
 import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -329,14 +327,13 @@ from xccv.engine.io_utils import imwrite_unicode  # cv2.imwrite 中文路径不�
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import cv2
 import numpy as np
 
-from xccv.modeltools.flow_session import (
-    FlowSession, node_library_payload,
-)
+from xccv.engine.flow.ir import ImageData
 from xccv.modeltools import flow_session as _fs
-from xccv.engine.flow.ir import Geometry, ImageData, MeasureResult
+from xccv.modeltools.flow_session import (
+    node_library_payload,
+)
 
 node_library_payload()
 

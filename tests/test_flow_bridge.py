@@ -25,17 +25,17 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
 
-import xccv.engine.flow.ops.ai_bridge  # noqa: F401  触发注册
-import xccv.engine.flow.ops.listops  # noqa: F401  逐图推理/结果合并注册
-import xccv.engine.flow.ops.preprocess  # noqa: F401
+import xccv.engine.flow.ops.ai_bridge
+import xccv.engine.flow.ops.listops
+import xccv.engine.flow.ops.preprocess
 import xccv.engine.flow.ops.source  # noqa: F401
+from tests.synthetic import make_classification_dataset
 from xccv.engine.flow.executor import Executor
-from xccv.engine.flow.ir import Geometry, ImageData, MeasureResult
+from xccv.engine.flow.ir import Geometry, ImageData
 from xccv.engine.flow.node_base import RunContext
 from xccv.engine.flow.ops.ai_bridge import DetectionPlus
 from xccv.engine.flow.registry import get_node_class, list_nodes
 from xccv.engine.models.base import Prediction
-from tests.synthetic import make_classification_dataset
 
 CTX = RunContext
 
@@ -78,9 +78,11 @@ class AiBridgeRegistryTest(unittest.TestCase):
     def test_ai_category_nodes(self):
         names = {n["name"] for n in list_nodes(category="AI")}
         # detection_to_measure/geometry_to_affine 归「测量」，
-        # merge_results 归「通用」（端口统一+分组归位）
+        # merge_results 归「通用」（端口统一+分组归位）；
+        # model_anomaly/model_ocr 为模型种类适配批新增（异常/OCR 模型可进流程图）
         self.assertEqual(names, {"model_detection", "model_instance_seg",
-                                 "model_classification", "roi_batch_classify",
+                                 "model_classification", "model_anomaly",
+                                 "model_ocr", "roi_batch_classify",
                                  "model_on_list"})
 
     def test_model_requires_path(self):
@@ -272,15 +274,11 @@ class RealModelE2ETest(unittest.TestCase):
 
 import os
 import unittest
-from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import numpy as np
 
-from xccv.engine.flow.ir import ImageData
 from xccv.engine.flow.node_base import RunContext
-from xccv.engine.flow.registry import get_node_class
 from xccv.modeltools.flow_session import ensure_ops_registered
 
 ensure_ops_registered()
@@ -308,7 +306,10 @@ class RegistryTest(unittest.TestCase):
 
     def test_custom_engine_registration(self):
         from xccv.engine.flow.external import (
-            ExternalEngine, ExternalResult, get_engine, register_engine,
+            ExternalEngine,
+            ExternalResult,
+            get_engine,
+            register_engine,
         )
 
         class _Mine(ExternalEngine):
@@ -365,7 +366,8 @@ class MockEngineTest(unittest.TestCase):
 
     def test_unavailable_backend_node_error(self):
         from xccv.engine.flow.external import (
-            ExternalEngine, register_engine,
+            ExternalEngine,
+            register_engine,
         )
 
         class _Down(ExternalEngine):
@@ -410,22 +412,16 @@ class I18nKeysTest(unittest.TestCase):
 
 import json
 import os
-import tempfile
 import unittest
 import zipfile
-from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import cv2
-import numpy as np
 
 from xccv.engine.flow import custom_ops as co
 from xccv.engine.flow import ops
-from xccv.engine.flow.executor import Executor
-from xccv.engine.flow.ir import ImageData
 from xccv.engine.flow.node_base import RunContext
-from xccv.engine.flow.registry import get_node_class, list_nodes
 
 ops.load_all()
 

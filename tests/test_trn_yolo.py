@@ -37,10 +37,10 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 
-from tests.synthetic import make_classification_dataset  # noqa: E402
-from xccv.engine.dataset.base import TaskType  # noqa: E402
-from xccv.engine.models import TrainConfig, create_model, load_model  # noqa: E402
-from xccv.engine.models.pruning import prune_checkpoint  # noqa: E402
+from tests.synthetic import make_classification_dataset
+from xccv.engine.dataset.base import TaskType
+from xccv.engine.models import TrainConfig, create_model, load_model
+from xccv.engine.models.pruning import prune_checkpoint
 
 _YOLO11N = ROOT / "xccv" / "engine" / "weights" / "ultralytics" / "yolo11n.pt"
 
@@ -69,7 +69,7 @@ def _run_worker(args, timeout=240):
     return subprocess.run(
         [sys.executable, "-m", "xccv.engine.prune_worker", *args],
         cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8",
-        errors="replace", timeout=timeout)
+        errors="replace", timeout=timeout, check=False)
 
 
 def _events(out: str) -> list:
@@ -146,7 +146,7 @@ class _ManagerTestBase(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.dst = Path(self._tmp.name) / "out.pt"
 
-    def _mgr(self) -> "self.mw._PruneProc":
+    def _mgr(self):
         mgr = self.mw._PruneProc()
         self.addCleanup(mgr.deleteLater)
         return mgr
@@ -301,8 +301,6 @@ xccv.engine.__getattr__（PEP 562）与函数内局部导入按需引入。
 """
 
 import os
-import subprocess
-import sys
 import unittest
 from pathlib import Path
 
@@ -326,13 +324,13 @@ _MODULES = [
 ]
 
 _PROBE = (
-    "import sys; sys.path.insert(0, r'{root}');\n"
+    f"import sys; sys.path.insert(0, r'{str(_ROOT)}');\n"
     "mods = sys.argv[1:]\n"
     "import importlib\n"
     "for m in mods:\n"
     "    importlib.import_module(m)\n"
     "print('TORCH_LOADED' if 'torch' in sys.modules else 'CLEAN')\n"
-).format(root=str(_ROOT))
+)
 
 
 class LazyTorchImportTest(unittest.TestCase):
@@ -340,7 +338,7 @@ class LazyTorchImportTest(unittest.TestCase):
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
         proc = subprocess.run([_PY, "-c", _PROBE, *_MODULES],
                               capture_output=True, text=True, env=env,
-                              cwd=str(_ROOT), timeout=300)
+                              cwd=str(_ROOT), timeout=300, check=False)
         out = proc.stdout.strip().splitlines()
         self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
         self.assertEqual(out[-1] if out else "", "CLEAN",
@@ -349,7 +347,7 @@ class LazyTorchImportTest(unittest.TestCase):
     def test_engine_lazy_api_forwarding(self):
         """PEP 562：from xccv.engine import load_model / getattr 两种写法均可用。"""
         code = (
-            "import sys; sys.path.insert(0, r'%s')\n"
+            f"import sys; sys.path.insert(0, r'{_ROOT}')\n"
             "import xccv.engine as e\n"
             "from xccv.engine import Prediction\n"
             "assert callable(e.load_model) and Prediction is not None\n"
@@ -359,10 +357,11 @@ class LazyTorchImportTest(unittest.TestCase):
             "except AttributeError:\n"
             "    pass\n"
             "print('TORCH' if 'torch' in sys.modules else 'CLEAN')\n"
-        ) % str(_ROOT)
+        )
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
         proc = subprocess.run([_PY, "-c", code], capture_output=True,
-                              text=True, env=env, cwd=str(_ROOT), timeout=120)
+                              text=True, env=env, cwd=str(_ROOT), timeout=120,
+                              check=False)
         out = proc.stdout.strip().splitlines()
         self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
         # 惰性访问发生在最后一步之前已把 models 引入——只断言 API 转发正确
@@ -378,11 +377,9 @@ class LazyTorchImportTest(unittest.TestCase):
 全部 imagenet=False（离线、免下载），骨干随机但配方域可断言。
 """
 
-import tempfile
+import os
 import unittest
 from pathlib import Path
-
-import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -391,11 +388,10 @@ import sys
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 
-import torch
 
-from xccv.engine.dataset.base import TaskType
+from build_maskrcnn18_init import build_init_net, save_artifact
+
 from xccv.engine.models.rcnn import RCNNModel, _load_slim_pretrained
-from build_maskrcnn18_init import _apply_recipe, build_init_net, save_artifact
 
 
 class RecipeTest(unittest.TestCase):
@@ -548,8 +544,8 @@ class EnsureWeightTest(unittest.TestCase):
         return b"PK\x03\x04" + b"\0" * size
 
     def test_bundled_hit_returns_path(self):
-        from xccv.engine.weights.ensure_weight import ensure_pretrained_weight
         from xccv.engine.offline import WEIGHTS_DIR
+        from xccv.engine.weights.ensure_weight import ensure_pretrained_weight
         dest = WEIGHTS_DIR / "ultralytics" / "yolo11n.pt"
         if not dest.is_file():
             self.skipTest("随包权重不在位（CI 口径）")
@@ -561,6 +557,7 @@ class EnsureWeightTest(unittest.TestCase):
 
     def test_download_reports_and_lands_bundled(self):
         import tempfile
+
         from xccv.engine.weights import ensure_weight
         dest_dir = Path(tempfile.mkdtemp())
         old = ensure_weight.WEIGHTS_DIR
@@ -585,6 +582,7 @@ class EnsureWeightTest(unittest.TestCase):
 
     def test_failure_retries_next_mirror(self):
         import tempfile
+
         from xccv.engine.weights import ensure_weight
         dest_dir = Path(tempfile.mkdtemp())
         old = ensure_weight.WEIGHTS_DIR
@@ -610,6 +608,7 @@ class EnsureWeightTest(unittest.TestCase):
 
     def test_all_sources_fail_raises_without_fallback(self):
         import tempfile
+
         from xccv.engine.weights import ensure_weight
         dest_dir = Path(tempfile.mkdtemp())
         old = ensure_weight.WEIGHTS_DIR
@@ -632,6 +631,7 @@ class EnsureWeightTest(unittest.TestCase):
 
     def test_incomplete_existing_file_is_redownloaded(self):
         import tempfile
+
         from xccv.engine.weights import ensure_weight
         dest_dir = Path(tempfile.mkdtemp())
         old = ensure_weight.WEIGHTS_DIR
@@ -655,6 +655,7 @@ class EnsureWeightTest(unittest.TestCase):
 
     def test_known_weight_hash_mismatch_rejected(self):
         import tempfile
+
         from xccv.engine.weights import ensure_weight
         dest_dir = Path(tempfile.mkdtemp())
         old_dir = ensure_weight.WEIGHTS_DIR
@@ -775,6 +776,7 @@ class ReporterMessageHookTest(unittest.TestCase):
 
     def test_qt_reporter_forwards_status_message(self):
         from PyQt5.QtCore import QObject, pyqtSignal
+
         from xccv.training.trainer_thread import _make_reporter
 
         class _FakeThread(QObject):

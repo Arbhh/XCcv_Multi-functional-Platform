@@ -15,12 +15,12 @@ xccv.modeltools.flowgraph_web_window。
 """
 
 import json
-from unittest import mock
 import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 if sys.platform == "win32":
     os.environ["QT_QPA_PLATFORM"] = "windows"  # QtWebEngine 不支持 offscreen
@@ -30,23 +30,25 @@ else:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox --disable-gpu")
 
-from PyQt5.QtWidgets import QApplication as _QApp  # noqa: E402
-from xccv.engine import flow_package as fp  # noqa: E402
+from PyQt5.QtWidgets import QApplication as _QApp
+
+from xccv.engine import flow_package as fp
+
 try:
-    from xccv.modeltools.flowgraph_web_window import FlowGraphWebWindow  # noqa: E402
+    from xccv.modeltools.flowgraph_web_window import FlowGraphWebWindow
     # offscreen/minimal 平台下 QtWebEngine 无法初始化（进程内即崩），等效不可用
     _WEB_OK = os.environ.get("QT_QPA_PLATFORM") not in ("offscreen", "minimal")
 except Exception:
     FlowGraphWebWindow = None
     _WEB_OK = False
-from xccv.engine.detection_flow import graph_to_chain  # noqa: E402
+from xccv.engine.detection_flow import graph_to_chain
 
 _APP = _QApp.instance() or _QApp([])
 
 # FlowSession 运行日志重定向到临时目录（避免测试污染仓库 platform_data）
-import tempfile as _tmpmod  # noqa: E402
+import tempfile as _tmpmod
 
-from xccv.modeltools import flow_session as _fs  # noqa: E402
+from xccv.modeltools import flow_session as _fs
 
 _fs._RUN_LOG_DIR = Path(_tmpmod.gettempdir()) / "xccv_test_flow_logs"
 
@@ -187,7 +189,7 @@ class BridgeTest(unittest.TestCase):
         """画布「打包 .xvap」与 Qt 侧走同一套打包前校验（回归防护：
         此前画布通道绕过校验，假权重/非法区域/未连通节点均未拦截）。"""
         w, app = self._window()
-        import xccv.modeltools.flow_shared as fgm   # 校验助手迁至 flow_shared
+        import xccv.ui_widgets as uiw  # 问题清单弹窗（界面侧，经 ui_widgets）
 
         with tempfile.TemporaryDirectory() as td:
             model = Path(td) / "best.pt"
@@ -201,8 +203,8 @@ class BridgeTest(unittest.TestCase):
             called = {}
             try:
                 with mock.patch.object(
-                        fgm, "_show_pack_problems",
-                        side_effect=lambda p, ps: called.setdefault("ps", ps)):
+                        uiw, "show_problem_list",
+                        side_effect=lambda p, t, text, ps: called.setdefault("ps", ps)):
                     w.bridge.message("XCCV:" + json.dumps(
                         {"action": "save_xvap", "flow": g}))
                     app.processEvents()
@@ -430,7 +432,7 @@ class RegionPickerJsTest(unittest.TestCase):
     def _js(self, w, code, wait_ms=1000):
         import time as _t
 
-        from PyQt5.QtCore import QEventLoop, QTimer
+        from PyQt5.QtCore import QEventLoop
 
         box = {}
         loop = QEventLoop()
@@ -601,25 +603,21 @@ class RegionPickerJsTest(unittest.TestCase):
 主界面流程图页）以 open_flow_file 公共 API + home_jump 接收为口径。
 """
 
-import json
 import os
 import sys
-import tempfile
 import types
 import unittest
 from pathlib import Path
-from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt5.QtWidgets import QApplication as _QApp  # noqa: E402
-from PyQt5.QtWidgets import QMainWindow  # noqa: E402
+from PyQt5.QtWidgets import QApplication as _QApp
+from PyQt5.QtWidgets import QMainWindow
 
-from xccv.engine import flow_package as fp  # noqa: E402
-from xccv.flow_platform import FlowPage  # noqa: E402
+from xccv.flow_platform import FlowPage
 
 _FP = "xccv.flow_platform"
-_FS = "xccv.modeltools.flow_shared"
+_FS = "xccv.ui_widgets"   # 问题清单弹窗 show_problem_list 所在（界面侧）
 
 
 def _graph(model_file: str = "") -> dict:
@@ -710,7 +708,7 @@ class FlowPageTest(unittest.TestCase):
         dst = self.td / "x.xvap"
         with mock.patch(f"{_FP}.QFileDialog.getSaveFileName",
                         staticmethod(lambda *a, **k: (str(dst), ""))), \
-             mock.patch(f"{_FS}._show_pack_problems") as show:
+             mock.patch(f"{_FS}.show_problem_list") as show:
             self.page._pack_flow()
         show.assert_called_once()
         self.assertFalse(dst.exists())  # 坏包不得产出

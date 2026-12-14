@@ -135,9 +135,9 @@ class AiAssistContractTest(unittest.TestCase):
             raise OSError("no network")
 
         with _mock.patch.object(ensure_family_weights,
-                                "ensure_sam_missing_files", _boom):
-            with self.assertRaises(ValueError) as ctx:
-                ai_assist.get_model_type_by_name(missing[0])
+                                "ensure_sam_missing_files", _boom), \
+                self.assertRaises(ValueError) as ctx:
+            ai_assist.get_model_type_by_name(missing[0])
         self.assertIn("权重", str(ctx.exception))
 
     def test_generate_without_embedding_raises(self):
@@ -159,9 +159,8 @@ class AiAssistContractTest(unittest.TestCase):
         优先给首锚附近的局部结构；整车用经典模式（zoom 关）或两击（远处
         第二正锚跳过窗内重解）选中。三种语义分别锁定。
         """
-        import ultralytics
-
         import cv2
+        import ultralytics
 
         from xccv.annotation import ai_assist
         from xccv.engine.io_utils import imread_unicode
@@ -196,7 +195,7 @@ class AiAssistContractTest(unittest.TestCase):
         self.assertTrue(two.mask[380, 500] and two.mask[260, 140])
         self.assertGreater(frac(two), 0.03)
         self.assertLess(frac(two), 0.80)
-        _ = cv2  # noqa: F841（保持 import 对齐文档示例）
+        _ = cv2  # 显式消费：import 对齐文档示例（`_` 赋值豁免 F841）
 
 
 class CanvasAiBrushTest(unittest.TestCase):
@@ -245,8 +244,7 @@ class CanvasAiBrushTest(unittest.TestCase):
         self.assertIsNone(c.current)
 
     def test_brush_width_clamp_and_wheel(self):
-        from PyQt5 import QtCore
-        from PyQt5.QtCore import Qt, QPoint, QPointF
+        from PyQt5.QtCore import QPoint, QPointF, Qt
         from PyQt5.QtGui import QWheelEvent
 
         c = self._canvas()
@@ -269,8 +267,8 @@ class CanvasAiBrushTest(unittest.TestCase):
     @staticmethod
     def _press(button, pos):
         from PyQt5 import QtCore
-        from PyQt5.QtGui import QMouseEvent
         from PyQt5.QtCore import QEvent, QPointF
+        from PyQt5.QtGui import QMouseEvent
 
         return QMouseEvent(QEvent.MouseButtonPress, QPointF(pos), button, button,
                            QtCore.Qt.NoModifier)
@@ -312,6 +310,8 @@ class AutoAnnotateTest(unittest.TestCase):
         ys = [p[1] for p in pts]
         self.assertAlmostEqual(min(xs), 20.0, delta=1.5)
         self.assertAlmostEqual(max(xs), 39.0, delta=1.5)
+        self.assertAlmostEqual(min(ys), 10.0, delta=1.5)
+        self.assertAlmostEqual(max(ys), 29.0, delta=1.5)
 
     def test_prediction_to_shapes_rectangle_and_polygon(self):
         from xccv.annotation.auto_annotate import prediction_to_shapes
@@ -349,6 +349,7 @@ class AutoAnnotateTest(unittest.TestCase):
 
     def test_annotate_folder_with_mock_model(self):
         """批量流程（mock 模型）：跳过已有 JSON、逐图产出、摘要计数正确。"""
+        from typing import ClassVar
         from unittest import mock
 
         from xccv.annotation import auto_annotate
@@ -363,7 +364,7 @@ class AutoAnnotateTest(unittest.TestCase):
                 value = "segmentation"
 
             class _FakeModel:
-                classes = ["目标"]
+                classes: ClassVar[list[str]] = ["目标"]
                 task = _Task()
 
                 def predict(self, img, conf=0.25, iou=0.45):
@@ -426,12 +427,13 @@ class T56InteractionTest(unittest.TestCase):
 
     def test_app_grayscale_and_label_actions(self):
         """MainWindow：灰度开关切换后画布像素变灰；标签显隐动作联动画布。"""
-        from PyQt5 import QtCore, QtGui
+        import tempfile
+
+        from PyQt5 import QtCore
 
         from labelme.app import MainWindow
         from labelme.config import get_default_config
         from tests.synthetic import make_labelme_dataset
-        import tempfile
 
         with tempfile.TemporaryDirectory() as td:
             det, _classes = make_labelme_dataset(Path(td) / "det", n_images=1)
@@ -460,7 +462,7 @@ class T56InteractionTest(unittest.TestCase):
             win.actions.showLabelTexts.setChecked(True)
             win.toggleLabelTexts()
             self.assertTrue(win.canvas._show_labels)
-            _ = QtCore  # noqa: F841
+            _ = QtCore
 
 
 class BigImagePerfTest(unittest.TestCase):
@@ -543,10 +545,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt5 import QtCore, QtGui, QtWidgets
 
-from labelme.widgets import canvas as canvas_mod
-from labelme.widgets.canvas import Canvas
 from labelme.shape import Shape
-
+from labelme.widgets.canvas import Canvas
 
 _APP = None
 
@@ -662,9 +662,9 @@ class AiNotReadyTest(unittest.TestCase):
 
 class SimplifyPolyTest(unittest.TestCase):
     def test_max_points_respected(self):
-        import numpy as np
-
         import math as _m
+
+        import numpy as np
 
         poly = np.stack([100 * np.cos(np.linspace(0, 2 * _m.pi, 400)) + 100,
                          100 * np.sin(np.linspace(0, 2 * _m.pi, 400)) + 100], axis=1)
@@ -723,10 +723,7 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt5 import QtCore, QtGui, QtWidgets
 
-from labelme.shape import Shape
-from labelme.widgets.canvas import Canvas
 
 
 
@@ -774,6 +771,7 @@ class BrushUnionTest(unittest.TestCase):
         cv._brush_pts = [QtCore.QPointF(30.0, 20.0)]  # 落在原形状内
         cv.finalise()
         self.assertEqual(len(cv.shapes), 1, "应并入原形状而非新建")
+        self.assertGreaterEqual(len(cv.shapes[0].points), n0, "并入不应丢失原形状顶点")
         xs = [pt.x() for pt in cv.shapes[0].points]
         self.assertLess(min(xs), 20.0, "并入笔画后 bbox 应外扩")
 
@@ -870,11 +868,8 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt5 import QtCore, QtGui, QtWidgets
 
 from labelme.app import MainWindow
-from labelme.shape import Shape
-from labelme.widgets.canvas import Canvas
 
 _APP = None
 
@@ -1244,22 +1239,17 @@ class OverlayCacheTest(_CanvasCase):
    json、删除既有空文件、文件列表不勾选；历史遗留空 json 同样不计。
 """
 
-import json
 import os
-import sys
-import tempfile
 import unittest
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt5 import QtCore, QtGui, QtWidgets
+from PyQt5 import QtCore
 from PyQt5.QtTest import QTest
 
 import xccv.annotation  # noqa: F401  先导入固定 PyQt5 绑定
-from labelme.app import MainWindow
 from labelme.config import get_default_config
-from labelme.shape import Shape
 
 _APP__v082_followup = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
@@ -1320,7 +1310,7 @@ class EscapeExitTest(unittest.TestCase):
             QTest.keyClick(w, QtCore.Qt.Key_Escape)
             _APP__v082_followup.processEvents()
             self.assertTrue(win.canvas.editing(),
-                            "%s 获得焦点时 Esc 必须退出标注模式" % name)
+                            f"{name} 获得焦点时 Esc 必须退出标注模式")
             self.assertFalse(win.canvas.drawing(), name)
 
     def test_escape_from_floating_dock_list(self):
@@ -1490,7 +1480,6 @@ class EmptyLabelFileTest(unittest.TestCase):
 
 import os
 import unittest
-from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -1572,7 +1561,6 @@ class AdaptiveFigureTest(unittest.TestCase):
 
     def test_figure_tracks_widget_after_resize(self):
         _app()
-        from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
         from matplotlib.figure import Figure
 
         from xccv.training.compare_window import _AdaptiveFigure
@@ -1633,7 +1621,7 @@ class ToolOpenBannerTest(unittest.TestCase):
     """打开剪枝/加速工具窗口期间显示加载横幅。"""
 
     def test_banner_during_tool_window_build(self):
-        from PyQt5.QtWidgets import QDialog, QLabel, QWidget
+        from PyQt5.QtWidgets import QLabel, QWidget
 
         from xccv.modeltools import modeltools_window as mtw
 
