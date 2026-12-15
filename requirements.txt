@@ -14,7 +14,7 @@ PyQtWebEngine==5.15.7
 
 # 图像与数值
 numpy==2.4.6
-opencv-python==4.11.0.86
+opencv-python==5.1.0.95
 Pillow==13.0.0
 imgviz==2.1.0
 natsort==8.4.0

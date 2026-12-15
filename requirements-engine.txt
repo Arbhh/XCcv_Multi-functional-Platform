@@ -26,7 +26,7 @@ openvino==2026.5.1
 
 # 图像与数值
 numpy==2.4.6
-opencv-python==4.11.0.86
+opencv-python==5.1.0.95
 Pillow==13.0.0
 scikit-image==0.26.0
 PyYAML==6.0.3
