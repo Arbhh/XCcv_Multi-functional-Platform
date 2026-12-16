@@ -5,6 +5,7 @@
 """
 
 import logging
+import threading
 import time
 from pathlib import Path
 
@@ -40,6 +41,7 @@ _FLOW_FILE = "检出流程.json"
 _VERDICT_FILE = ("检出结果", "复判.json")
 _COMPARE_FILE = ("检出结果", "比对.json")
 _ENTRY_KEYS = ("file", "path", "gt", "missed", "fp", "fp_ok", "is_ok", "unjudged")
+_start_lock = threading.Lock()
 
 
 class ReviewState:
@@ -115,7 +117,8 @@ class _ReviewJob:
             # 子进程收尾（显存清理等）晚于 done 数秒，若等 on_exit 才清，
             # 页面在这段窗口内查询会拿到 running=True 且再无人纠正
             # （表现为"复盘完成按钮仍转圈"）。
-            self.be._review_job = None
+            if getattr(self.be, "_review_job", None) is self:
+                self.be._review_job = None
             if obj.get("ok"):
                 self._finish_ok(obj.get("metrics") or {})
             else:
@@ -124,7 +127,8 @@ class _ReviewJob:
 
     def _on_exit(self, code: int) -> None:
         self.finished = True
-        self.be._review_job = None
+        if getattr(self.be, "_review_job", None) is self:
+            self.be._review_job = None
         if self.cancelled:
             self.be.publish("review.cancelled", {})
         elif code != 0:
@@ -197,11 +201,21 @@ def review_start(be, args):
     be.review = None      # 重新复盘：旧结果让位
     job = _ReviewJob(be, weights, dataset, project_dir,
                      float(args.get("conf", 0.25)), float(args.get("iou", 0.2)))
-    try:
-        job.start()
-    except JobRejected as e:
-        raise BridgeError("busy", str(e)) from e
-    be._review_job = job
+    with _start_lock:
+        if be.review_alive():
+            raise BridgeError("busy", "复盘正在进行中")
+        # 先登记后启动：瞬时退出由 _on_exit 按身份清理，失败回滚引用
+        be._review_job = job
+        try:
+            job.start()
+        except JobRejected as e:
+            if getattr(be, "_review_job", None) is job:
+                be._review_job = None
+            raise BridgeError("busy", str(e)) from e
+        except Exception as e:
+            if getattr(be, "_review_job", None) is job:
+                be._review_job = None
+            raise BridgeError("internal", f"复盘子进程启动失败：{e}") from e
     return {"pid": job.handle.pid}
 
 
@@ -477,7 +491,8 @@ class _CompareJob:
                 "total": int(obj.get("total") or 0),
                 "name": str(obj.get("text") or ""), "frac": obj.get("frac")})
         elif ev == "done":
-            self.be._compare_job = None
+            if getattr(self.be, "_compare_job", None) is self:
+                self.be._compare_job = None
             if obj.get("ok"):
                 try:
                     self._finish(obj.get("metrics") or {})
@@ -486,12 +501,21 @@ class _CompareJob:
                     self.be.publish("review.compare_failed",
                                     {"message": str(e)})
             else:
+                self._drop_inflight()
                 self.be.publish("review.compare_failed",
                                 {"message": str(obj.get("message") or "复推失败")})
 
+    def _drop_inflight(self) -> None:
+        key = getattr(self.be, "_compare_key_of_job", None)
+        if key is not None and self.be._compare_cache.get(key) is None:
+            self.be._compare_cache.pop(key, None)
+            self.be._compare_key_of_job = None
+
     def _on_exit(self, code: int) -> None:
-        self.be._compare_job = None
+        if getattr(self.be, "_compare_job", None) is self:
+            self.be._compare_job = None
         if code != 0:
+            self._drop_inflight()
             tail = getattr(self.handle, "stderr_tail", [])[-6:]
             log.error("A/B 复推子进程异常退出（代码 %s）：%s", code, tail)
             self.be.publish("review.compare_failed",
@@ -568,10 +592,25 @@ def review_compare(be, args):
     if not st.dataset_dir:
         raise BridgeError("bad_args", "复盘缺少数据集目录，无法复推 B 权重")
     job = _CompareJob(be, st, weights_b, conf, iou)
-    be._compare_job = job
-    be._compare_cache[cache_key] = None   # 占位：作业在途
-    be._compare_key_of_job = cache_key
-    job.start()
+    with _start_lock:
+        if be.compare_alive():
+            raise BridgeError("busy", "A/B 比对复推正在进行中")
+        # 先登记后启动：瞬时退出按身份清理，启动失败回滚引用与占位
+        be._compare_job = job
+        be._compare_cache[cache_key] = None   # 占位：作业在途
+        be._compare_key_of_job = cache_key
+        try:
+            job.start()
+        except JobRejected as e:
+            if getattr(be, "_compare_job", None) is job:
+                be._compare_job = None
+            job._drop_inflight()
+            raise BridgeError("busy", str(e)) from e
+        except Exception as e:
+            if getattr(be, "_compare_job", None) is job:
+                be._compare_job = None
+            job._drop_inflight()
+            raise BridgeError("internal", f"A/B 复推子进程启动失败：{e}") from e
     return {"started": True, "pid": job.handle.pid if job.handle else None}
 
 
@@ -644,6 +683,7 @@ def _same_path(a, b) -> bool:
 
         return os.path.normcase(os.path.abspath(str(a))) == \
             os.path.normcase(os.path.abspath(str(b)))
-    except Exception:  # noqa: BLE001
+    except Exception:
+        log.debug("same-path compare fallback: %s vs %s", a, b, exc_info=True)
         return str(a) == str(b)
 

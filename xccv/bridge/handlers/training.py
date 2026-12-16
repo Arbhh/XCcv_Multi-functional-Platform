@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ...jobs import JobRejected
+from ...training import train_lock
 from ...training.project import create_project, delete_project, load_project
 from ..catalog import command
 from ..errors import BridgeError
@@ -25,6 +26,7 @@ log = logging.getLogger(__name__)
 
 WORKER_MODULE = "xccv.training.train_worker"
 _STOP_GRACE_SEC = 150   # 与 Qt 侧 TrainProc 同口径（覆盖 YOLO 最终验证/瘦身落盘）
+_start_lock = threading.Lock()
 
 
 class _TrainJob:
@@ -46,6 +48,7 @@ class _TrainJob:
         self._force_timer = None     # 优雅停止宽限强杀兜底（无 Qt 定时器可用）
         self.epochs = []             # [(epoch, logs), ...] 曲线恢复数据源
         self.last_status = {"text": "", "frac": None}
+        self.train_pid = 0           # 训练子进程 pid（跨进程锁跟随 GPU 占用者）
 
     def start(self) -> None:
         from ...app_paths import app_root, engine_python
@@ -58,6 +61,9 @@ class _TrainJob:
              "--run-dir", str(self.run_dir)],
             cwd=str(app_root()), on_event=self._on_event,
             on_exit=self._on_exit, name=f"train-{self.name}")
+        self.train_pid = int(self.handle.pid)
+        # 锁跟随训练子进程：界面/桥退出后训练仍持锁，杜绝重开界面双开抢显存
+        train_lock.bind_pid(self.train_pid)
 
     def stop(self) -> None:
         self.cancelled = True
@@ -108,7 +114,10 @@ class _TrainJob:
     def _on_exit(self, code: int) -> None:
         self.finished = True
         self._clear_timer()
-        self.be._train_job = None
+        if getattr(self.be, "_train_job", None) is self:
+            self.be._train_job = None
+        # 训练子进程已退出→释放跨进程闸（done/failed/cancelled/崩溃统一收尾）
+        train_lock.release(getattr(self, "train_pid", 0) or None)
         run_dir = str(self.run_dir)
         if self.cancelled:
             # 停止语义：worker 优雅收尾（保存最优权重/指标）后退出，
@@ -146,26 +155,42 @@ def _run_dir_for(project) -> Path:
               "failed/cancelled；train 类全局互斥）")
 def training_start(be, args):
     name = str(args.get("name") or "")
-    if be._train_job is not None:
-        raise BridgeError("busy", "已有训练任务在运行（并发互斥），请等待其结束后再开始")
-    try:
-        project = load_project(name)
-    except Exception as e:
-        raise BridgeError("not_found", f"项目读取失败：{e}") from e
-    if not (getattr(project, "model_name", "") or "").strip():
-        raise BridgeError("bad_args", "请先选择训练模型")
-    run_dir = _run_dir_for(project)
-    job = _TrainJob(be, project, run_dir)
-    try:
-        job.start()
-    except JobRejected as exc:
-        raise BridgeError(
-            "busy", "已有训练任务在运行（并发互斥），请等待其结束后再开始") from exc
-    except Exception as e:
-        raise BridgeError("internal", f"训练子进程启动失败：{e}") from e
-    be._train_job = job
-    log.info("训练启动: 项目=%s 输出=%s", name, run_dir)
-    return {"name": name, "run_dir": str(run_dir), "pid": job.handle.pid}
+    with _start_lock:
+        if be._train_job is not None:
+            raise BridgeError("busy", "已有训练任务在运行（并发互斥），请等待其结束后再开始")
+        try:
+            project = load_project(name)
+        except Exception as e:
+            raise BridgeError("not_found", f"项目读取失败：{e}") from e
+        if not (getattr(project, "model_name", "") or "").strip():
+            raise BridgeError("bad_args", "请先选择训练模型")
+        # 跨进程互斥闸：与主界面窗口无关，重开界面/另一进程也拒绝第二个训练
+        holder = train_lock.acquire(name)
+        if holder is not None:
+            raise BridgeError(
+                "busy",
+                f"已有训练任务在运行：项目「{holder.get('project', '?')}」"
+                f"（开始于 {holder.get('started', '?')}，PID {holder.get('pid', '?')}）。"
+                "请等待其完成或先停止，再启动新训练。")
+        run_dir = _run_dir_for(project)
+        job = _TrainJob(be, project, run_dir)
+        # 先登记后启动：子进程瞬时退出时 _on_exit 能按身份清理，不会留死作业
+        be._train_job = job
+        try:
+            job.start()
+        except JobRejected as exc:
+            if getattr(be, "_train_job", None) is job:
+                be._train_job = None
+            train_lock.release()
+            raise BridgeError(
+                "busy", "已有训练任务在运行（并发互斥），请等待其结束后再开始") from exc
+        except Exception as e:
+            if getattr(be, "_train_job", None) is job:
+                be._train_job = None
+            train_lock.release()
+            raise BridgeError("internal", f"训练子进程启动失败：{e}") from e
+        log.info("训练启动: 项目=%s 输出=%s", name, run_dir)
+        return {"name": name, "run_dir": str(run_dir), "pid": job.handle.pid}
 
 
 @command("training.stop", desc="请求停止当前训练（优雅路径，宽限期后强杀）")
@@ -230,7 +255,8 @@ def training_history(be, args):
             from ...training.loss_diagnosis import diagnose
 
             loss_diag = str((diagnose(history) or {}).get("text") or "")
-        except Exception:  # noqa: BLE001
+        except Exception:
+            log.debug("loss diagnosis failed", exc_info=True)
             loss_diag = ""
     return {"run_dir": str(run_dir),
             "status": str(m.get("status") or "unknown"),
@@ -283,6 +309,8 @@ def project_delete(be, args):
     name = str(args.get("name") or "")
     try:
         load_project(name)
+    except ValueError as e:
+        raise BridgeError("bad_args", str(e)) from e
     except Exception as e:
         raise BridgeError("not_found", f"项目读取失败：{e}") from e
     if be._train_job is not None and be._train_job.name == name:
@@ -465,7 +493,8 @@ def recommend_settings_cmd(be, args):
     if Path(p.dataset_dir).is_dir():
         try:
             samples = scan_project_dataset(p)[0]
-        except Exception:  # noqa: BLE001   扫描失败按空事实推荐（不阻断）
+        except Exception:  # 扫描失败按空事实推荐（不阻断）
+            log.debug("dataset scan failed for recommendation", exc_info=True)
             samples = []
     facts = dataset_facts(samples)
     # CUDA 判定不导入 torch：桥进程运行在无 torch 的壳层环境
@@ -589,6 +618,8 @@ def project_save(be, args):
         raise BridgeError("bad_args", "params 须为字段字典")
     try:
         p = load_project(name)
+    except ValueError as e:
+        raise BridgeError("bad_args", str(e)) from e
     except Exception as e:
         raise BridgeError("not_found", f"项目读取失败：{e}") from e
     fields_ = Project.__dataclass_fields__
