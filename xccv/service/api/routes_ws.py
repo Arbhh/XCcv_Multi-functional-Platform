@@ -41,8 +41,8 @@ async def _deny(ws: WebSocket, code: int, message: str) -> None:
         await ws.send_text(json.dumps({"code": code, "message": message},
                                       ensure_ascii=False))
         await asyncio.sleep(0.05)   # 给发送缓冲一点落盘窗口
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception:
+        log.debug("ws close frame failed", exc_info=True)
     await ws.close(code=code)
 
 
@@ -53,7 +53,7 @@ async def ws_infer(ws: WebSocket):
     try:
         header = json.loads(await ws.receive_text())
     except Exception:
-        log.debug("WebSocket 握手异常（已按 1008 关闭）")
+        log.debug("WebSocket 握手异常（已按 1008 关闭）", exc_info=True)
         await ws.close(code=1008)
         return
     if not verify_key(str(header.get("api_key") or ""), cfg.api_key):
@@ -109,8 +109,8 @@ async def ws_infer(ws: WebSocket):
                     m.observe("infer_seconds", (("endpoint", "ws"),),
                               time.perf_counter() - t0)
                 await ws.send_text(json.dumps(payload, ensure_ascii=False))
-            except Exception as e:  # noqa: BLE001  单帧失败不断连接
-                log.warning("WS 推理失败: %s", e)
+            except Exception as e:
+                log.warning("WS 推理失败: %s", e, exc_info=True)
                 msg = f"{type(e).__name__}: {e}"
                 if not loopback:
                     msg = sanitize_error(msg)
@@ -119,7 +119,7 @@ async def ws_infer(ws: WebSocket):
             finally:
                 release_gate(ws)
     except Exception:
-        log.debug("WS 连接结束（客户端断开）")
+        log.debug("WS 连接结束（客户端断开）", exc_info=True)
 
 
 

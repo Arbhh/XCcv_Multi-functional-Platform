@@ -322,6 +322,13 @@ namespace XCcv.Vision
         /// <summary>批量推理响应 → 逐张结果字典列表（results 数组顺序与上传一致）。</summary>
         public List<Dictionary<string, object>> ParseBatch(string json)
         {
+            // /v1/infer/batch 现行响应为顶层数组；兼容 {"results":[...]} 包装形态
+            var trimmed = (json ?? "").TrimStart();
+            if (trimmed.StartsWith("["))
+            {
+                var arr = NewSerializer().Deserialize<List<Dictionary<string, object>>>(json);
+                return arr ?? new List<Dictionary<string, object>>();
+            }
             var d = ParseDict(json);
             object results;
             if (!d.TryGetValue("results", out results) || results == null)

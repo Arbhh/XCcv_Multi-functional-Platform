@@ -252,8 +252,8 @@ def _flow_response(request: Request, flow_bytes: bytes, flow_name: str,
 
 @router.post("/run")
 def flow_run(request: Request,
-             flow: UploadFile | None = File(default=None),
-             image: UploadFile | None = File(default=None),
+             flow: UploadFile | None = File(default=None),  # noqa: B008 - FastAPI 文件参数声明
+             image: UploadFile | None = File(default=None),  # noqa: B008 - FastAPI 文件参数声明
              flow_path: str | None = Form(default=None),
              image_path: str | None = Form(default=None),
              render: bool = Form(default=False)):

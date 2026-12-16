@@ -31,6 +31,61 @@ def body_over_limit(content_length: str | None, limit_mb: float) -> bool:
     return int(content_length) > int(max(1.0, float(limit_mb)) * 1024 * 1024)
 
 
+class _BodyLimitExceeded(Exception):
+    """Raised from the wrapped ASGI receive when streamed body exceeds limit."""
+
+
+class _BodyLimitMiddleware:
+    """ASGI 请求体上限：声明长度预检 + 分块流式计数（chunked 同样受限）。"""
+
+    def __init__(self, app, limit_mb: float = 100.0):
+        self.app = app
+        self.limit_mb = float(limit_mb)
+
+    async def _reject(self, scope, receive, send) -> None:
+        resp = JSONResponse(status_code=413, content=error_envelope(
+            "error_413",
+            f"请求体超过上限 {self.limit_mb:g} MB（max_upload_mb），"
+            "请压缩图片或分批调用"))
+        await resp(scope, receive, send)
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        headers = dict(scope.get("headers") or [])
+        cl = headers.get(b"content-length", b"").decode("latin-1")
+        if body_over_limit(cl, self.limit_mb):
+            await self._reject(scope, receive, send)
+            return
+        limit = int(max(1.0, float(self.limit_mb)) * 1024 * 1024)
+        state = {"total": 0, "exceeded": False}
+
+        async def limited_receive():
+            msg = await receive()
+            if msg.get("type") == "http.request":
+                state["total"] += len(msg.get("body") or b"")
+                if state["total"] > limit:
+                    state["exceeded"] = True
+                    raise _BodyLimitExceeded()
+            return msg
+
+        async def limited_send(message):
+            if state["exceeded"]:
+                return
+            await send(message)
+
+        try:
+            await self.app(scope, limited_receive, limited_send)
+        except _BodyLimitExceeded:
+            pass
+        except Exception:
+            if not state["exceeded"]:
+                raise
+        if state["exceeded"]:
+            await self._reject(scope, receive, send)
+
+
 def enforce_bind_security(cfg, host: str) -> None:
     """按最终绑定地址强制安全口径：allow_any_path 仅回环绑定语义。
 
@@ -83,16 +138,9 @@ def create_app(config=None) -> FastAPI:
     )
 
     # ---- 请求体体积护栏：multipart 先整包落盘再进端点，超大请求会耗尽
-    #      内存/磁盘（Content-Length 声明即拒；分块上传无声明时由像素上限兜底） ----
-    @app.middleware("http")
-    async def _limit_request_body(request: Request, call_next):
-        limit_mb = float(getattr(request.app.state.config, "max_upload_mb", 100.0))
-        if body_over_limit(request.headers.get("content-length"), limit_mb):
-            return JSONResponse(status_code=413, content=error_envelope(
-                "error_413",
-                f"请求体超过上限 {limit_mb:g} MB（max_upload_mb），"
-                "请压缩图片或分批调用"))
-        return await call_next(request)
+    #      内存/磁盘（声明长度即拒 + 分块流式累计超限即拒） ----
+    app.add_middleware(_BodyLimitMiddleware,
+                       limit_mb=float(getattr(cfg, "max_upload_mb", 100.0)))
 
     # ---- 请求计数（/metrics 数据源；413/401 等同样计入） ----
     @app.middleware("http")
@@ -106,7 +154,7 @@ def create_app(config=None) -> FastAPI:
              ("code", str(response.status_code))))
         return response
 
-    # ---- /docs 自托管（A3：默认 swagger 资源走 CDN，离线客户环境空白） ----
+    # ---- /docs 自托管（需求：默认 swagger 资源走 CDN，离线环境会空白） ----
     from pathlib import Path as _Path
 
     from fastapi.openapi.docs import get_swagger_ui_html
@@ -198,7 +246,7 @@ def create_app(config=None) -> FastAPI:
                     return round((total - free if kind == "used" else total)
                                  / 2**20, 1)
             except Exception:
-                pass
+                log.debug("gpu memory probe failed", exc_info=True)
             return None
         return _v
 
@@ -250,7 +298,7 @@ def create_app(config=None) -> FastAPI:
                     gpu = {"free_mb": round(free / 2**20, 1),
                            "total_mb": round(total / 2**20, 1)}
             except Exception:
-                log.debug("健康检查显存探测失败")
+                log.debug("健康检查显存探测失败", exc_info=True)
             info["device"] = "cuda" if torch.cuda.is_available() else "cpu"
             info["gpu"] = gpu
             info["loaded_models"] = len(get_manager(request).list())
@@ -322,7 +370,7 @@ def create_app(config=None) -> FastAPI:
 
     @app.exception_handler(Exception)
     async def _unhandled(request: Request, exc: Exception):
-        log.error("服务内部错误: %s", exc, exc_info=True)
+        log.error("服务内部错误: %s", exc, exc_info=exc)
         msg = f"{type(exc).__name__}: {exc}"
         if not is_loopback_client(request):
             msg = sanitize_error(msg)   # 回环保留原文便于排障
@@ -369,7 +417,7 @@ def main(argv=None) -> None:
 
         http_impl = "httptools"
     except Exception:
-        log.debug("HTTP 实现探测失败（回退 auto）")
+        log.debug("HTTP 实现探测失败（回退 auto）", exc_info=True)
         http_impl = "auto"
     server = uvicorn.Server(uvicorn.Config(
         app, host=host, port=port, workers=1, http=http_impl,
@@ -378,7 +426,6 @@ def main(argv=None) -> None:
     # uvicorn.Config 构造时 dictConfig 会禁用既有 logger（注意：配置必须在
     # 其之后，否则被 disable_existing_loggers 覆盖、错误依旧不落盘）——
     # 显式把 uvicorn 错误接入平台日志文件（bind 失败等必可见）
-    root = logging.getLogger()
     for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
         lg = logging.getLogger(name)
         lg.handlers.clear()

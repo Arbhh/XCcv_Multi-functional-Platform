@@ -13,6 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ..app_paths import app_root
+from ..platform_win import tighten_file_acl as _tighten_file_acl
 
 log = logging.getLogger(__name__)
 
@@ -194,38 +195,11 @@ def generate_api_key() -> str:
 
 
 def tighten_file_acl(path: Path) -> bool:
-    """密钥落盘文件权限收紧：去掉 ACL 继承，仅保留当前用户/SYSTEM/管理员组。
+    """密钥落盘文件权限收紧：Windows 去 ACL 继承，仅保留当前用户/SYSTEM/管理员组。
 
-    Windows icacls 实现；非 Windows 或命令不可用返回 False（尽力而为不阻断，
-    跨机部署的强约束由 TLS/反代文档另行交代）。
+    平台差异统一由平台能力层承担（POSIX 降级 chmod 0600）；尽力而为不阻断
+    （跨机部署的强约束由 TLS/反代文档另行交代）。
     """
-    if os.name != "nt":
-        return False
-    try:
-        import subprocess
-
-        def _out(proc) -> str:
-            raw = proc.stdout or b""
-            for enc in ("utf-8", "mbcs"):
-                try:
-                    return raw.decode(enc).strip()
-                except (UnicodeDecodeError, LookupError):
-                    continue
-            return ""
-
-        who = _out(subprocess.run(["whoami"], capture_output=True, timeout=5))
-        if not who:
-            return False
-        r = subprocess.run(
-            ["icacls", str(path), "/inheritance:r", "/grant:r",
-             f"{who}:F", "*S-1-5-18:F", "*S-1-5-32-544:F"],
-            capture_output=True, timeout=15)
-        if r.returncode != 0:
-            log.debug("ACL 收紧未生效: %s",
-                      (r.stderr or b"").decode("utf-8", "ignore").strip()[:120])
-        return r.returncode == 0
-    except Exception:
-        log.debug("ACL 收紧失败（跳过）", exc_info=True)
-        return False
+    return _tighten_file_acl(path)
 
 

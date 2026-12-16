@@ -85,7 +85,7 @@ def decode_upload_name(name: str | None) -> str:
                 if isinstance(data, bytes) else data
         return out or name
     except Exception:
-        log.debug("上传文件名解析失败（保留原始名）")
+        log.debug("上传文件名解析失败（保留原始名）", exc_info=True)
         return name
 
 
@@ -118,25 +118,13 @@ def _infer_one(request: Request, image: np.ndarray, filename: str,
     try:
         with _stage(timer, "infer"):
             if tiled:
-                # 大图分块推理（切块原生口径推理+同类 NMS 合并去重）
-                from ...engine.tiled_infer import tiled_predict
-
-                entry = manager.get(model_id)
-                if not entry.lock.acquire(
-                        timeout=max(0.0, float(cfg.infer_wait_s))):
-                    raise HTTPException(
-                        status_code=429, detail="模型正在推理，请稍后重试",
-                        headers={"Retry-After": "1"})
-                try:
-                    pred = tiled_predict(entry.model, image, conf=_conf,
-                                         iou=_iou)
-                    entry.last_used = time.time()
-                finally:
-                    entry.lock.release()
+                pred, entry = manager.infer(
+                    model_id, image, conf=_conf, iou=_iou,
+                    max_side=cfg.max_infer_side, tiled=True)
             else:
-                pred, entry = manager.infer(model_id, image, conf=_conf,
-                                            iou=_iou,
-                                            max_side=cfg.max_infer_side)
+                pred, entry = manager.infer(
+                    model_id, image, conf=_conf, iou=_iou,
+                    max_side=cfg.max_infer_side)
     except ModelNotFound as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
     except ModelBusy as e:
@@ -153,7 +141,7 @@ def _infer_one(request: Request, image: np.ndarray, filename: str,
 
 
 @router.post("/infer/image")
-def infer_image(request: Request, image: UploadFile = File(...),
+def infer_image(request: Request, image: UploadFile = File(...),  # noqa: B008 - FastAPI 文件参数声明
                 model_id: str = Form(...),
                 conf: float | None = Form(default=None),
                 iou: float | None = Form(default=None),
@@ -180,7 +168,7 @@ def infer_image(request: Request, image: UploadFile = File(...),
 
 
 @router.post("/infer/batch")
-def infer_batch(request: Request, images: list[UploadFile] = File(...),
+def infer_batch(request: Request, images: list[UploadFile] = File(...),  # noqa: B008 - FastAPI 文件参数声明
                 model_id: str = Form(...),
                 conf: float | None = Form(default=None),
                 iou: float | None = Form(default=None),
@@ -229,7 +217,7 @@ def infer_batch(request: Request, images: list[UploadFile] = File(...),
 
 
 @router.post("/render/overlay")
-def render_overlay(request: Request, image: UploadFile = File(...),
+def render_overlay(request: Request, image: UploadFile = File(...),  # noqa: B008 - FastAPI 文件参数声明
                    model_id: str = Form(...),
                    conf: float | None = Form(default=None),
                    iou: float | None = Form(default=None),
@@ -248,7 +236,7 @@ def render_overlay(request: Request, image: UploadFile = File(...),
             img = decode_image(data, name,
                                max_pixels=get_config(request).max_pixels)
         t0 = time.perf_counter()
-        payload, entry, pred = _infer_one(request, img, name, model_id, conf,
+        _payload, entry, pred = _infer_one(request, img, name, model_id, conf,
                                           iou, timer=timer)
         _observe_infer(request, "overlay", t0)
         with _stage(timer, "render"):

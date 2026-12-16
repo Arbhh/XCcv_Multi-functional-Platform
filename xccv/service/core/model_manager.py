@@ -43,6 +43,7 @@ class ModelEntry:
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     last_used: float = 0.0
     train_input: int = 0   # 训练输入边长（meta；>0 时推理自动降采样并还原）
+    retired: bool = False  # 已摘表：在途推理须重检拒绝
 
 
 def _estimate_params_mb(model) -> float:
@@ -56,7 +57,8 @@ def _estimate_params_mb(model) -> float:
             if n:
                 return round(n * 4 / 1e6, 1)
         except Exception:
-            pass
+            log.debug("wrapper layer has no parameters, descending",
+                      exc_info=True)
         nxt = getattr(cur, "model", None) or getattr(cur, "net", None)
         if nxt is None or id(nxt) in seen:
             break
@@ -66,7 +68,7 @@ def _estimate_params_mb(model) -> float:
         sd = cur.state_dict()
         return round(sum(v.numel() for v in sd.values()) * 4 / 1e6, 1)
     except Exception:
-        log.debug("参数量查询失败（按 0.0 上报）")
+        log.debug("参数量查询失败（按 0.0 上报）", exc_info=True)
         return 0.0
 
 
@@ -76,10 +78,9 @@ def _vram_line() -> str:
 
         if torch.cuda.is_available():
             free, total = torch.cuda.mem_get_info()
-            return "（GPU 显存 %.0f/%.0f MB）" % ((total - free) / 2**20,
-                                                 total / 2**20)
+            return f"（GPU 显存 {(total - free) / 2**20:.0f}/{total / 2**20:.0f} MB）"
     except Exception:
-        log.debug("显存行探测失败")
+        log.debug("显存行探测失败", exc_info=True)
     return ""
 
 
@@ -143,7 +144,7 @@ class ModelManager:
     def get(self, model_id: str) -> ModelEntry:
         with self._lock:
             entry = self._entries.get(model_id)
-        if entry is None:
+        if entry is None or entry.retired:
             raise ModelNotFound(f"模型未加载或已卸载: {model_id}")
         return entry
 
@@ -165,57 +166,63 @@ class ModelManager:
                     e.last_used = time.time()
                     return e
             path_gate = self._loading.setdefault(key, threading.Lock())
-        with path_gate:
-            with self._lock:
-                # 等锁期间他人可能已完成加载——单飞复用出口
-                for e in self._entries.values():
-                    if e.path == key:
-                        e.last_used = time.time()
-                        return e
-            t0 = time.perf_counter()
-            model = registry.load_model(path, device=device)
-            task = getattr(getattr(model, "task", None), "value", "") or "unknown"
-            classes = list(getattr(model, "classes", None) or [])
-            try:
-                train_input = int(getattr(model, "train_input", 0) or 0)
-            except (TypeError, ValueError):
-                train_input = 0
-            if not train_input:
-                meta = getattr(model, "meta", None) or {}
+        try:
+            with path_gate:
+                with self._lock:
+                    # 等锁期间他人可能已完成加载——单飞复用出口
+                    for e in self._entries.values():
+                        if e.path == key:
+                            e.last_used = time.time()
+                            return e
+                t0 = time.perf_counter()
+                model = registry.load_model(path, device=device)
+                task = getattr(getattr(model, "task", None), "value", "") or "unknown"
+                classes = list(getattr(model, "classes", None) or [])
                 try:
-                    train_input = int(meta.get("train_input", 0) or 0)
-                except (TypeError, ValueError, AttributeError):
+                    train_input = int(getattr(model, "train_input", 0) or 0)
+                except (TypeError, ValueError):
                     train_input = 0
-            safe = re.sub(r"[\\/:*?\"<>|\s]+", "_",
-                          (alias or path.stem)).strip("_")[:32] or "model"
+                if not train_input:
+                    meta = getattr(model, "meta", None) or {}
+                    try:
+                        train_input = int(meta.get("train_input", 0) or 0)
+                    except (TypeError, ValueError, AttributeError):
+                        train_input = 0
+                safe = re.sub(r"[\\/:*?\"<>|\s]+", "_",
+                              (alias or path.stem)).strip("_")[:32] or "model"
+                now = time.time()
+                with self._lock:
+                    entry = ModelEntry(
+                        model_id=f"{safe}-{next(self._seq)}", alias=alias or path.stem,
+                        path=key, model=model, task=task, classes=classes,
+                        device=str(getattr(model, "device", device)),
+                        loaded_at=now, last_used=now,
+                        params_mb=_estimate_params_mb(model),
+                        train_input=train_input)
+                    # LRU：超上限先摘最久未用的注册（锁内只摘表）——重清理
+                    # 移到锁外，秒级 gc/CUDA 清理不再阻塞并发的 /v1/models/*
+                    evicted = []
+                    while len(self._entries) >= self._max:
+                        oldest = min(self._entries.values(), key=lambda e: e.last_used)
+                        log.info("LRU 卸载模型 %s（%s）：超过驻留上限 %d",
+                                 oldest.model_id, oldest.alias, self._max)
+                        evicted.append(self._pop(oldest.model_id))
+                    self._entries[entry.model_id] = entry
+                for old in evicted:
+                    self._release_entry(old)
+                log.info("模型已加载: %s（%s，task=%s，%.1fs，约 %.1f MB 参数）%s",
+                         entry.model_id, path.name, task, time.perf_counter() - t0,
+                         entry.params_mb, _vram_line())
+                if self._metrics is not None:
+                    self._metrics.observe("model_load_seconds", (),
+                                          time.perf_counter() - t0)
+                if warmup:
+                    self._warmup(entry)
+                return entry
+        finally:
             with self._lock:
-                entry = ModelEntry(
-                    model_id=f"{safe}-{next(self._seq)}", alias=alias or path.stem,
-                    path=key, model=model, task=task, classes=classes,
-                    device=str(getattr(model, "device", device)),
-                    loaded_at=time.time(),
-                    params_mb=_estimate_params_mb(model),
-                    train_input=train_input)
-                # LRU：超上限先摘最久未用的注册（锁内只摘表）——重清理
-                # 移到锁外，秒级 gc/CUDA 清理不再阻塞并发的 /v1/models/*
-                evicted = []
-                while len(self._entries) >= self._max:
-                    oldest = min(self._entries.values(), key=lambda e: e.last_used)
-                    log.info("LRU 卸载模型 %s（%s）：超过驻留上限 %d",
-                             oldest.model_id, oldest.alias, self._max)
-                    evicted.append(self._pop(oldest.model_id))
-                self._entries[entry.model_id] = entry
-            for old in evicted:
-                self._release_entry(old)
-            log.info("模型已加载: %s（%s，task=%s，%.1fs，约 %.1f MB 参数）%s",
-                     entry.model_id, path.name, task, time.perf_counter() - t0,
-                     entry.params_mb, _vram_line())
-            if self._metrics is not None:
-                self._metrics.observe("model_load_seconds", (),
-                                      time.perf_counter() - t0)
-            if warmup:
-                self._warmup(entry)
-            return entry
+                if self._loading.get(key) is path_gate:
+                    self._loading.pop(key, None)
 
     def _warmup(self, entry: ModelEntry) -> None:
         import numpy as np
@@ -224,6 +231,9 @@ class ModelManager:
             size = max(getattr(entry.model, "default_image_size", 320) or 320, 64)
             dummy = np.zeros((size, size, 3), np.uint8)
             with entry.lock:
+                with self._lock:
+                    if entry.retired:
+                        return
                 entry.model.predict(dummy)
             log.info("模型预热完成: %s", entry.model_id)
         except Exception:
@@ -231,32 +241,26 @@ class ModelManager:
                         exc_info=True)
 
     def infer(self, model_id: str, image_bgr, conf: float, iou: float,
-              max_side: int = 0):
+              max_side: int = 0, tiled: bool = False):
         """单帧推理（逐模型串行；返回 (Prediction, entry)）。
 
         max_side>0（或模型 meta.train_input 自适应）且图更大时先降采样
-        推理，坐标/掩码按原图尺寸还原（大图速度/显存护栏）。
+        推理，坐标/掩码按原图尺寸还原（大图速度/显存护栏）；tiled=True
+        且任务为检测时走引擎统一分块推理（仅检测模型，其余回退整图）。
         """
+        from ...engine.tiled_infer import run_inference
+
         entry = self.get(model_id)
-        side = int(max_side or 0) or int(entry.train_input or 0)
         # GPU 准入（与请求准入分离）：同模型串行锁有界等待，超时 429。
         if not entry.lock.acquire(timeout=self._lock_wait):
             raise ModelBusy(f"模型 {model_id} 正在推理，请稍后重试")
         try:
-            scaled = None
-            h, w = image_bgr.shape[:2]
-            if side and max(h, w) > side:
-                scale = side / float(max(h, w))
-                nw = max(1, int(round(w * scale)))
-                nh = max(1, int(round(h * scale)))
-                import cv2
-
-                scaled = cv2.resize(image_bgr, (nw, nh),
-                                    interpolation=cv2.INTER_AREA)
-            pred = entry.model.predict(
-                image_bgr if scaled is None else scaled, conf=conf, iou=iou)
-            if scaled is not None:
-                pred = _restore_prediction(pred, image_bgr, scaled)
+            with self._lock:
+                if entry.retired or self._entries.get(model_id) is not entry:
+                    raise ModelNotFound(f"模型未加载或已卸载: {model_id}")
+            pred = run_inference(
+                entry.model, image_bgr, task=entry.task, conf=conf, iou=iou,
+                tiled=tiled, max_side=max_side, train_input=entry.train_input)
             entry.last_used = time.time()   # 锁内更新（与 LRU 淘汰互斥）
         finally:
             entry.lock.release()
@@ -281,7 +285,10 @@ class ModelManager:
     def _pop(self, model_id: str):
         """锁内：只摘注册表——重清理一律锁外，池锁不再被 gc/CUDA
         清理阻塞（长推理不持池锁，但秒级 gc 会拖住并发的 /v1/models/*）。"""
-        return self._entries.pop(model_id, None)
+        entry = self._entries.pop(model_id, None)
+        if entry is not None:
+            entry.retired = True
+        return entry
 
     def _release_entry(self, entry) -> None:
         """锁外：与推理互斥的重清理（entry.lock 被 in-flight 推理持有时

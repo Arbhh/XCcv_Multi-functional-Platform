@@ -58,6 +58,8 @@ def load_flow(req: LoadFlowBody, request: Request):
         raise HTTPException(status_code=404, detail=f"流程文件不存在: {req.path}")
     try:
         entry = get_flow_manager(request).load(p, req.alias, cfg)
+    except PathNotAllowed as e:
+        raise HTTPException(status_code=403, detail=str(e)) from e
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
@@ -71,7 +73,7 @@ def load_flow(req: LoadFlowBody, request: Request):
 
 @router.post("/run")
 def run_loaded_flow(request: Request, flow_id: str = Form(...),
-                    image: UploadFile | None = File(default=None),
+                    image: UploadFile | None = File(default=None),  # noqa: B008 - FastAPI 文件参数声明
                     image_path: str | None = Form(default=None),
                     render: bool = Form(default=False)):
     """运行已加载流程：multipart 图片或本地图路径 → 统一流程 JSON（含 verdict）。"""
@@ -120,7 +122,7 @@ def run_loaded_flow(request: Request, flow_id: str = Form(...),
             try:
                 rendered = overlay_result(base, session.executor.results)
             except Exception:
-                log.debug("流程渲染失败（回退底图响应）")
+                log.debug("流程渲染失败（回退底图响应）", exc_info=True)
                 rendered = base
             ok, buf = cv2.imencode(".png", rendered)
             if not ok:

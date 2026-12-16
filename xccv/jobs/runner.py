@@ -14,11 +14,14 @@
 import json
 import logging
 import os
+import queue
 import subprocess
 import threading
 import time
 
 log = logging.getLogger(__name__)
+
+from ..platform_win import NO_WINDOW_FLAGS as _SPAWN_FLAGS
 
 try:
     import psutil
@@ -26,10 +29,6 @@ except Exception:  # noqa: BLE001
     psutil = None
 
 _TRAIN_KIND = "train"
-# Windows 子进程不弹控制台窗口：界面层经 pythonw 拉起时无控制台可继承，
-# 控制台程序默认各新建一张可见窗口。CREATE_NO_WINDOW 改发隐藏控制台，
-# 孙进程（DataLoader 工作进程等）随之继承，整棵进程树无窗口。
-_SPAWN_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _DEFAULT_MEM_LIMIT_MB = 16384
 _STOP_GRACE_SEC = 3.0
 _WATCHDOG_INTERVAL_SEC = 2.0
@@ -47,6 +46,9 @@ class JobHandle:
         self.task_kind = task_kind
         self._proc = proc
         self._stdin_lock = threading.Lock()
+        self._out_q: queue.Queue = queue.Queue()
+        self._close_lock = threading.Lock()
+        self._closing = False
         self.exited = threading.Event()
         self.stderr_tail: list[str] = []   # stderr 尾部环形保留（崩溃诊断）
 
@@ -54,30 +56,61 @@ class JobHandle:
     def pid(self):
         return self._proc.pid
 
+    def _start_writer(self) -> None:
+        """Dedicated stdin writer thread: send_line never blocks the caller."""
+        def _write() -> None:
+            while True:
+                item = self._out_q.get()
+                if item is None:
+                    return
+                try:
+                    with self._stdin_lock:
+                        stdin = self._proc.stdin
+                        if stdin is None:
+                            return
+                        stdin.write(item.rstrip("\n") + "\n")
+                        stdin.flush()
+                except Exception:  # noqa: BLE001
+                    return
+
+        threading.Thread(target=_write, daemon=True,
+                         name=f"job-stdin-{self.name}").start()
+
     def send_line(self, text: str) -> bool:
-        """写一行控制内容（裸 stop 或会话请求 JSON 行）；管道不可用返回 False。"""
-        try:
-            with self._stdin_lock:
-                stdin = self._proc.stdin
-                if stdin is None:
-                    return False
-                stdin.write(text.rstrip("\n") + "\n")
-                stdin.flush()
-            return True
-        except Exception:  # noqa: BLE001
+        """写一行控制内容（裸 stop 或会话请求 JSON 行）；管道不可用返回 False。
+
+        入队即返回，由写线程异步落管道——子进程不读 stdin 时不会卡住 UI。
+        """
+        if self.exited.is_set():
             return False
+        self._out_q.put(text)
+        return True
 
     def send_stop(self) -> bool:
         """写 stop 控制行（优雅停止请求）；管道不可用返回 False。"""
         return self.send_line("stop")
 
     def _close_pipes(self) -> None:
-        """关闭 stdio 管道（防 ResourceWarning；子进程退出后调用）。"""
-        for attr in ("stdin", "stdout", "stderr"):
-            try:
-                getattr(self._proc, attr).close()
-            except Exception:  # noqa: BLE001
-                log.debug("作业托管降级路径（不影响主流程）")
+        """异步关闭 stdio 管道（防阻塞泵线程/ResourceWarning）。
+
+        reader/drain 线程可能仍阻塞在管道读上（孙进程继承管道句柄时），
+        同步 close 会被文件锁拖到孙进程退出——故关闭动作放后台线程。
+        """
+        with self._close_lock:
+            if self._closing:
+                return
+            self._closing = True
+        self._out_q.put(None)
+
+        def _close() -> None:
+            for attr in ("stdin", "stdout", "stderr"):
+                try:
+                    getattr(self._proc, attr).close()
+                except Exception:  # noqa: BLE001
+                    log.debug("作业托管降级路径（不影响主流程）")
+
+        threading.Thread(target=_close, daemon=True,
+                         name=f"job-close-{self.name}").start()
 
     def _kill_tree(self) -> None:
         """进程树终止（psutil 后代遍历；Windows 父杀子不传递）。"""
@@ -142,15 +175,25 @@ class JobRunner:
         env = os.environ.copy()
         env["PYTHONIOENCODING"] = "utf-8"
         try:
-            proc = subprocess.Popen(
-                cmd, cwd=cwd, env=env,
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE, creationflags=_SPAWN_FLAGS,
-                text=True, encoding="utf-8", errors="replace", bufsize=1)
+            if os.name != "nt":
+                # POSIX: own process group so killpg only hits the job tree
+                proc = subprocess.Popen(
+                    cmd, cwd=cwd, env=env,
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE, creationflags=_SPAWN_FLAGS,
+                    text=True, encoding="utf-8", errors="replace", bufsize=1,
+                    start_new_session=True)
+            else:
+                proc = subprocess.Popen(
+                    cmd, cwd=cwd, env=env,
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE, creationflags=_SPAWN_FLAGS,
+                    text=True, encoding="utf-8", errors="replace", bufsize=1)
         except Exception:
             gate.release()
             raise
         handle = JobHandle(name or "job", task_kind, proc)
+        handle._start_writer()
         self._jobs.append(handle)
         self._start_pump(handle, on_event, on_exit)
         return handle
@@ -158,46 +201,86 @@ class JobRunner:
     def _start_pump(self, handle: JobHandle, on_event, on_exit) -> None:
         gate = self._gate(handle.task_kind)
 
+        def _handle_line(line: str) -> None:
+            line = line.strip()
+            if not line:
+                return
+            try:
+                obj = json.loads(line)
+            except Exception:  # noqa: BLE001
+                log.debug("作业托管降级路径（不影响主流程）")
+                return  # 半行/非 JSON 噪声丢弃
+            if obj.get("event") == "hello" \
+                    and obj.get("protocol_version") != 1:
+                # 协议 v1 轻校验：版本不符只告警不终止（防新旧壳
+                # 错配静默，docs/job_protocol_v1.md）。
+                log.warning("作业 %s 协议版本异常: %s（期望 1）",
+                            handle.name, obj.get("protocol_version"))
+            if on_event is not None:
+                try:
+                    on_event(obj)
+                except Exception:  # log.exception 已留痕（回调异常不上抛）
+                    log.exception("事件回调异常（作业 %s）", handle.name)
+
         def _pump() -> None:
             proc = handle._proc
             stdout = proc.stdout
             if stdout is None:
                 log.warning("作业 stdout 管道缺失（pump 线程退出）")
                 return
+            lines: queue.Queue = queue.Queue()
+
+            def _reader() -> None:
+                try:
+                    for raw in stdout:
+                        lines.put(raw)
+                except Exception:  # noqa: BLE001
+                    log.debug("作业 stdout 读取结束（管道关闭）")
+                finally:
+                    lines.put(None)
+
+            threading.Thread(target=_reader, daemon=True,
+                             name=f"job-stdout-{handle.name}").start()
+            eof = False
             try:
-                for line in stdout:
-                    line = line.strip()
-                    if not line:
-                        continue
+                while True:
                     try:
-                        obj = json.loads(line)
-                    except Exception:  # noqa: BLE001
-                        log.debug("作业托管降级路径（不影响主流程）")
-                        continue  # 半行/非 JSON 噪声丢弃
-                    if obj.get("event") == "hello" \
-                            and obj.get("protocol_version") != 1:
-                        # 协议 v1 轻校验：版本不符只告警不终止（防新旧壳
-                        # 错配静默，docs/job_protocol_v1.md）。
-                        log.warning("作业 %s 协议版本异常: %s（期望 1）",
-                                    handle.name, obj.get("protocol_version"))
-                    if on_event is not None:
-                        try:
-                            on_event(obj)
-                        except Exception:  # log.exception 已留痕（回调异常不上抛）
-                            log.exception("事件回调异常（作业 %s）", handle.name)
+                        line = lines.get(timeout=0.1)
+                    except queue.Empty:
+                        if proc.poll() is not None:
+                            # 进程已退出：短暂等待 reader 吐出尾行；孙进程
+                            # 继承管道未关也不得拖住闸/收尾（旧缺陷）
+                            try:
+                                line = lines.get(timeout=0.2)
+                            except queue.Empty:
+                                break
+                        else:
+                            continue
+                    if line is None:
+                        eof = True
+                        break
+                    _handle_line(line)
             finally:
+                if not eof:
+                    while True:
+                        try:
+                            line = lines.get_nowait()
+                        except queue.Empty:
+                            break
+                        if line is not None:
+                            _handle_line(line)
                 code = proc.wait()
-                handle.exited.set()
                 handle._close_pipes()
-                if code != 0 and handle.stderr_tail:
-                    # 崩溃诊断（协议 v1 §三口径）：stderr 尾部落平台日志
-                    log.error("作业 %s 异常退出（代码 %s）——stderr 尾部=%s",
-                              handle.name, code, handle.stderr_tail[-16:])
                 try:
                     self._jobs.remove(handle)   # 常驻 UI 进程句柄表回收
                 except ValueError:
                     pass
                 gate.release()
+                handle.exited.set()
+                if code != 0 and handle.stderr_tail:
+                    # 崩溃诊断（协议 v1 §三口径）：stderr 尾部落平台日志
+                    log.error("作业 %s 异常退出（代码 %s）——stderr 尾部=%s",
+                              handle.name, code, handle.stderr_tail[-16:])
                 if on_exit is not None:
                     try:
                         on_exit(code)
@@ -246,7 +329,10 @@ class JobRunner:
                             total += ch.memory_info().rss
                         except Exception:  # noqa: BLE001
                             log.debug("作业托管降级路径（不影响主流程）")
-                except Exception:  # noqa: BLE001
+                except Exception as exc:  # noqa: BLE001
+                    if psutil is not None and isinstance(
+                            exc, (psutil.NoSuchProcess, psutil.ZombieProcess)):
+                        return
                     log.debug("作业托管降级路径（不影响主流程）")
                     continue  # 进程已退出
                 if total > limit:
