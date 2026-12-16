@@ -165,9 +165,8 @@ def report() -> dict[str, tuple[str, str]]:
     """诊断视图：每个 DLL 的 (系统候选路径, 进程内实际加载路径)。
 
     实际加载路径落在 PyQt5\\Qt5\\bin 即说明旧版运行库已占位（未预载）。
+    平台中立：非 Windows 无候选目录、无进程内模块，键集仍完整（值为空串）。
     """
-    if not IS_WINDOWS:
-        return {}
     dirs = _system_dirs()
     out: dict[str, tuple[str, str]] = {}
     for name in DLL_NAMES:

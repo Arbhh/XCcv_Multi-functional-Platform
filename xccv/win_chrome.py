@@ -300,7 +300,7 @@ class ChromeMainWindow(QMainWindow):
 
     # ---- 边缘缩放：WM_NCHITTEST 原生命中 ----
     def nativeEvent(self, eventType, message):
-        if IS_WINDOWS and eventType == b"windows_generic_MSG":
+        if eventType == b"windows_generic_MSG":
             msg = ctypes.wintypes.MSG.from_address(int(message))
             if msg.message == 0x0084:   # WM_NCHITTEST
                 x = ctypes.c_short(msg.lParam & 0xFFFF).value
