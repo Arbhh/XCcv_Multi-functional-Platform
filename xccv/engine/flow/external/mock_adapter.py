@@ -6,6 +6,8 @@
 并经 register_engine 注册即可替换本后端，节点与流程零改动。
 """
 
+from typing import ClassVar
+
 import cv2
 import numpy as np
 
@@ -39,7 +41,7 @@ class MockEngine(ExternalEngine):
     title = "OpenCV 展示后端（内置演示）"
 
     # 展示后端直接支持的算子（名称 → 一句话说明；其余名称走演示回退）
-    _OPS = {
+    _OPS: ClassVar[dict] = {
         "mean_image": "均值滤波（ksize [w, h]）",
         "gauss_filter": "高斯模糊（ksize [w, h]，奇数）",
         "median_blur": "中值模糊（ksize 标量）",
@@ -64,7 +66,8 @@ class MockEngine(ExternalEngine):
         mat = np.asarray(image)
         name = str(op or "").strip()
         lower = name.lower().rsplit(".", 1)[-1]  # 过程/方案文件取词干名
-        args = params.get("args") if isinstance(params.get("args"), (list, tuple)) else []
+        raw_args = params.get("args")
+        args = raw_args if isinstance(raw_args, (list, tuple)) else []
         values: list = []
         try:
             if lower == "mean_image":

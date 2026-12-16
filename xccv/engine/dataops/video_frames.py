@@ -6,6 +6,7 @@
 - 可选感知哈希去重（dHash 8×8，汉明距离 ≤ 阈值视为重复帧，跳过导出）。
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -22,7 +23,7 @@ class FramePlan:
     max_frames: int = 0         # 导出帧数上限（0 = 不限）
     dedup: bool = False
     dedup_threshold: int = 4    # 汉明距离阈值
-    progress: object | None = None  # done:int, total:int, path:str 回调（执行期用）
+    progress: Callable[[int, int, str], object] | None = None  # done:int, total:int, path:str 回调（执行期用）
 
 
 @dataclass
@@ -49,7 +50,7 @@ def _dhash(img) -> int:
 
 
 def _hamming(a: int, b: int) -> int:
-    return bin(a ^ b).count("1")
+    return (a ^ b).bit_count()
 
 
 def plan_estimate(plan: FramePlan) -> dict:
@@ -63,13 +64,19 @@ def plan_estimate(plan: FramePlan) -> dict:
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
     cap.release()
     if plan.target_fps > 0:
-        step = max(1, int(round(fps / plan.target_fps)))
+        step = max(1, round(fps / plan.target_fps))
     else:
         step = max(1, int(plan.interval))
-    limit = total
-    if plan.max_duration_s > 0:
-        limit = min(limit, int(plan.max_duration_s * fps))
-    est = max(0, (min(limit, total) + step - 1) // step) if total else 0
+    if total > 0:
+        limit = total
+        if plan.max_duration_s > 0:
+            limit = min(limit, max(1, int(plan.max_duration_s * fps)))
+        est = max(0, (limit + step - 1) // step)
+    elif plan.max_duration_s > 0:
+        limit = max(1, int(plan.max_duration_s * fps))
+        est = max(0, (limit + step - 1) // step)
+    else:
+        est = 0
     if plan.max_frames > 0:
         est = min(est, plan.max_frames)
     return {"ok": True, "fps": round(fps, 3), "total_frames": total,
@@ -89,12 +96,14 @@ def export_frames(plan: FramePlan) -> FrameResult:
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
     if plan.target_fps > 0:
-        step = max(1, int(round(fps / plan.target_fps)))
+        step = max(1, round(fps / plan.target_fps))
     else:
         step = max(1, int(plan.interval))
-    frame_limit = total
+    frame_limit = total if total > 0 else None
     if plan.max_duration_s > 0:
-        frame_limit = min(frame_limit, int(plan.max_duration_s * fps))
+        dur_limit = max(1, int(plan.max_duration_s * fps))
+        frame_limit = (dur_limit if frame_limit is None
+                       else min(frame_limit, dur_limit))
 
     stem = plan.video.stem
     width = max(4, len(str(max(total, 1))))
@@ -106,7 +115,7 @@ def export_frames(plan: FramePlan) -> FrameResult:
         if not ok:
             break
         idx += 1
-        if idx >= frame_limit > 0:
+        if frame_limit is not None and idx >= frame_limit:
             break
         if idx % step != 0:
             continue

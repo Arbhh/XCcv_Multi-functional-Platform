@@ -1,4 +1,4 @@
-"""节点调试快照：会话内存 + 降采样存储（决策 D6）。
+"""节点调试快照：会话内驻留内存，落盘时降采样存储。
 
 - 快照只存副本：降采样（长边 ≤ max_side）后的 ndarray，原图引用零改动；
 - 落盘不属于本类——磁盘导出仅限冒烟脚本（runs/_dbg_flow_smoke.py），
@@ -7,6 +7,7 @@
 """
 
 import base64
+from typing import Any
 
 import cv2
 import numpy as np
@@ -95,7 +96,7 @@ def overlay_result(mat: np.ndarray, outputs: dict) -> np.ndarray:
                 _cv.drawContours(vis, [boxi], 0, green, t_edge, _cv.LINE_AA)
         elif getattr(v, "boxes", None) is not None and len(v.boxes) > 0:
             for b in v.boxes:
-                x1, y1, x2, y2 = (int(round(float(t))) for t in b)
+                x1, y1, x2, y2 = (round(float(t)) for t in b)
                 x1, y1 = max(0, x1), max(0, y1)
                 x2, y2 = min(w - 1, x2), min(h - 1, y2)
                 if x2 <= x1 or y2 <= y1:
@@ -123,14 +124,16 @@ def mosaic(images: list, max_side: int = DEFAULT_MAX_SIDE, max_items: int = 16) 
     total = len(imgs)
     imgs = imgs[:max_items]
     n = len(imgs)
-    cols = int(math.ceil(math.sqrt(n)))
-    rows = int(math.ceil(n / cols))
+    cols = math.ceil(math.sqrt(n))
+    rows = math.ceil(n / cols)
     cell = max(32, int(max_side) // max(cols, rows))
     pad = 4
     canvas = np.full((rows * cell, cols * cell, 3), 40, np.uint8)
     for k, m in enumerate(imgs):
         if m.dtype != np.uint8:
-            m = _cv.normalize(m.astype(np.float32), None, 0, 255, _cv.NORM_MINMAX).astype(np.uint8)
+            normalize: Any = _cv.normalize
+            m = normalize(m.astype(np.float32), None, 0, 255,
+                          _cv.NORM_MINMAX).astype(np.uint8)
         if m.ndim == 2:
             m = _cv.cvtColor(m, _cv.COLOR_GRAY2BGR)
         elif m.shape[2] == 4:

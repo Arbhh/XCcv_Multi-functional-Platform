@@ -198,7 +198,7 @@ def _split_negatives(dataset_dir: Path, n_labeled_train: int, val_ratio: float,
         return [], []
     neg_train, neg_val = split_samples(negs, val_ratio, seed + 1,
                                        train_ratio=train_ratio)
-    cap = int(round(max(n_labeled_train, 1) * NEGATIVE_CAP_RATIO))
+    cap = round(max(n_labeled_train, 1) * NEGATIVE_CAP_RATIO)
     if len(neg_train) > cap:
         neg_train = random.Random(seed + 2).sample(neg_train, cap)
         log.info("负样本多于标注图 ×%.1f：训练侧随机抽取 %d 张", NEGATIVE_CAP_RATIO, cap)

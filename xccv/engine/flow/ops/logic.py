@@ -11,6 +11,7 @@
 """
 
 import math
+from typing import ClassVar
 
 from ..ir import MeasureResult, NumberVal
 from ..node_base import ParamSpec, Port, VisionNode
@@ -26,7 +27,7 @@ class CompareValue(VisionNode):
     CATEGORY = "逻辑"
     INPUTS = (Port("number", "number", label="数值"),)
     OUTPUTS = (Port("result", "result", label="判定"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "op": ParamSpec("op", "比较", "enum", "gt",
                         options=["gt", "lt", "ge", "le", "eq", "ne"]),
         "threshold": ParamSpec("threshold", "阈值", "float", 0.0),
@@ -36,7 +37,7 @@ class CompareValue(VisionNode):
                                         "保持只需不跌破阈-回差（防抖动）"),
     }
 
-    _CMP = {"gt": lambda a, b: a > b, "lt": lambda a, b: a < b,
+    _CMP: ClassVar[dict] = {"gt": lambda a, b: a > b, "lt": lambda a, b: a < b,
             "ge": lambda a, b: a >= b, "le": lambda a, b: a <= b,
             "eq": lambda a, b: a == b, "ne": lambda a, b: a != b}
 
@@ -68,7 +69,7 @@ class MathOp(VisionNode):
     INPUTS = (Port("a", "number", label="数值a"),
               Port("b", "number", required=False, label="数值b"))
     OUTPUTS = (Port("number", "number", label="数值"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "op": ParamSpec("op", "运算", "enum", "sub",
                         options=["add", "sub", "mul", "div", "abs",
                                  "min", "max"]),
@@ -139,7 +140,7 @@ class ResultMerge(VisionNode):
               Port("m4", "result", required=False, label="测量4"))
     OUTPUTS = (Port("number", "number", label="数值"),
                Port("result", "result", label="判定"))
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "op": ParamSpec("op", "聚合", "enum", "allpass",
                         options=["allpass", "anypass", "count_ng",
                                  "mean", "max", "min"]),
@@ -199,7 +200,7 @@ class BoolOp(VisionNode):
     INPUTS = (Port("a", "result", label="判定a"),
               Port("b", "result", required=False, label="判定b"))
     OUTPUTS = (Port("result", "result", label="判定"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "op": ParamSpec("op", "运算", "enum", "and", options=["and", "or", "not", "nor"],
                         tooltip="and=全真；or=任一真；not=取反 a；nor=全假为真"),
     }

@@ -15,6 +15,8 @@
 整图放行（与 region 系算子的缺参语义一致）。
 """
 
+from typing import ClassVar
+
 import cv2
 import numpy as np
 
@@ -71,7 +73,7 @@ def box_dims(box) -> dict:
 
 def box_image_dims(gray: np.ndarray, box) -> dict:
     """单框含像素维度（fg_ratio/gray_diff；缺背景参考时两项为 None）。"""
-    out = {"fg_ratio": None, "gray_diff": None}
+    out: dict[str, float | None] = {"fg_ratio": None, "gray_diff": None}
     bg = _bg_ring_median(gray, box)
     if bg is None:
         return out
@@ -131,7 +133,7 @@ class FilterBboxSide(_ResultFilterBase):
     NAME = "filter_bbox_side"
     TITLE = "短长边过滤"
     CATEGORY = "检出过滤"
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "short_min": ParamSpec("short_min", "短边下限", "float", 0.0,
                                range=(0.0, 1e6),
                                tooltip="短边（px）低于该值的检出被过滤；0=不限"),
@@ -159,7 +161,7 @@ class FilterForeground(_ResultFilterBase):
     NAME = "filter_foreground"
     TITLE = "前景占比过滤"
     CATEGORY = "检出过滤"
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "min_ratio": ParamSpec("min_ratio", "最小前景占比", "float", 0.05,
                                range=(0.0, 1.0),
                                tooltip="框内前景像素占比低于该值的检出被过滤"),
@@ -198,7 +200,7 @@ class FilterGrayDiff(_ResultFilterBase):
     NAME = "filter_gray_diff"
     TITLE = "灰度差过滤"
     CATEGORY = "检出过滤"
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "min_diff": ParamSpec("min_diff", "最小灰度差", "float", 15.0,
                               range=(0.0, 255.0),
                               tooltip="框均值与背景中位灰度差低于该值的检出被过滤"),

@@ -31,7 +31,7 @@ def _starts(total: int, tile: int, overlap: float) -> list:
     """滑动窗起点序列（步长=tile×(1-overlap)，保证覆盖到末边）。"""
     if total <= tile:
         return [0]
-    step = max(1, int(round(tile * (1.0 - overlap))))
+    step = max(1, round(tile * (1.0 - overlap)))
     s = list(range(0, total - tile + 1, step))
     if s[-1] != total - tile:
         s.append(total - tile)

@@ -79,14 +79,14 @@ def _source_sig(params: dict) -> tuple:
     按一层成员（名称+mtime_ns+size）摘要纳键——Windows 目录时间戳惰性更新，
     仅取目录自身 mtime 不能感知进程内新增成员，必须枚举成员才保证覆写或
     新增后必然换键重算。"""
-    parts = []
+    parts: list = []
     for k, val in sorted(params.items()):
         if isinstance(val, str) and 0 < len(val) <= 1024:
             try:
                 p = Path(val)
                 st = p.stat()
                 if p.is_dir():
-                    members = []
+                    members: list = []
                     for m in sorted(p.iterdir()):
                         try:
                             mst = m.stat()
@@ -252,14 +252,14 @@ class Executor:
             return None
 
         start = next((n for n in sorted(left) if deps[n] & set(left)),
-                     sorted(left)[0])
+                     min(left))
         raise FlowError(f"流程图存在环：{_cycle_path(start) or '（含环）'}")
 
     # ---------- 拓扑与执行 ----------
     def topo_order(self, to_node: int | None = None) -> list:
         """Kahn 序；to_node 给定时只返回该节点的上游闭包（含自身）。"""
         self.validate()
-        deps = {nid: set() for nid in self._specs}
+        deps: dict = {nid: set() for nid in self._specs}
         succ: dict = {}
         for (dst, _ds), (src, _ss) in self._in_links.items():
             deps[dst].add(src)

@@ -21,6 +21,7 @@
 
 import math
 from pathlib import Path
+from typing import ClassVar
 
 import numpy as np
 
@@ -82,11 +83,11 @@ def expand_box(box, w: int, h: int, margin_pct: float = 0.0,
     if square:
         bw = bh = max(bw, bh)
     side = float(max(int(min_side), 0))
-    sw = int(math.ceil(max(bw, side) - 1e-9))
-    sh = int(math.ceil(max(bh, side) - 1e-9))
+    sw = math.ceil(max(bw, side) - 1e-9)
+    sh = math.ceil(max(bh, side) - 1e-9)
 
     def _place(center: float, size: int, limit: int) -> tuple:
-        a = int(math.floor(center - size / 2.0 + 0.5))
+        a = math.floor(center - size / 2.0 + 0.5)
         b = a + size
         if a < 0:
             a, b = 0, b - a
@@ -115,7 +116,7 @@ class CropByDetection(VisionNode):
     INPUTS = (Port("image", "image", label="图像"),
               Port("result", "result", label="结果"))
     OUTPUTS = (Port("image", "image", label="图像"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "select": ParamSpec("select", "选取", "enum", "largest",
                             options=["first", "largest", "index"],
                             tooltip="first=首个检出；largest=面积最大；index=按序号"),
@@ -210,7 +211,7 @@ class GridTile(VisionNode):
     INPUTS = (Port("image", "image", label="图像"),
               Port("result", "result", required=False, label="结果"))
     OUTPUTS = (Port("image", "image", label="图像"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "rows": ParamSpec("rows", "行数", "int", 2, range=(1, 32)),
         "cols": ParamSpec("cols", "列数", "int", 2, range=(1, 32)),
         "overlap_px": ParamSpec("overlap_px", "重叠像素", "int", 0, range=(0, 4096)),

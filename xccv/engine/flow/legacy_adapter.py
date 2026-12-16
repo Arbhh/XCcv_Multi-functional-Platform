@@ -13,6 +13,8 @@
 保持 engine.flow 的轻导入（五平台冷启动不受影响）。
 """
 
+from typing import ClassVar
+
 from .ir import NumberVal
 from .node_base import ParamSpec, Port, VisionNode
 from .registry import register_node
@@ -60,7 +62,9 @@ def chain_to_xcv_graph(chain: dict, start_id: int = 1,
                 return i
         return 0
 
-    nodes, links, prev = [], [], None
+    nodes: list = []
+    links: list = []
+    prev: int | None = None
     prev_type = ""
     nid = start_id
     if with_source and chain.get("nodes"):
@@ -154,7 +158,7 @@ class FilterConfidence(_FilterNodeBase):
     OUTPUTS = _FILTER_OUTPUTS
     OP = "confidence"
     PARAM_KEYS = ("min",)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "min": ParamSpec("min", "置信度下限", "float", 0.25, range=(0.0, 1.0)),
     }
 
@@ -174,7 +178,7 @@ class FilterClass(_FilterNodeBase):
     OUTPUTS = _FILTER_OUTPUTS
     OP = "class_filter"
     PARAM_KEYS = ("keep",)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "keep": ParamSpec("keep", "保留类别", "text", "",
                           tooltip="逗号分隔的类别名；留空=全部保留"),
     }
@@ -191,7 +195,7 @@ class FilterBboxSize(_FilterNodeBase):
     OUTPUTS = _FILTER_OUTPUTS
     OP = "bbox_size"
     PARAM_KEYS = ("w_min", "w_max", "h_min", "h_max")
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "w_min": ParamSpec("w_min", "宽下限", "int", 0, range=(0, 10 ** 6)),
         "w_max": ParamSpec("w_max", "宽上限", "int", 0, range=(0, 10 ** 6)),
         "h_min": ParamSpec("h_min", "高下限", "int", 0, range=(0, 10 ** 6)),
@@ -210,7 +214,7 @@ class FilterBboxArea(_FilterNodeBase):
     OUTPUTS = _FILTER_OUTPUTS
     OP = "bbox_area"
     PARAM_KEYS = ("min", "max")
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "min": ParamSpec("min", "面积下限", "int", 0, range=(0, 10 ** 9)),
         "max": ParamSpec("max", "面积上限", "int", 0, range=(0, 10 ** 9)),
     }
@@ -227,7 +231,7 @@ class FilterMaskArea(_FilterNodeBase):
     OUTPUTS = _FILTER_OUTPUTS
     OP = "mask_area"
     PARAM_KEYS = ("min", "max")
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "min": ParamSpec("min", "面积下限", "int", 0, range=(0, 10 ** 9)),
         "max": ParamSpec("max", "面积上限", "int", 0, range=(0, 10 ** 9)),
     }
@@ -251,7 +255,7 @@ class FilterCountCheck(_FilterNodeBase):
                _REMOVED_PORT)
     OP = "count_check"
     PARAM_KEYS = ("min", "max")
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "min": ParamSpec("min", "数量下限", "int", 0, range=(0, 10 ** 6),
                          tooltip="0 = 不限下限"),
         "max": ParamSpec("max", "数量上限", "int", 0, range=(0, 10 ** 6),
@@ -307,7 +311,7 @@ class FilterRegionBlock(_RegionFilterBase):
     OUTPUTS = _FILTER_OUTPUTS
     OP = "region_block"
     PARAM_KEYS = ("regions",)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "regions": ParamSpec("regions", "屏蔽区域", "text", "",
                              tooltip="多区域以 ; 分隔：x1,y1,x2,y2（矩形，可加 rect: 前缀）／circle:cx,cy,r／polygon:x1,y1,x2,y2,x3,y3…；数值>1 为像素，否则 0~1 归一化（圆半径按短边）"),
     }
@@ -324,7 +328,7 @@ class FilterRegionKeep(_RegionFilterBase):
     OUTPUTS = _FILTER_OUTPUTS
     OP = "region_keep"
     PARAM_KEYS = ("regions",)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "regions": ParamSpec("regions", "保留区域", "text", "",
                              tooltip="多区域以 ; 分隔：x1,y1,x2,y2（矩形，可加 rect: 前缀）／circle:cx,cy,r／polygon:x1,y1,x2,y2,x3,y3…；数值>1 为像素，否则 0~1 归一化（圆半径按短边）"),
     }
@@ -344,7 +348,7 @@ class DetectionSource(VisionNode):
     CATEGORY = "图像源"
     INPUTS = ()
     OUTPUTS = (Port("result", "result", label="结果"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "path": ParamSpec("path", "检出结果 JSON", "path", "",
                           tooltip="统一检出结果 JSON 路径；留空时须由程序注入"
                                   "（ctx: inject_detection）"),

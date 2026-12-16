@@ -1,4 +1,4 @@
-"""输出类算子（v0.4.2 建立输出节点；端口统一）。
+"""输出类算子：统一结果输出节点的端口契约。
 
 端口约定：
 - 全部输出节点**没有输出端口**（流程终点）；
@@ -18,6 +18,8 @@ source_name（来源图名）派生或时间戳。
 """
 
 from datetime import datetime
+from pathlib import Path
+from typing import ClassVar
 
 import numpy as np
 
@@ -26,9 +28,7 @@ from ..node_base import ParamSpec, Port, VisionNode
 from ..registry import register_node
 
 
-def _result_dir(ctx, params) -> "Path":
-    from pathlib import Path
-
+def _result_dir(ctx, params) -> Path:
     out = str(params.get("out_dir") or "").strip()
     if out:
         return Path(out)
@@ -125,7 +125,7 @@ class ResultOutput(VisionNode):
     INPUTS = (Port("image", "image", required=False, label="图像"),
               Port("result", "result", required=False, label="结果"))
     OUTPUTS = ()
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "out_dir": ParamSpec("out_dir", "输出目录", "path", "", folder=True,
                              tooltip="留空 = 流程文件同目录「流程结果/」；"
                                      "批量运行时由批量设置决定"),
@@ -208,7 +208,7 @@ class ResultView(VisionNode):
     INPUTS = (Port("image", "image", required=False, label="图像"),
               Port("result", "result", required=False, label="结果"))
     OUTPUTS = ()
-    PARAMS = {}
+    PARAMS: ClassVar[dict] = {}
 
     def run(self, inputs, params, ctx):
         det_list, cls_list, geo_list, meas_list, verdict = _collect_result(
@@ -244,7 +244,7 @@ class ImageSink(VisionNode):
     INPUTS = (Port("image", "image", label="图像"),
               Port("result", "result", required=False, label="结果"))
     OUTPUTS = ()
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "out_dir": ParamSpec("out_dir", "输出目录", "path", "", folder=True,
                              tooltip="留空 = 流程文件同目录「流程结果/图像/」"),
         "what": ParamSpec("what", "保存内容", "enum", "image", options=["image", "overlay"],
@@ -317,7 +317,7 @@ class CsvSink(VisionNode):
               Port("result", "result", required=False, label="结果"),
               Port("number", "number", required=False, label="数值"))
     OUTPUTS = ()
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "out_path": ParamSpec("out_path", "CSV 文件", "path", "",
                               tooltip="留空 = 流程文件同目录「流程结果/results.csv」"),
         "columns": ParamSpec("columns", "列", "text", "source,time,label,score,x1,y1,x2,y2",
@@ -339,7 +339,9 @@ class CsvSink(VisionNode):
         base = {"source": str(ctx.get("source_name") or ""),
                 "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
         num = inputs.get("number")
-        value, unit = "", ""
+        value: object = ""
+        unit = ""
+        passed: bool | None = None
         rv = inputs.get("result")
         if isinstance(rv, ResultList):
             # ResultList 的值属性是 values（ir.py；此前按 value 取落空
