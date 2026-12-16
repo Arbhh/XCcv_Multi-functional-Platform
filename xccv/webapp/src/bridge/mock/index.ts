@@ -292,7 +292,7 @@ export class MockState {
     switch (cmd as CommandName) {
       case 'system.bootstrap':
         return {
-          lang: this.lang, theme: this.theme, version: '0.8.8-mock', host: 'dev' as const,
+          lang: this.lang, theme: this.theme, version: '0.8.9-mock', host: 'dev' as const,
           app_root: 'E:/demo', engine_python: 'E:/demo/venv-engine/Scripts/python.exe',
           engine_ready: true, platform: 'win32', commands: [...COMMAND_NAMES],
         }
@@ -813,7 +813,7 @@ export class MockState {
           task_label: task === 'segmentation' ? '实例分割' : task === 'classification' ? '图像分类' : '无监督异常检测',
           classes: task === 'anomaly' ? ['异常'] : MOCK_CLASSES[task], device: 'cuda',
           score_semantics: task === 'anomaly' ? Z_SEMANTICS : CONF_SEMANTICS,
-          form: path.endsWith('.engine') ? 'trt' : path.endsWith('.ovir') ? 'ov' : 'pt',
+          form: path.endsWith('.engine') ? 'trt' : path.endsWith('.ovir') ? 'ov' : path.endsWith('.onnx') ? 'onnx' : 'pt',
           build_cc: path.endsWith('.engine') ? [7, 5] : null,
           flow: { path: '', base: '', mismatch: [] },
           engine_env: 'venv-engine · torch 2.7.1+cu128 · CUDA（Mock GPU）',

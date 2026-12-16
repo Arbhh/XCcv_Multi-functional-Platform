@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { homeApi, systemApi } from '../../bridge/api'
+import { p } from '../../lib/punct'
 import { useBridgeEvent } from '../../bridge/react'
 import './home.css'
 
@@ -83,7 +84,7 @@ export default function HomePage({ query, onLaunch }: {
                 key={r.name}
                 type="button"
                 className="home-recent-chip"
-                title={`${t('home.openProject')}「${r.name}」`}
+                title={`${t('home.openProject')}${p('quote', { text: r.name })}`}
                 onClick={() => onLaunch('training', r.name)}
               >
                 <span className="home-recent-name">{r.name}</span>

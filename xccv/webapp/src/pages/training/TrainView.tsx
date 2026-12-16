@@ -4,6 +4,7 @@ import { App as AntdApp, Button, Modal, Table } from 'antd'
 import { FolderOpenOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import { compareApi, systemApi, trainingApi } from '../../bridge/api'
+import { p } from '../../lib/punct'
 import { useBridgeReadyEffect } from '../../bridge/react'
 import type { RunInfo, TrainingHistory } from '../../bridge/contracts'
 import { taskLabelText } from '../../bridge/modelLabels'
@@ -118,13 +119,16 @@ export default function TrainView() {
     if (running && runDir) setSelRun(runDir)
   }, [running, runDir])
 
+  const histSeq = useRef(0)
   const openRun = useCallback(async (dir: string) => {
     setSelRun(dir)
     setHist(null)
     setHistDir('')
     if (live && dir === useTrainingStore.getState().runDir) return   // 实时记录走 store 数据
+    const ticket = ++histSeq.current
     try {
       const h = await trainingApi.history(dir)
+      if (ticket !== histSeq.current) return   // 已切换其他记录：丢弃迟到结果
       setHist(h)
       setHistDir(dir)
     } catch {
@@ -291,7 +295,7 @@ export default function TrainView() {
     ? (isFreeLive
       ? t('train.running')
       : doneEpochs > 0 ? t('run.liveEpoch', { epoch: epochs[epochs.length - 1]?.epoch ?? doneEpochs }) : t('train.running'))
-    : selectedRec ? `${t('run.history')}：${selectedRec.status_text}` : t('run.history')
+    : selectedRec ? `${t('run.history')}${p('colon')}${selectedRec.status_text}` : t('run.history')
 
   const deleteRun = () => {
     // 受控 Modal（forceRender）：避免 modal.confirm 静态 portal 首帧闪现
@@ -382,7 +386,7 @@ export default function TrainView() {
         <Button size="small" block disabled={compareSel.length < 2}
           data-testid="compare-selected"
           onClick={() => void openCompare()}>
-          {t('run.compare')}{compareSel.length ? `（${compareSel.length}）` : ''}
+          {t('run.compare')}{compareSel.length ? p('paren', { text: String(compareSel.length) }) : ''}
         </Button>
         <div className="run-list" data-testid="run-list">
           {listItems.map((r: RunInfo) => {
@@ -620,5 +624,5 @@ function EchoTable({ config, projectName, taskLabel, free }: {
 function augmentText(config: Record<string, unknown>, t: TrainingT): string {
   const ops = config.augment_ops as Record<string, unknown> | undefined
   if (!ops || typeof ops !== 'object' || Object.keys(ops).length === 0) return t('aug.off')
-  return Object.keys(ops).join('、')
+  return Object.keys(ops).join(p('listSep'))
 }

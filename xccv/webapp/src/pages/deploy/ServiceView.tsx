@@ -152,6 +152,9 @@ export default function ServiceView() {
 
       <fieldset className="deploy-group">
         <legend>{t('service.insight')}</legend>
+        {status.gpu_line && (
+          <p className="deploy-gpu-line" data-testid="service-gpu-line">{status.gpu_line}</p>
+        )}
         <div className="deploy-gpu-row">
           <span className="deploy-field-label">{t('service.gpu')}</span>
           <Progress
@@ -161,7 +164,7 @@ export default function ServiceView() {
             className="deploy-gpu-bar"
             data-testid="service-gpu-bar"
           />
-          <span className="deploy-gpu-text">{status.gpu_text || status.gpu_line || '—'}</span>
+          <span className="deploy-gpu-text" data-testid="service-gpu-text">{status.gpu_text || '—'}</span>
         </div>
         <div className="deploy-api-head">
           <span className="deploy-field-label">{t('service.apis')}</span>

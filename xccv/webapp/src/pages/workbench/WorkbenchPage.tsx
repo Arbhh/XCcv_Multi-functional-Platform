@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { App as AntdApp, Button, Input, InputNumber, Modal, Select, Switch } from 'antd'
 import { useTranslation } from 'react-i18next'
 import { flowApi as wbApi, systemApi } from '../../bridge/api'
+import { p } from '../../lib/punct'
 import type { CustomOpDef, FlowNodeDef, FlowParamSpec, FlowPreview, FlowRunSummary } from '../../bridge/contracts'
 import { CustomOpEditor } from './CustomOpEditor'
 import { useShellBodyHeight } from './shellHeight'
@@ -82,7 +83,7 @@ export default function WorkbenchPage() {
 
   const fail = (e: unknown) => {
     const err = e as { code?: string; message?: string }
-    appendLog(`✘ ${t('runFailed')}：${err?.message ?? String(e)}`)
+    appendLog(`✘ ${t('runFailed')}${p('colon')}${err?.message ?? String(e)}`)
     void message.error(err?.message ?? String(e))
   }
 
@@ -91,7 +92,7 @@ export default function WorkbenchPage() {
     if (!info) { void message.info(t('needOp')); return }
     if (!imagePath.trim()) { void message.info(t('needImage')); return }
     setRunning(true)
-    appendLog(`—— ${t('singleRunTitle')}：${info.name} ——`)
+    appendLog(`—— ${t('singleRunTitle')}${p('colon')}${info.name} ——`)
     try {
       applyResult(await wbApi.opRun(info.name, imagePath.trim(), paramValues))
     } catch (e) {
@@ -122,7 +123,7 @@ export default function WorkbenchPage() {
     if (!chain.length) { void message.info(t('chainNeedOps')); return }
     if (!imagePath.trim()) { void message.info(t('needImage')); return }
     setRunning(true)
-    appendLog(`—— ${t('chainTitle').split('（')[0]}：${chain.length} ——`)
+    appendLog(`—— ${t('chainTitle').split(p('openParen'))[0]}${p('colon')}${chain.length} ——`)
     try {
       // 每步参数取 schema 默认值（Web 版链参数暂按默认口径；TODO 单步参数编辑）
       const steps = chain.map((name) => ({ op: name }))
@@ -191,7 +192,7 @@ export default function WorkbenchPage() {
       const r = await wbApi.customReload()
       await reloadLibrary()
       void message.success(t('opReloaded', { n: r.count }) +
-        (r.errors?.length ? `（${r.errors.join('；')}）` : ''))
+        (r.errors?.length ? p('paren', { text: r.errors.join(p('semiSep')) }) : ''))
     } catch (e) {
       showBridgeError(e)
     }
@@ -246,7 +247,7 @@ export default function WorkbenchPage() {
           <span className="panel-title">{t('detailTitle')}</span>
           <div className="wb-detail" data-testid="wb-op-detail">
             {info
-              ? `${info.name}（${t(`cat.${info.category}`, { defaultValue: info.category })}）\n${info.desc || ''}\n\n${t('paramsLabel')}\n${Object.entries(info.params).map(([, s]) => `  · ${s.label}（${s.type}）：${s.tooltip || '—'}`).join('\n')}`
+              ? `${info.name}${p('paren', { text: t(`cat.${info.category}`, { defaultValue: info.category }) })}\n${info.desc || ''}\n\n${t('paramsLabel')}\n${Object.entries(info.params).map(([, s]) => `  · ${s.label}${p('paren', { text: s.type })}${p('colon')}${s.tooltip || '—'}`).join('\n')}`
               : t('opListHint')}
           </div>
         </section>

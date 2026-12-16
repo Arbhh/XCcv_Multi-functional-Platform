@@ -182,7 +182,9 @@ function BatchResult({ event, saveJson, saveImages }: { event: BatchDoneEvent; s
     lines.push(t('batch.doneLine', { images: s.images, detections: s.detections }))
     const tops = Object.entries(s.per_class ?? {}).sort((a, b) => b[1].count - a[1].count).slice(0, 5)
     if (tops.length) {
-      lines.push(t('batch.perClass') + tops.map(([k, v]) => `${k}×${v.count}（${t('batch.avgScore')} ${v.avg_score.toFixed(2)}）`).join('，'))
+      lines.push(t('batch.perClass') + tops.map(([k, v]) => t('batch.perClassItem', {
+        name: k, count: v.count, scoreLabel: t('batch.avgScore'), score: v.avg_score.toFixed(2),
+      })).join(t('batch.listSep')))
     }
     if (s.latency_ms) {
       lines.push(t('batch.latency', { min: s.latency_ms.min_ms.toFixed(0), p50: s.latency_ms.p50_ms.toFixed(0), avg: s.latency_ms.avg_ms.toFixed(0), max: s.latency_ms.max_ms.toFixed(0) }))

@@ -81,8 +81,8 @@ export interface ModelInfo {
   classes: string[]
   device: string
   score_semantics: ScoreSemantics
-  /** pt=常规权重 / trt=TensorRT 引擎 / ov=OpenVINO 模型 */
-  form: 'pt' | 'trt' | 'ov'
+  /** pt=常规权重 / trt=TensorRT 引擎 / ov=OpenVINO 模型 / onnx=CPU ONNX 模型 */
+  form: 'pt' | 'trt' | 'ov' | 'onnx'
   build_cc: number[] | null
   flow: { path: string; base: string; mismatch: string[] }
   engine_env: string

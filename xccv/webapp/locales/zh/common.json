@@ -1,4 +1,14 @@
 {
+  "punct": {
+    "colon": "：",
+    "listSep": "、",
+    "semiSep": "；",
+    "period": "。",
+    "openParen": "（",
+    "closeParen": "）",
+    "paren": "（{{text}}）",
+    "quote": "「{{text}}」"
+  },
   "app": {
     "title": "XC视觉多功能平台",
     "brandFull": "XC视觉多功能平台"

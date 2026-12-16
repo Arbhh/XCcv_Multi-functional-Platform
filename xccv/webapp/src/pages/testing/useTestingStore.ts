@@ -1,5 +1,6 @@
 /** 测试平台标准页状态（模型 / 图片列表 / 阈值与显示开关 / 单图结果 / 批量）。 */
 import { create } from 'zustand'
+import { p } from '../../lib/punct'
 import { projectApi, testingApi, type BatchStartArgs } from '../../bridge/api'
 import type {
   BatchDoneEvent, ImageFile, ModelInfo, PredictionResult, ProjectDetail, ProjectSummary,
@@ -122,7 +123,7 @@ export const useTestingStore = create<TestingState>()((set, get) => ({
         conf: DEFAULT_CONF, iou: DEFAULT_IOU, score: DEFAULT_SCORE,
         classFilter: null, prediction: null, predicting: false,
         notice: info.flow.mismatch.length
-          ? { kind: 'warn', key: 'model.flowMismatch', args: { classes: info.flow.mismatch.join('、') } }
+          ? { kind: 'warn', key: 'model.flowMismatch', args: { classes: info.flow.mismatch.join(p('listSep')) } }
           : null,
       })
       return info
@@ -173,7 +174,15 @@ export const useTestingStore = create<TestingState>()((set, get) => ({
 
   startBatch: async (args) => {
     set({ batch: { running: true, done: 0, total: 0, name: '' }, lastBatch: null })
-    await testingApi.batchStart(args)
+    try {
+      await testingApi.batchStart(args)
+    } catch (err) {
+      set({
+        batch: { running: false, done: 0, total: 0, name: '' },
+        notice: { kind: 'error', text: String((err as Error).message ?? err) },
+      })
+      throw err
+    }
   },
 
   cancelBatch: async () => {

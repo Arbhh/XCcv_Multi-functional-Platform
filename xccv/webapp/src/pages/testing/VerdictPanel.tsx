@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { systemApi } from '../../bridge/api'
 import { VERDICTS, type VerdictStatus, type VerdictStatsEntry } from '../../bridge/contracts'
 import { REVIEW_COLORS } from '../../lib/format'
+import { p } from '../../lib/punct'
 import { MARK_STATUSES, VERDICT_ORDER, verdictLabel } from './verdictLabels'
 import { useReviewStore } from './useReviewStore'
 
@@ -73,7 +74,7 @@ export default function VerdictPanel({ open, rows, onClose, onChanged }: Props) 
     setBusy(true)
     try {
       const r = await reflow(selected.map(String))
-      const errTail = r.errors.length ? `（${r.errors.length} ${t('verdict.failedUnit')}）` : ''
+      const errTail = r.errors.length ? p('paren', { text: `${r.errors.length} ${t('verdict.failedUnit')}` }) : ''
       void message.success(t('verdict.reflowDone', { copied: r.copied, dst: r.dst_dir }) + errTail)
       onChanged()
     } catch (err) {
@@ -104,7 +105,7 @@ export default function VerdictPanel({ open, rows, onClose, onChanged }: Props) 
       <div className="verdict-stats">
         {stats.map(({ key, entry }) => (
           <Tag key={key} bordered={false} color={key === VERDICTS.ok ? 'green' : key === VERDICTS.missed ? 'red' : key === VERDICTS.over ? 'orange' : key === VERDICTS.unsure ? 'gold' : 'default'}>
-            {verdictLabel(key, t)} {entry?.count ?? 0}（{Math.round((entry?.rate ?? 0) * 1000) / 10}%）
+            {verdictLabel(key, t)} {entry?.count ?? 0}{p('paren', { text: `${Math.round((entry?.rate ?? 0) * 1000) / 10}%` })}
           </Tag>
         ))}
       </div>

@@ -766,7 +766,7 @@
       "half"
     ],
     "gui": false,
-    "desc": "加速导出作业（engine/ovir → worker trt/ov；事件 tools.progress/done/failed）"
+    "desc": "加速导出作业（engine/ovir/onnx → worker trt/ov/onnx；事件 tools.progress/done/failed）"
   },
   {
     "name": "tools.open_window",

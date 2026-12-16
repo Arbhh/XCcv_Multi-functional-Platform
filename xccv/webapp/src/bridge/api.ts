@@ -12,8 +12,8 @@ import type { CommandName, EventName } from './commands'
 import type { Unsubscribe } from './types'
 import { getBridge } from './index'
 
-function call<T>(cmd: CommandName, args?: Record<string, unknown>): Promise<T> {
-  return getBridge().invoke<T>(cmd, args)
+function call<T>(cmd: CommandName, args?: Record<string, unknown>, timeoutMs?: number): Promise<T> {
+  return getBridge().invoke<T>(cmd, args, timeoutMs)
 }
 
 export const systemApi = {
@@ -141,12 +141,12 @@ export const deployApi = {
   models: () => call<DeployModels>('deploy.models'),
   loadModel: (path: string, alias = '', device = 'auto', warmup = true) =>
     call<{ ok: boolean; message: string; model_id?: string }>(
-      'deploy.model_load', { path, alias, device, warmup }),
+      'deploy.model_load', { path, alias, device, warmup }, 135_000),
   unloadModel: (id: string, kind: 'model' | 'flow') =>
-    call<{ ok: boolean; message: string }>('deploy.model_unload', { id, kind }),
+    call<{ ok: boolean; message: string }>('deploy.model_unload', { id, kind }, 30_000),
   consistency: (weights: string, image: string) =>
-    call<{ ok: boolean; message: string }>('deploy.consistency', { weights, image }),
-  csharp: () => call<{ ok: boolean; message: string }>('deploy.csharp'),
+    call<{ ok: boolean; message: string }>('deploy.consistency', { weights, image }, 135_000),
+  csharp: () => call<{ ok: boolean; message: string }>('deploy.csharp', {}, 195_000),
   openWindow: (view: 'service' | 'models' | 'csharp') =>
     call<{ opened: boolean; already?: boolean; error?: string }>('deploy.open_window', { view }),
   /** 灵动岛开关（宿主创建/关闭悬浮窗并持久化） */
@@ -159,7 +159,7 @@ export const toolsApi = {
   state: () => call<ToolsState>('tools.state'),
   prune: (args: { mode: 'pre' | 'post'; ratio: number; project?: string; run_dir?: string; model_name?: string }) =>
     call<{ started: boolean; message?: string }>('tools.prune', args),
-  export: (args: { backend: 'engine' | 'ovir'; src: string; dst: string; imgsz: string | number; half: boolean }) =>
+  export: (args: { backend: 'engine' | 'ovir' | 'onnx'; src: string; dst: string; imgsz: string | number; half: boolean }) =>
     call<{ started: boolean; message?: string }>('tools.export', args),
   cancel: (kind: 'prune' | 'export') => call<{ cancelled: boolean }>('tools.cancel', { kind }),
   dataop: (tool: string, action: string, args: Record<string, unknown> = {}) =>
@@ -252,9 +252,9 @@ export interface BatchStartArgs {
 export const testingApi = {
   listImages: (folder: string) =>
     call<{ root: string; count: number; files: ImageFile[] }>('testing.list_images', { folder }),
-  loadModel: (path: string) => call<ModelInfo>('testing.load_model', { path }),
+  loadModel: (path: string) => call<ModelInfo>('testing.load_model', { path }, 630_000),
   modelInfo: () => call<{ info: ModelInfo | null; active: boolean }>('testing.model_info'),
-  unloadModel: () => call<Record<string, never>>('testing.unload_model'),
+  unloadModel: () => call<Record<string, never>>('testing.unload_model', {}, 135_000),
   predict: (args: { path: string; conf: number; iou: number; tiled?: boolean }) =>
     call<{ request_id: string }>('testing.predict', { ...args }),
   batchStart: (args: BatchStartArgs) => {
@@ -290,7 +290,7 @@ export const reviewApi = {
     call<{ entry: ResultEntry; passed: boolean[] }>('review.result', { path, thresholds }),
   applyConf: (conf: number) =>
     call<{ flow_path: string; label: string; conf: number; mismatch: string[]; applied_live: boolean }>(
-      'review.apply_conf', { conf }),
+      'review.apply_conf', { conf }, 75_000),
   generateFlow: (dims: DimThresholds) =>
     call<{ path: string; dims: DimThresholds }>('review.generate_flow', { dims }),
   /** 全部复判状态与四状态统计（复判.json） */

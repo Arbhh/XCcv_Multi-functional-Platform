@@ -1,7 +1,7 @@
 {
   "home": {
     "title": "XCcv Model Tools",
-    "subtitle": "Structured pruning / acceleration (TensorRT·OpenVINO) / defect generation / data tools",
+    "subtitle": "Structured pruning / acceleration (TensorRT·OpenVINO·ONNX) / defect generation / data tools",
     "open": "Open window →",
     "defectgenHint": "Defect generation opens in its own window; unavailable in browser dev mode.",
     "cards": {
@@ -10,8 +10,8 @@
         "desc": "Structured channel pruning: fewer parameters, faster inference; compare pruned copies with the original in Testing."
       },
       "accel": {
-        "title": "Model Acceleration (TensorRT / OpenVINO)",
-        "desc": "Export TensorRT / OpenVINO models for production speed; supports classification / YOLO / Mask R-CNN."
+        "title": "Model Acceleration (TensorRT / OpenVINO / ONNX)",
+        "desc": "Export TensorRT / OpenVINO / ONNX models for production speed; ONNX supports classification and YOLO detection models."
       },
       "defectgen": {
         "title": "Defect Generation",
@@ -68,13 +68,14 @@
     "epochs": "{{done}}/{{total}} epochs"
   },
   "accel": {
-    "title": "Model Acceleration (TensorRT / OpenVINO)",
-    "subtitle": "Export weights as a TensorRT engine or OpenVINO model for higher throughput.",
+    "title": "Model Acceleration (TensorRT / OpenVINO / ONNX)",
+    "subtitle": "Export weights as a TensorRT engine, OpenVINO model or ONNX model for higher throughput and cross-platform deployment.",
     "fileMode": "File mode: no project needed; pick the source weights directly.",
-    "group": "Accelerated Export (TensorRT / OpenVINO)",
+    "group": "Accelerated Export (TensorRT / OpenVINO / ONNX)",
     "target": "Export Target",
     "targetEngine": "TensorRT engine (.engine, NVIDIA GPU required)",
     "targetOvir": "OpenVINO model (.ovir)",
+    "targetOnnx": "ONNX model (.onnx, CPU universal, onnxruntime required)",
     "src": "Source Weights",
     "imgsz": "Input Size",
     "precision": "Precision",
@@ -82,19 +83,21 @@
     "fp32": "FP32 full precision",
     "exportEngine": "▶ Export TensorRT Engine",
     "exportOvir": "▶ Export OpenVINO Model",
+    "exportOnnx": "▶ Export ONNX Model",
     "progress": "Export Progress",
     "building": "Building…",
     "resultLabel": "Export Result",
-    "note1": "Accelerated models are written next to the source weights with the same stem (.engine / .ovir);",
+    "note1": "Accelerated models are written next to the source weights with the same stem (.engine / .ovir / .onnx);",
     "note2": "TensorRT builds need an NVIDIA GPU and TensorRT runtime (prefer the target deployment machine);",
     "note3": "OpenVINO export runs on CPU; loading on the target machine needs the openvino runtime;",
-    "note4": "Testing can load .engine / .ovir directly for inference (with matching runtime).",
+    "note4": "Testing can load .engine / .ovir / .onnx directly for inference (with matching runtime).",
     "needSrc": "Select source weights",
     "started": "Export job started: {{msg}}",
     "done": "Export completed: {{msg}}",
     "kill": "■ Abort",
     "cancelled": "Export cancellation requested",
-    "note5": "Anomaly detection / OCR models deploy as .pt only (memory-bank and RNN structures are not exported to accelerators)."
+    "note5": "Anomaly detection / OCR models deploy as .pt only (memory-bank and RNN structures are not exported to accelerators).",
+    "note6": "ONNX export supports classification models and YOLO detection models (metadata embedded, loadable directly); use TensorRT / OpenVINO for segmentation models."
   },
   "toolbox": {
     "title": "Toolbox",

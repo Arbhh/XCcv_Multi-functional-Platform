@@ -70,7 +70,8 @@ export class BridgeCore implements Bridge {
     return () => this.statusListeners.delete(listener)
   }
 
-  invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  invoke<T>(cmd: string, args?: Record<string, unknown>, timeoutMs?: number): Promise<T> {
+    const waitMs = timeoutMs && timeoutMs > 0 ? timeoutMs : INVOKE_TIMEOUT_MS
     if (this.status.state !== 'ready') {
       // 桥意外失效的自愈：后台重握手，调用方本次仍拿失败（不静默重发，
       // 避免重复执行有副作用的命令）；下一次调用即走恢复后的通道
@@ -92,10 +93,10 @@ export class BridgeCore implements Bridge {
           }
           timer = window.setTimeout(() => {
             settle(() => reject(new BridgeCallError('connecting', bridgeMsg('waitReadyTimeout'))))
-          }, INVOKE_TIMEOUT_MS)
+          }, waitMs)
           this.ready.then(
             () => settle(() => {
-              if (this.status.state === 'ready') this.invoke<T>(cmd, args).then(resolve, reject)
+              if (this.status.state === 'ready') this.invoke<T>(cmd, args, timeoutMs).then(resolve, reject)
               else reject(new BridgeCallError(this.status.state, this.status.message ?? bridgeMsg('notConnected')))
             }),
             () => settle(() => reject(new BridgeCallError(
@@ -114,8 +115,8 @@ export class BridgeCore implements Bridge {
     return new Promise<T>((resolve, reject) => {
       const timer = window.setTimeout(() => {
         this.pending.delete(id)
-        reject(new BridgeCallError('timeout', bridgeMsg('respTimeout', { cmd, s: Math.round(INVOKE_TIMEOUT_MS / 1000) })))
-      }, INVOKE_TIMEOUT_MS)
+        reject(new BridgeCallError('timeout', bridgeMsg('respTimeout', { cmd, s: Math.round(waitMs / 1000) })))
+      }, waitMs)
       this.pending.set(id, { resolve: resolve as (d: unknown) => void, reject, timer })
       try {
         this.transport.send(id, cmd, args)

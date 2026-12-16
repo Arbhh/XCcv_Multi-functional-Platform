@@ -21,7 +21,8 @@ const ts = require('typescript');
 const SRC = path.join(__dirname, '..', 'src');
 const ALLOW_PATH = path.join(__dirname, 'zh_scan_allowlist.json');
 const SKIP_PARTS = new Set(['node_modules', '__pycache__', 'dist']);
-const CJK = /[\u4e00-\u9fff]/;
+// CJK + 全角标点（、。，；：！？（）【】等）：英文态漏网的中文标点同样判红
+const CJK = /[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/;
 
 function loadAllowlist() {
   try {

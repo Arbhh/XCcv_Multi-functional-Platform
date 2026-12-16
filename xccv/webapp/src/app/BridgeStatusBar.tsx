@@ -1,5 +1,6 @@
 import { Tooltip } from 'antd'
 import { useTranslation } from 'react-i18next'
+import { p } from '../lib/punct'
 import { useBridgeStatus } from '../bridge/react'
 import type { BridgeStatus } from '../bridge/types'
 
@@ -45,5 +46,5 @@ function describe(status: BridgeStatus, t: (key: string) => string) {
     return { color: '#9aa0a6', full: t('bridge.connecting') }
   }
   const base = t(status.state === 'unavailable' ? 'bridge.unavailable' : 'bridge.error')
-  return { color: '#D64545', full: status.message ? `${base}（${status.message}）` : base }
+  return { color: '#D64545', full: status.message ? `${base}${p('paren', { text: status.message })}` : base }
 }

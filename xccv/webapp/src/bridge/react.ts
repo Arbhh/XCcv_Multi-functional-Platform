@@ -18,19 +18,25 @@ export function useBridgeStatus(): BridgeStatus {
  * 桥就绪后执行一次初始化（握手期挂载的页面，其首轮桥调用会全部
  * 失败且此前不重试——本钩子在状态到达 ready 时触发回调，覆盖两种时序：
  * ready 前挂载（等握手）与 ready 后挂载（立即执行，等价原 mount effect）。
- * 首次就绪只触发一次；回调内的桥调用可放心发起。
+ * 每次状态转入 ready 触发一次（断线重连后再次触发重新初始化）；
+ * 回调内的桥调用可放心发起。
  */
 export function useBridgeReadyEffect(effect: () => void): void {
   const status = useBridgeStatus()
   const latest = useRef(effect)
-  const fired = useRef(false)
+  const wasReady = useRef(false)
   useEffect(() => {
     latest.current = effect
   }, [effect])
   useEffect(() => {
-    if (status.state !== 'ready' || fired.current) return
-    fired.current = true
-    latest.current()
+    if (status.state === 'ready') {
+      if (!wasReady.current) {
+        wasReady.current = true
+        latest.current()
+      }
+    } else {
+      wasReady.current = false
+    }
   }, [status.state])
 }
 

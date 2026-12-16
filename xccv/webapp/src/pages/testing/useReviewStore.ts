@@ -123,7 +123,18 @@ export const useReviewStore = create<ReviewState>()((set, get) => ({
   },
 
   selectProject: async (name) => {
-    set({ project: name, detail: null, run: '', dataset: '' })
+    seq.groups += 1
+    seq.sweep += 1
+    seq.metrics += 1
+    seq.run += 1
+    set({
+      project: name, detail: null, run: '', dataset: '',
+      summary: null, dimState: {}, currentDim: 'score', scope: 'evaluated',
+      sweep: null, metrics: null, groups: null, message: null,
+      verdicts: null, comparing: false,
+      compareProgress: { done: 0, total: 0, name: '' }, compare: null,
+      progress: { done: 0, total: 0, name: '' },
+    })
     if (!name) return
     try {
       const detail = await projectApi.get(name)
