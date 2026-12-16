@@ -158,7 +158,7 @@ class SplitDonutCanvas(_WheelThroughCanvas):
         values = [max(s[1], 1e-9) for s in segs]
         wedges, _ = self.ax.pie(values, colors=self._COLORS[:len(values)],
                                 startangle=90,
-                                wedgeprops=dict(width=0.42, edgecolor=BG))
+                                wedgeprops={"width": 0.42, "edgecolor": BG})
         self.ax.set_title(tr("训练 / 验证划分"), fontsize=13, color=FG)
         # 环心标注当前参数，划分比例与下方训练参数一致（实时）
         self.ax.text(0, 0, f"{tr('训练')} {train_ratio:.0%}\n"

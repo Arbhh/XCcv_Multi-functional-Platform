@@ -5,6 +5,7 @@ metrics.json（含开始/结束时间、时长、状态与参数快照）；
 据此在界面上还原历史记录列表与单次训练的详情。
 """
 
+import logging
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -96,6 +97,8 @@ def load_run(run_dir: Path) -> RunRecord | None:
     try:
         m = read_json(metrics_path)
     except Exception:
+        logging.getLogger(__name__).debug(
+            "metrics.json read failed: %s", metrics_path, exc_info=True)
         m = None  # 指标文件损坏：按失败留档
     if m is None:
         rec.status = "failed"
@@ -135,7 +138,7 @@ def format_duration(seconds: float | None) -> str:
     """时长展示：x时x分x秒 / x分x秒。"""
     if seconds is None:
         return "—"
-    total = int(round(seconds))
+    total = round(seconds)
     h, rest = divmod(total, 3600)
     m, s = divmod(rest, 60)
     return f"{h}时{m:02d}分{s:02d}秒" if h else f"{m}分{s:02d}秒"

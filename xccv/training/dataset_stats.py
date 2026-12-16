@@ -91,7 +91,7 @@ def collect_stats(task: TaskType | str, dataset_dir: Path) -> DatasetStats:
         return stats
 
     if task is TaskType.ANOMALY:
-        # A1/异常检测数据集 = OK/NG 子目录纯图（无标注），
+        # 需求：异常检测数据集 = OK/NG 子目录纯图（无标注），
         # 与 run_health_check 的 is_anomaly 分支同口径走分类式扫描；
         # trainer_thread 依赖 n_images/classes 判空，缺此分支 UI 训练链
         # 会对合法数据报"数据集中没有图片"。

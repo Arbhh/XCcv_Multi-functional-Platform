@@ -58,7 +58,7 @@ class QuickPanelMixin:
             for op, prob in self.augment_prob_spins.items():
                 if self.augment_controls[op][0].isChecked():
                     prob.setValue(max(prob.value(), float(value)))
-    # ================= Quick/专家双轨（v0.5 UI 升级期3，D4）=================
+    # ================= Quick / 专家双轨配置 =================
     def _on_mode_quick(self):
         self._set_param_mode(True)
     def _on_mode_expert(self):

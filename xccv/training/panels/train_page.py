@@ -5,7 +5,6 @@
 （逐行搬运）；组合根 ProjectWindow 经 mixin 继承装配。
 """
 
-import os
 import time
 from datetime import datetime
 from pathlib import Path
@@ -32,6 +31,7 @@ from PyQt5.QtWidgets import (
 
 from ...gui_utils import auto_cleanup_thread
 from ...i18n import tr
+from ...platform_win import open_path
 from ...ui_style import bind_style, token
 from ..charts import ConfusionMatrixCanvas
 from ..data_health import LEVEL_WARN
@@ -502,7 +502,7 @@ class TrainPageMixin:
     def _open_output_dir(self):
         run = self._selected_run_dir or self._run_dir
         if run is not None and Path(run).exists():
-            os.startfile(str(run))
+            open_path(str(run))
 
 
 # ---- Cython 编译态槽包装：mixin 方法经继承进入窗口类，编译态同样需要

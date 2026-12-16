@@ -71,6 +71,6 @@ class TrainThread(QThread):
             training_done_log(self.project, self.run_dir, self._t0)
             self.train_finished.emit(True, "", metrics)
         except Exception as e:  # 任何失败都要把原因带回界面
-            log.error("训练失败: %s: %s", type(e).__name__, e, exc_info=True)
+            log.exception("训练失败: %s: %s", type(e).__name__, e)
             self.train_finished.emit(False, f"{type(e).__name__}: {e}", {})
 

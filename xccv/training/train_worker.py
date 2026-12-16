@@ -79,6 +79,7 @@ def main(argv=None) -> int:
                 if line.strip().lower() == "stop":
                     stop_flag.set()
                     return
+            stop_flag.set()   # stdin EOF：父进程退出，按停止请求收尾
         except Exception as exc:  # noqa: BLE001  stdin 异常不影响训练本体（父进程仍有强杀兜底）
             log.debug("stdin 监视线程退出: %s", exc)
 
@@ -100,11 +101,13 @@ def main(argv=None) -> int:
             ok = k32.PeekNamedPipe(handle, buf, 4096, ctypes.byref(got),
                                    ctypes.byref(avail), None)
             if not ok:
-                return          # 管道断开（父侧收尾/强杀兜底路径）
+                stop_flag.set()  # 管道断开（父进程退出）→ 按停止请求收尾
+                return
             if avail.value:
                 chunk = os.read(sys.stdin.fileno(),
                                 min(int(avail.value), 4096))
                 if not chunk:
+                    stop_flag.set()
                     return
                 leftover += chunk
                 while b"\n" in leftover:
