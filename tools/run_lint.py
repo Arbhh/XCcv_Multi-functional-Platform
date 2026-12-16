@@ -30,6 +30,7 @@ def current_violations() -> Counter:
         capture_output=True,
         text=True,
         encoding="utf-8",
+        check=False,
     )
     if r.returncode not in (0, 1):
         raise SystemExit(f"ruff 运行失败：{r.stderr[-800:]}")

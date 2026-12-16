@@ -48,7 +48,7 @@ for label, exe, extra in CANDIDATES:
         p = subprocess.run(
             [exe, *extra, "-c", probe_code],
             cwd=str(ROOT), env=env,
-            capture_output=True, text=True, timeout=60)
+            capture_output=True, text=True, timeout=60, check=False)
     except Exception as e:  # noqa: BLE001
         print(f"[不可用] {label}: {exe} -> {type(e).__name__}: {e}")
         continue

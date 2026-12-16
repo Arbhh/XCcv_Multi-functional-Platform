@@ -15,6 +15,7 @@
 运行：PYTHONPATH=仓库根 python tools/icons/generate_icons_v4.py
 """
 
+import itertools
 from pathlib import Path
 
 import qtawesome as qta
@@ -186,7 +187,7 @@ def deco_training(img):
                             fill=(255, 255, 255, alpha))
     pts = [(S * 0.24, S * 0.50), (S * 0.40, S * 0.34),
            (S * 0.55, S * 0.42), (S * 0.74, S * 0.20)]
-    for a, b in zip(pts, pts[1:]):
+    for a, b in itertools.pairwise(pts):
         _line(d, a, b, int(S * 0.035))
     tip = pts[-1]
     ah = S * 0.045

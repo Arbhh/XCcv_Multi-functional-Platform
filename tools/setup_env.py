@@ -264,12 +264,6 @@ def check_host_python() -> None:
     的 python 可能被其他项目的环境占用（读错环境），路径可见即可即时发现。
     """
     print(f"[宿主解释器] {sys.executable}")
-    if sys.version_info < (3,):
-        _fail("Python 版本过旧", [
-            f"当前 {sys.version.split()[0]}，XCcv 需要 Python 3.11 x64",
-            ("请到 https://www.python.org/downloads/ 安装 Python 3.11，"
-             "安装时勾选 Add python.exe to PATH，然后重跑安装器"),
-        ])
     if sys.maxsize <= 2 ** 32:
         _fail("Python 是 32 位", [
             "32 位 Python 无法安装 PyTorch；请安装 64 位（x64）Python 3.11",
@@ -298,8 +292,13 @@ def detect_gpu(runner=None) -> dict | None:
     """
     if runner is None:
         runner = subprocess.run
-        exe = shutil.which("nvidia-smi") or r"C:\Windows\System32\nvidia-smi.exe"
-        if not Path(exe).is_file() and shutil.which("nvidia-smi") is None:
+        root = str(ROOT_DEFAULT)
+        if root not in sys.path:
+            sys.path.insert(0, root)
+        from xccv.platform_win import find_nvidia_smi
+
+        exe = find_nvidia_smi()
+        if not exe:
             return None
     else:
         # 注入替身时跳过本机存在性预检（CI/无 N 卡机器同样可测）
@@ -381,7 +380,7 @@ def _py_version_tuple(py: Path) -> tuple[int, int] | None:
         proc = subprocess.run(
             [str(py), "-c",
              "import sys; print('%d.%d' % sys.version_info[:2])"],
-            capture_output=True, text=True, timeout=60)
+            capture_output=True, text=True, timeout=60, check=False)
     except (OSError, subprocess.SubprocessError):
         return None
     m = re.match(r"(\d+)\.(\d+)", (proc.stdout or "").strip())
@@ -443,7 +442,7 @@ def _run_pip(args: list, proxy_hint: str) -> None:
     print("$ " + " ".join(args))
     pip_log = Path(tempfile.gettempdir()) / "xccv-pip-last.log"
     try:
-        proc = subprocess.run([*args, "--log", str(pip_log)])
+        proc = subprocess.run([*args, "--log", str(pip_log)], check=False)
     except OSError as exc:
         _fail("pip 启动失败", [f"{type(exc).__name__}: {exc}",
                                "请确认虚拟环境未被杀毒软件隔离"])
@@ -560,7 +559,7 @@ def run_env_check(root: Path) -> None:
     """运行 tools/env_check.py 体检（中文明细），并给一行英文结论。"""
     _step("环境体检")
     check = root / "tools" / "env_check.py"
-    proc = subprocess.run([sys.executable, str(check)])
+    proc = subprocess.run([sys.executable, str(check)], check=False)
     if proc.returncode == 0:
         print("Environment check PASSED - double-click run_main bat / "
               "run_main.bat to launch the workbench.")

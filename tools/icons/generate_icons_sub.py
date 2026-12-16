@@ -20,6 +20,7 @@ Lucide/Heroicons 线性风格，与主图标族同底座）。
 运行：PYTHONPATH=仓库根 python tools/icons/generate_icons_sub.py
 """
 
+import itertools
 from pathlib import Path
 
 import qtawesome as qta
@@ -247,7 +248,7 @@ def icon_prune() -> Image.Image:
         coords.append(col)
         for (px, py) in col:
             _dot(d, px, py, S * 0.030, fill=WHITE)
-    for a, b in zip(coords, coords[1:]):
+    for a, b in itertools.pairwise(coords):
         for p1 in a:
             for p2 in b:
                 d.line([p1, p2], fill=(255, 255, 255, 110), width=int(S * 0.006))
@@ -303,7 +304,7 @@ def icon_model_load() -> Image.Image:
               fill=WHITE)
     img.alpha_composite(layer)
     # 「Load」文字
-    g = _glyph("fa5s.plug", S).resize((int(S * 0.001),) * 2)  # 预热字体缓存
+    _glyph("fa5s.plug", S).resize((int(S * 0.001),) * 2)  # 预热字体缓存
     text = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     td = ImageDraw.Draw(text)
     font = _font(int(S * 0.16))

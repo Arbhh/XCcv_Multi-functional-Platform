@@ -294,8 +294,7 @@ def main() -> int:
         try:
             with open(baseline_path, "r", encoding="utf-8") as fh:
                 base = json.load(fh)
-            print("基线对比: 条目 %+.1f%%  文案 %+.1f%%（基线 %s）"
-                  % ((r["entry_rate"] - base["entry_rate"]) * 100,
+            print("基线对比: 条目 {:+.1f}%  文案 {:+.1f}%（基线 {}）".format((r["entry_rate"] - base["entry_rate"]) * 100,
                      (r["wrapped_rate"] - base["wrapped_rate"]) * 100,
                      base.get("date", "")))
         except (OSError, ValueError, KeyError):
@@ -333,20 +332,19 @@ def main() -> int:
     if args.out:
         with open(args.out, "w", encoding="utf-8") as fh:
             fh.write("# i18n AST 对账报告\n\n")
-            fh.write("- tr() 站点键: %d\n- TABLE 键: %d\n" %
-                     (r["tr_sites"], r["table_keys"]))
-            fh.write("- 条目覆盖率: %.1f%%\n" % (r["entry_rate"] * 100))
-            fh.write("- 文案覆盖率: %.1f%%\n" % (r["wrapped_rate"] * 100))
-            fh.write("- A 类 tr() 缺 TABLE 键: %d\n" % sum(r["tr_missing"].values()))
+            fh.write(f"- tr() 站点键: {r['tr_sites']}\n"
+                     f"- TABLE 键: {r['table_keys']}\n")
+            fh.write(f"- 条目覆盖率: {r['entry_rate'] * 100:.1f}%\n")
+            fh.write(f"- 文案覆盖率: {r['wrapped_rate'] * 100:.1f}%\n")
+            fh.write(f"- A 类 tr() 缺 TABLE 键: {sum(r['tr_missing'].values())}\n")
             for k, n in r["tr_missing"].most_common():
-                fh.write("  - A %d %r\n" % (n, k))
-            fh.write("- 未包 tr 的中文裸字面量（唯一串）: %d\n" % len(r["unwrapped"]))
+                fh.write(f"  - A {n} {k!r}\n")
+            fh.write(f"- 未包 tr 的中文裸字面量（唯一串）: {len(r['unwrapped'])}\n")
             for k, n in sorted(r["unwrapped"].items(), key=lambda kv: -kv[1]):
-                fh.write("  - B %d %r @ %s\n" %
-                         (n, k, r["raw_detail"].get(k, "")))
-            fh.write("- C 类 TABLE 未引用键: %d\n" % len(r["unused_keys"]))
+                fh.write(f"  - B {n} {k!r} @ {r['raw_detail'].get(k, '')}\n")
+            fh.write(f"- C 类 TABLE 未引用键: {len(r['unused_keys'])}\n")
             for k in r["unused_keys"]:
-                fh.write("  - C %r\n" % k)
+                fh.write(f"  - C {k!r}\n")
         print("report ->", args.out)
 
     zh_hits = zh_scan_webapp()
