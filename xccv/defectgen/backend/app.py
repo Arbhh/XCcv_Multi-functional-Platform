@@ -65,6 +65,8 @@ try:
 
     WEIGHTS_DIR = str(_XCCV_WEIGHTS_DIR / "sam")
 except Exception:  # 包上下文异常时按源码布局回推引擎权重目录
+    logging.getLogger(__name__).debug(
+        "defectgen weights dir fallback to source layout", exc_info=True)
     WEIGHTS_DIR = os.path.join(os.path.dirname(ROOT), "engine", "weights",
                                "sam")
 IMG_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp")
@@ -236,7 +238,7 @@ def _grabcut(img_bgr: np.ndarray, sel: np.ndarray, iters: int,
                     cv2.GC_INIT_WITH_MASK)
     except cv2.error as e:
         log.warning("GrabCut 失败: %s", e, exc_info=True)
-        notes.append("GrabCut 失败(%s)" % type(e).__name__)
+        notes.append(f"GrabCut 失败({type(e).__name__})")
         return np.zeros((h, w), np.uint8)
     out = ((mask == cv2.GC_FGD) | (mask == cv2.GC_PR_FGD)).astype(np.uint8) * 255
 
@@ -253,7 +255,7 @@ def _grabcut(img_bgr: np.ndarray, sel: np.ndarray, iters: int,
         dist = np.sqrt((((f - med) / mad) ** 2).sum(-1))
         zmap = ((dist > 3.5) & selm).astype(np.uint8) * 255
         zmap = cv2.morphologyEx(zmap, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
-        n, labels, stats, cents = cv2.connectedComponentsWithStats(zmap, 8)
+        n, labels, stats, _cents = cv2.connectedComponentsWithStats(zmap, 8)
         if n > 1:
             big = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
             pts_ij = np.column_stack(np.nonzero(labels == big)).astype(np.float32)  # (y,x)
@@ -261,7 +263,6 @@ def _grabcut(img_bgr: np.ndarray, sel: np.ndarray, iters: int,
             cov = (mu.T @ mu) / len(mu)
             eig = np.sort(np.linalg.eigvalsh(cov))[::-1]
             elong = float(np.sqrt(max(eig[0], 1e-6) / max(eig[1], 1e-6)))
-            frac = float((zmap > 0).sum()) / sel_area
             if 30 < (zmap > 0).sum() < 0.4 * sel_area and elong >= 5.0:
                 cand = cv2.dilate(zmap, np.ones((3, 3), np.uint8))
                 cand = _clean_mask(cand, img_bgr, shrink, feather)
@@ -307,7 +308,7 @@ def _mask_payload_b64(m: np.ndarray) -> str:
 
 
 @app.post("/api/extract")
-async def api_extract(file: UploadFile = File(...),
+async def api_extract(file: UploadFile = File(...),  # noqa: B008 - FastAPI 文件参数声明
                       engine: str = Form("grabcut"),
                       iters: int = Form(4),
                       shape: str = Form("polygon"),
@@ -324,10 +325,10 @@ async def api_extract(file: UploadFile = File(...),
     engine_used, note = engine, ""
     if engine != "grabcut":
         if not _engine_available(engine):
-            hint = ("缺少 %s" % os.path.join(
+            hint = ("缺少 {}".format(os.path.join(
                 WEIGHTS_DIR, "FastSAM-s.pt" if engine == "fastsam"
-                else "mobile_sam.pt"))
-            note = "%s 未部署（%s），已回退 GrabCut" % (engine.upper(), hint)
+                else "mobile_sam.pt")))
+            note = "{} 未部署（{}），已回退 GrabCut".format(engine.upper(), hint)  # noqa: UP032 - 单字面量保持 i18n 统计
             engine_used = "grabcut"
         else:
             try:
@@ -343,8 +344,7 @@ async def api_extract(file: UploadFile = File(...),
             except Exception as e:  # 权重加载/推理失败 → 降级
                 log.warning("%s 推理失败，回退 GrabCut: %s", engine.upper(), e,
                             exc_info=True)
-                note = "%s 推理失败（%s），已回退 GrabCut" % (
-                    engine.upper(), type(e).__name__)
+                note = "{} 推理失败（{}），已回退 GrabCut".format(engine.upper(), type(e).__name__)  # noqa: UP032 - 单字面量保持 i18n 统计
                 engine_used = "grabcut"
     m = _grabcut(img, sel, iters, shrink, feather, notes)
     ys, xs = np.where(m > 0)
@@ -574,7 +574,7 @@ async def api_scene_preview(req: ScenePreviewReq):
             raise HTTPException(400, "rgba 尺寸与数据不匹配")
         rgba = np.frombuffer(base64.b64decode(it.rgba_raw_b64), np.uint8).reshape(
             it.h, it.w, 4)[:, :, [2, 1, 0, 3]]              # RGBA → BGRA
-        aid = "i%d" % i
+        aid = f"i{i}"
         assets[aid] = np.ascontiguousarray(rgba)
         inst = dict(it.instance)
         inst["asset_id"] = aid
@@ -676,7 +676,7 @@ async def api_composite(req: CompositeReq):
     data, ext, media = encode_image(out, req.format, req.quality)
     name = (req.filename or "composite") + ext
     return Response(data, media_type=media,
-                    headers={"Content-Disposition": 'attachment; filename="%s"' % name,
+                    headers={"Content-Disposition": f'attachment; filename="{name}"',
                              "X-Composite-Notes": json.dumps(notes, ensure_ascii=False)})
 
 
@@ -764,10 +764,10 @@ def _ensure_dir_allowed(d: str) -> Path:
     rp = _resolve_user_dir(d).resolve()
     if not _dir_in_whitelist(rp):
         raise HTTPException(
-            400, "目录不在授权白名单内（platform_data 或已登记的授权目录）: %s；"
-                 "请先通过 POST /api/allow_dir 登记后再发起批量作业" % d)
+            400, f"目录不在授权白名单内（platform_data 或已登记的授权目录）: {d}；"
+                 "请先通过 POST /api/allow_dir 登记后再发起批量作业")
     if not rp.is_dir():
-        raise HTTPException(400, "目录不存在: %s" % d)
+        raise HTTPException(400, f"目录不存在: {d}")
     return rp
 
 
@@ -778,8 +778,8 @@ def _ensure_out_dir_allowed(d: str) -> Path:
     rp = _resolve_user_dir(d).resolve()
     if not _dir_in_whitelist(rp):
         raise HTTPException(
-            400, "输出目录不在授权白名单内（platform_data 或已登记的授权目录）: %s；"
-                 "请先通过 POST /api/allow_dir 登记后再发起批量作业" % d)
+            400, f"输出目录不在授权白名单内（platform_data 或已登记的授权目录）: {d}；"
+                 "请先通过 POST /api/allow_dir 登记后再发起批量作业")
     return rp
 
 
@@ -803,7 +803,7 @@ async def api_allow_dir(req: AllowDirReq):
                  "「登记授权目录」弹窗操作")
     rp = _resolve_user_dir(req.dir).resolve()
     if not rp.is_dir():
-        raise HTTPException(400, "目录不存在: %s" % req.dir)
+        raise HTTPException(400, f"目录不存在: {req.dir}")
     if not _dir_in_whitelist(rp):
         extras = _load_allowed_extras()
         if rp not in extras:
@@ -856,7 +856,7 @@ def _run_batch(job_id: str, req: BatchReq):
             d = req.background["dir"]
             paths = sorted(p for p in glob.glob(os.path.join(d, "*")) if p.lower().endswith(IMG_EXTS))
             if not paths:
-                job["error"] = "背景目录中未找到图像文件: %s" % d
+                job["error"] = f"背景目录中未找到图像文件: {d}"
                 job["done"] = True
                 return
 
@@ -955,8 +955,8 @@ async def api_batch_start(req: BatchReq):
     with _JOBS_LOCK:
         _purge_jobs_locked()
         if sum(1 for v in _JOBS.values() if not v.get("done")) >= MAX_RUNNING_JOBS:
-            raise HTTPException(429, "并发批量作业已达上限 %d，请等待完成或取消现有作业"
-                                % MAX_RUNNING_JOBS)
+            raise HTTPException(429, f"并发批量作业已达上限 {MAX_RUNNING_JOBS}，"
+                                "请等待完成或取消现有作业")
         _JOBS[jid] = {"total": 0, "done_count": 0, "results": [], "done": False,
                       "cancel": False, "cancelled": False, "error": None,
                       "summary": None, "t0": time.time()}
