@@ -32,7 +32,7 @@ class PortTypesTest(unittest.TestCase):
         每种带颜色与中文描述（前后端唯一事实源）。"""
         self.assertEqual(set(PORT_TYPES),
                          {"image", "result", "number"})
-        for key, meta in PORT_TYPES.items():
+        for meta in PORT_TYPES.values():
             self.assertTrue(meta["color"].startswith("#"))
             self.assertTrue(meta["desc"])
 
@@ -183,7 +183,7 @@ class _ExRanged(VisionNode):
     CATEGORY = "逻辑"
     INPUTS = ()
     OUTPUTS = (Port("image", "image", label="图像"),)
-    PARAMS = {"side": ParamSpec("side", "边长", "int", 8, range=(4, 64))}
+    PARAMS: ClassVar[dict] = {"side": ParamSpec("side", "边长", "int", 8, range=(4, 64))}
 
     def run(self, inputs, params, ctx):
         _EXEC_COUNTS["ex_ranged"] = _EXEC_COUNTS.get("ex_ranged", 0) + 1
@@ -522,7 +522,7 @@ class _RgSource(VisionNode):
     CATEGORY = "图像源"
     INPUTS = ()
     OUTPUTS = (Port("image", "image", label="图像"),)
-    PARAMS = {"gray": ParamSpec("gray", "灰度", "bool", False),
+    PARAMS: ClassVar[dict] = {"gray": ParamSpec("gray", "灰度", "bool", False),
               "size": ParamSpec("size", "边长", "int", 32, range=(8, 512))}
 
     def run(self, inputs, params, ctx):
@@ -563,7 +563,7 @@ class RegistryTest(unittest.TestCase):
             class _BadDefault(VisionNode):
                 NAME = "rg_bad_default2"
                 CATEGORY = "逻辑"
-                PARAMS = {"k": ParamSpec("k", "系数", "float", 5.0, range=(0.0, 1.0))}
+                PARAMS: ClassVar[dict] = {"k": ParamSpec("k", "系数", "float", 5.0, range=(0.0, 1.0))}
 
                 def run(self, inputs, params, ctx):
                     return {}
@@ -594,7 +594,7 @@ class NoQtImportTest(unittest.TestCase):
                 "bad=[m for m in sys.modules if m.startswith('PyQt5')]; "
                 "assert not bad, bad; print('NOQT-OK')")
         r = subprocess.run([sys.executable, "-c", code], cwd=repo,
-                           capture_output=True, text=True, timeout=120)
+                           capture_output=True, text=True, timeout=120, check=False)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("NOQT-OK", r.stdout)
 

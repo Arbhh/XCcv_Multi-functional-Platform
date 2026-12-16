@@ -22,6 +22,7 @@ import os
 import time
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -63,7 +64,7 @@ def _pump_until(cond, timeout_ms: int = 15000, step_ms: int = 20):
         try:
             if cond():
                 return True
-        except Exception:
+        except Exception:  # noqa: BLE001, S110 - 探测失败按未命中处理
             pass
     return False
 
@@ -71,7 +72,7 @@ def _pump_until(cond, timeout_ms: int = 15000, step_ms: int = 20):
 class FreezeWatchdogTest(unittest.TestCase):
     def test_freeze_detected_and_recovered(self):
         _app()
-        log_path = Path(os.environ.get("TEMP", "/tmp")) / "xccv_wd_test" / "freeze_watchdog.log"
+        Path(os.environ.get("TEMP", "/tmp")) / "xccv_wd_test" / "freeze_watchdog.log"
         # 用独立日志目录：crash_log_path() 依赖 app_root，这里直接测行为
         import tempfile
 
@@ -350,7 +351,7 @@ class FlowRunGuardTest(unittest.TestCase):
     口径：不构造真实 FlowPage，避免测试进程析构原生崩溃）。
     """
 
-    _LEGACY_FLOW = {"last_node_id": 0, "last_link_id": 0,
+    _LEGACY_FLOW: ClassVar[dict] = {"last_node_id": 0, "last_link_id": 0,
                     "nodes": [], "links": []}   # 无 xccv2/ 节点 → 旧链分支
 
     def test_no_image_selected_skips_model_load(self):

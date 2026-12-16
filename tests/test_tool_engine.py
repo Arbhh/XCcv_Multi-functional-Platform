@@ -72,7 +72,7 @@ class LaunchersContractTest(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         r = subprocess.run(
             [sys.executable, str(root / "run.py"), "--dry-run", "testing"],
-            capture_output=True, text=True, timeout=120)
+            capture_output=True, text=True, timeout=120, check=False)
         self.assertEqual(r.returncode, 0)
         self.assertIn("-m xccv.testing.testing_web_window", r.stdout)
 
@@ -94,7 +94,7 @@ class LaunchersContractTest(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         r = subprocess.run(
             [sys.executable, str(root / "run.py"), "no_such"],
-            capture_output=True, text=True, timeout=120)
+            capture_output=True, text=True, timeout=120, check=False)
         self.assertEqual(r.returncode, 2)
 
 
@@ -359,9 +359,9 @@ class TrtUnavailableErrorTest(unittest.TestCase):
                 raise ModuleNotFoundError("No module named 'tensorrt'")
             return real_import(name, *args, **kwargs)
 
-        with mock.patch("builtins.__import__", side_effect=fake_import):
-            with self.assertRaises(trt_runtime.TrtUnavailableError) as ctx:
-                trt_runtime.TrtEngine(b"\x00" * 16)
+        with mock.patch("builtins.__import__", side_effect=fake_import), \
+                self.assertRaises(trt_runtime.TrtUnavailableError) as ctx:
+            trt_runtime.TrtEngine(b"\x00" * 16)
         msg = str(ctx.exception)
         self.assertIn("TensorRT", msg)
         self.assertIn("GPU", msg)
@@ -374,9 +374,9 @@ class TrtUnavailableErrorTest(unittest.TestCase):
 
         m = YoloModel("yolo11n", "detection", 1, device="cpu", use_pretrained=False)
         err = ModuleNotFoundError("No module named 'tensorrt'")
-        with mock.patch("xccv.engine.models.yolo.YOLO", side_effect=err):
-            with self.assertRaises(TrtUnavailableError):
-                m.load_weights("fake.engine")
+        with mock.patch("xccv.engine.models.yolo.YOLO", side_effect=err), \
+                self.assertRaises(TrtUnavailableError):
+            m.load_weights("fake.engine")
 
     def test_yolo_load_weights_reraises_other_import_errors(self):
         """与 tensorrt 无关的 ModuleNotFoundError 不应被吞掉转译。"""
@@ -384,9 +384,9 @@ class TrtUnavailableErrorTest(unittest.TestCase):
 
         m = YoloModel("yolo11n", "detection", 1, device="cpu", use_pretrained=False)
         err = ModuleNotFoundError("No module named 'something_else'")
-        with mock.patch("xccv.engine.models.yolo.YOLO", side_effect=err):
-            with self.assertRaises(ModuleNotFoundError) as ctx:
-                m.load_weights("fake.pt")
+        with mock.patch("xccv.engine.models.yolo.YOLO", side_effect=err), \
+                self.assertRaises(ModuleNotFoundError) as ctx:
+            m.load_weights("fake.pt")
         self.assertIn("something_else", str(ctx.exception))
 
     def test_model_load_thread_friendly_message(self):
@@ -436,9 +436,9 @@ TypeError 裸弹窗）。此前只拦截 ModuleNotFoundError，漏掉这条路�
         from xccv.engine.models import registry
         from xccv.engine.trt_runtime import TrtUnavailableError
 
-        with mock.patch("torch.cuda.is_available", return_value=False):
-            with self.assertRaises(TrtUnavailableError) as ctx:
-                registry.load_model(Path("不存在也无妨.engine"))
+        with mock.patch("torch.cuda.is_available", return_value=False), \
+                self.assertRaises(TrtUnavailableError) as ctx:
+            registry.load_model(Path("不存在也无妨.engine"))
         self.assertIn("GPU", str(ctx.exception))
         self.assertNotIn("pybind11", str(ctx.exception))
 
@@ -462,16 +462,17 @@ TypeError 裸弹窗）。此前只拦截 ModuleNotFoundError，漏掉这条路�
 
         fake.Logger = _Logger
         fake.Runtime = _runtime
-        with mock.patch.dict(sys.modules, {"tensorrt": fake}),                 mock.patch("torch.cuda.is_available", return_value=True):
-            with self.assertRaises(trt_runtime.TrtUnavailableError):
-                trt_runtime.TrtEngine(b"\x00" * 16)
+        with mock.patch.dict(sys.modules, {"tensorrt": fake}), \
+                mock.patch("torch.cuda.is_available", return_value=True), \
+                self.assertRaises(trt_runtime.TrtUnavailableError):
+            trt_runtime.TrtEngine(b"\x00" * 16)
 
     def test_trt_engine_no_cuda_translated(self):
         from xccv.engine import trt_runtime
 
-        with mock.patch("torch.cuda.is_available", return_value=False):
-            with self.assertRaises(trt_runtime.TrtUnavailableError):
-                trt_runtime.TrtEngine(b"\x00" * 16)
+        with mock.patch("torch.cuda.is_available", return_value=False), \
+                self.assertRaises(trt_runtime.TrtUnavailableError):
+            trt_runtime.TrtEngine(b"\x00" * 16)
 
     @unittest.skipUnless(_REAL_XCS.is_file(), "缺少实测反馈场景的 best.engine")
     def test_real_xcs_user_scenario(self):
@@ -573,7 +574,7 @@ class ComputeMismatchTest(unittest.TestCase):
         """真 TensorRT 下捕获 Logger 可构造并能收日志（ILogger 签名随版本变）。"""
         try:
             import tensorrt as trt
-        except Exception:
+        except Exception:  # noqa: BLE001 - 可选依赖导入探测
             self.skipTest("未安装 tensorrt")
         from xccv.engine.trt_runtime import _make_capture_logger
 
@@ -679,7 +680,7 @@ class SetupEnvTorchSourceTest(unittest.TestCase):
         import setup_env
 
         gpu = {"name": "RTX 5070", "driver": 576, "compute_cap": 120}
-        name, url, _reason = setup_env.select_torch_index(gpu)
+        name, _url, _reason = setup_env.select_torch_index(gpu)
         self.assertEqual(name, "cu128")
 
     def test_source_cu126_for_mid_gpu(self):
@@ -1177,7 +1178,6 @@ class EnsureFamilyWeightsTest(unittest.TestCase):
         self.assertEqual(efw.ensure_dinov2(), ready)
 
     def test_dinov2_find_backbone_discovery(self):
-        efw = self._efw
         import xccv.engine.offline as _offline
         from xccv.engine.models import subspacead
 
@@ -1259,9 +1259,9 @@ class EnsureFamilyWeightsTest(unittest.TestCase):
             calls.append(notify)
             return d
 
-        with mock.patch.object(efw, "ensure_dinov2", _fake_ensure):
-            with self.assertRaises(RuntimeError):
-                inst._ensure_backbone(notify="N")
+        with mock.patch.object(efw, "ensure_dinov2", _fake_ensure), \
+                self.assertRaises(RuntimeError):
+            inst._ensure_backbone(notify="N")
         self.assertEqual(calls, ["N"])
         self.assertEqual(inst._bb_id, str(d))
 

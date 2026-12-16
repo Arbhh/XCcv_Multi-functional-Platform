@@ -269,7 +269,7 @@ class BatchThreadFormatTest(unittest.TestCase):
 
     def test_labelme_output(self):
         with tempfile.TemporaryDirectory() as td:
-            th, p = self._make_thread(Path(td), "labelme")
+            th, _p = self._make_thread(Path(td), "labelme")
             self._run_thread(th)
             out = Path(td) / "out" / "检出结果" / "a.json"
             self.assertTrue(out.is_file())
@@ -388,19 +388,19 @@ class OverlayAllNodesTest(unittest.TestCase):
             ex = Executor(g, ctx)
             results = ex.run()
             # 复刻 FlowPage._run_flow_xcv 的收集逻辑（用同一次运行的 results）
-            all_outs, base = {}, None
+            all_outs, _base = {}, None
             for nid in sorted(results):
                 r = results[nid]
                 if not r.ok:
                     continue
                 for v in r.outputs.values():
                     if isinstance(v, ImageData):
-                        base = v.mat
+                        pass
                     else:
                         all_outs.setdefault(id(v), v)
             vis = overlay_result(img, list(all_outs.values()))
             # blob 的检出框（橙色蒙版）画上去了——框内像素被染色
-            x1, y1, x2, y2 = (int(round(v)) for v in
+            x1, y1, x2, y2 = (round(v) for v in
                               results[2].outputs["result"].boxes[0])
             patch = vis[y1 + 2:y2 - 2, x1 + 2:x2 - 2]
             self.assertGreater(int(patch[..., 2].mean()), 10)  # 橙色 R 通道抬升
@@ -494,7 +494,7 @@ class ComboFirstItemTest(unittest.TestCase):
     def test_refresh_activates_first_item(self):
         from PyQt5.QtWidgets import QApplication, QComboBox
 
-        app = QApplication.instance() or QApplication([])
+        QApplication.instance() or QApplication([])
         from xccv.flow_platform import FlowPage
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -569,7 +569,7 @@ class TestingPlatformFlowModeTest(unittest.TestCase):
             )
             env = dict(os.environ, PYTHONIOENCODING="utf-8")
             r = subprocess.run([sys.executable, "-c", code], capture_output=True,
-                               text=True, encoding="utf-8", timeout=300, env=env)
+                               text=True, encoding="utf-8", timeout=300, env=env, check=False)
             self.assertIn("STATS:", r.stdout, r.stdout + r.stderr[-600:])
             self.assertIn("节点成功", r.stdout)
             self.assertIn("缺陷A", r.stdout)   # 检出名称生效 + 结果列表有条目

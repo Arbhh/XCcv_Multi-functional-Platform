@@ -16,6 +16,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -179,7 +180,7 @@ class XvapSanitizeTest(unittest.TestCase):
         from xccv.engine import flow_package as fp
 
         payload = fp.pack_xvap({"nodes": []}, {"best.pt": b"weights"})
-        flow, models = fp.unpack_xvap(payload)
+        _flow, models = fp.unpack_xvap(payload)
         self.assertEqual(models, {"best.pt": b"weights"})
 
     def test_traversal_members_rejected(self):
@@ -213,13 +214,13 @@ class XvapSanitizeTest(unittest.TestCase):
 
         class _Cfg:
             allow_any_path = True
-            model_dirs = []
+            model_dirs: ClassVar[list] = []
 
         _check_flow_model_paths(flow, lambda p: sec.ensure_path_allowed(p, _Cfg()))
 
         class _CfgStrict:
             allow_any_path = False
-            model_dirs = []
+            model_dirs: ClassVar[list] = []
 
         with self.assertRaises(sec.PathNotAllowed):
             _check_flow_model_paths(
@@ -349,7 +350,7 @@ class _RgSrcList(VisionNode):
     CATEGORY = "图像源"
     INPUTS = ()
     OUTPUTS = (Port("image", "image", label="图像集合"),)
-    PARAMS = {"count": ParamSpec("count", "张数", "int", 1, range=(0, 4))}
+    PARAMS: ClassVar[dict] = {"count": ParamSpec("count", "张数", "int", 1, range=(0, 4))}
 
     def run(self, inputs, params, ctx):
         n = int(params["count"])
@@ -618,9 +619,9 @@ class EntryThreadImportTest(unittest.TestCase):
 
         r = subprocess.run(
             [sys.executable, "-c",
-             "from xccv.gui_utils import install_excepthook; "
-             "install_excepthook('regress'); print('HOOK-OK')"],
-            capture_output=True, text=True, cwd=str(ROOT), timeout=60)
+             ("from xccv.gui_utils import install_excepthook; "
+             "install_excepthook('regress'); print('HOOK-OK')")],
+            capture_output=True, text=True, cwd=str(ROOT), timeout=60, check=False)
         self.assertEqual(r.returncode, 0, r.stderr[-400:])
         self.assertIn("HOOK-OK", r.stdout)
 

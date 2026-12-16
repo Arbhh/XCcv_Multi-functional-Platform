@@ -178,7 +178,7 @@ def _gpu_trt_ready() -> bool:
         from xccv.engine import model_export
 
         return bool(torch.cuda.is_available() and model_export.tensorrt_available())
-    except Exception:
+    except Exception:  # noqa: BLE001 - 环境探测失败按不可用
         return False
 
 
@@ -368,10 +368,10 @@ class PrePruneTest(unittest.TestCase):
 
 
 def _cls_cfg(dataset_dir: Path, out: Path, **kw) -> TrainConfig:
-    base = dict(task=TaskType.CLASSIFICATION, dataset_dir=dataset_dir,
-                output_dir=out, model_name="resnet18", epochs=1,
-                batch_size=2, image_size=32, workers=0,
-                use_pretrained=True, val_ratio=0.25)
+    base = {"task": TaskType.CLASSIFICATION, "dataset_dir": dataset_dir,
+                "output_dir": out, "model_name": "resnet18", "epochs": 1,
+                "batch_size": 2, "image_size": 32, "workers": 0,
+                "use_pretrained": True, "val_ratio": 0.25}
     base.update(kw)
     return TrainConfig(**base)
 

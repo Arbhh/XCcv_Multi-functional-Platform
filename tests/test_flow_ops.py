@@ -29,6 +29,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -132,7 +133,7 @@ class RemovedPortTest(unittest.TestCase):
 
 # ---------------------------------------------------------------- 裁图族
 class CropByDetectionTest(unittest.TestCase):
-    P = {"select": "largest", "index": 0, "margin_pct": 0.0, "square": False,
+    P: ClassVar[dict] = {"select": "largest", "index": 0, "margin_pct": 0.0, "square": False,
          "min_side": 0, "save_dir": "", "name_prefix": "crop"}
 
     def _run(self, det, ctx=None, img=None, **kw):
@@ -201,7 +202,7 @@ class CropByDetectionTest(unittest.TestCase):
 
 
 class GridTileTest(unittest.TestCase):
-    P = {"rows": 2, "cols": 3, "overlap_px": 0, "index": 0, "save_dir": "",
+    P: ClassVar[dict] = {"rows": 2, "cols": 3, "overlap_px": 0, "index": 0, "save_dir": "",
          "name_prefix": "tile"}
 
     def _run(self, ctx=None, **kw):
@@ -247,7 +248,7 @@ class GridTileTest(unittest.TestCase):
 
 # ---------------------------------------------------------------- relabel_map
 class RelabelMapTest(unittest.TestCase):
-    CLASSES = ["scratch", "dirt"]
+    CLASSES: ClassVar[list] = ["scratch", "dirt"]
 
     def _ctx(self):
         ctx = RunContext()
@@ -293,7 +294,7 @@ class RelabelMapTest(unittest.TestCase):
 
 # ---------------------------------------------------------------- 输出与逻辑算子
 class ImageSinkTest(unittest.TestCase):
-    P = {"out_dir": "", "what": "image", "fmt": "png", "quality": 95, "name_suffix": ""}
+    P: ClassVar[dict] = {"out_dir": "", "what": "image", "fmt": "png", "quality": 95, "name_suffix": ""}
 
     def test_save_png_chinese_dir_and_overlay_jpg(self):
         from xccv.engine.io_utils import imread_unicode
@@ -305,7 +306,7 @@ class ImageSinkTest(unittest.TestCase):
             r = out.ImageSink().run({"image": _img()}, dict(self.P, out_dir=str(d)), ctx)
             self.assertEqual(r, {})   # 输出节点无输出端口
             self.assertEqual(imread_unicode(d / "原图.png").shape, (100, 200, 3))
-            r2 = out.ImageSink().run({"image": _img(), "result": _pred()},
+            out.ImageSink().run({"image": _img(), "result": _pred()},
                                      dict(self.P, out_dir=str(d), what="overlay", fmt="jpg",
                                           quality=80, name_suffix="_叠加"), ctx)
             self.assertTrue((d / "原图_叠加.jpg").is_file())
@@ -1407,7 +1408,7 @@ class FilterP4Test(unittest.TestCase):
 class OperatorCountTest(unittest.TestCase):
     # 内置算子清单（对账基准；其它测试模块会向全局注册表追加 ex_* 等测试桩，
     # 故只断言"全集包含内置清单"，不锁全局长度）
-    BUILTINS = {
+    BUILTINS: ClassVar[dict] = {
         # 算子 37: 图像源 2 / 预处理 11 / 定位 5 / 逻辑 4 / AI 6 / 检出过滤 8 / 输出 1
         "image_loader", "detection_source",
         "gaussian_blur", "median_blur", "bilateral_filter", "clahe", "threshold",
@@ -1525,7 +1526,7 @@ class BlobAnalysisTest(unittest.TestCase):
                                          dict(kw, circularity=0.8), CTX())["result"]
         self.assertEqual(n_all, 2)
         self.assertEqual(len(kept.boxes), 1)
-        x1, y1, x2, y2 = kept.boxes[0]
+        x1, _y1, x2, _y2 = kept.boxes[0]
         self.assertLess(abs((x1 + x2) / 2 - 30), 2.0)   # 留下的是圆
 
     def test_invert_finds_dark_blobs(self):
@@ -1681,7 +1682,7 @@ class TemplateMatchTest(unittest.TestCase):
             piece = t
             offx, offy = tw / 2.0, thh / 2.0
             if rotated_angle:
-                diag = int(math.ceil(math.hypot(thh, tw)))
+                diag = math.ceil(math.hypot(thh, tw))
                 m = cv2.getRotationMatrix2D((tw / 2.0, thh / 2.0), rotated_angle, 1.0)
                 m[0, 2] += diag / 2.0 - tw / 2.0
                 m[1, 2] += diag / 2.0 - thh / 2.0

@@ -81,11 +81,11 @@ class CoreMathTest(unittest.TestCase):
         self.assertGreater(max(means), 9.0)
 
     def test_kmeans_k_larger_than_points(self):
-        labels, centers = _kmeans(np.ones((2, 4), dtype=np.float32), 4)
+        _labels, centers = _kmeans(np.ones((2, 4), dtype=np.float32), 4)
         self.assertEqual(centers.shape, (2, 4))   # k 收缩到点数
 
     def test_construct_hypergraph_membership(self):
-        rng = np.random.default_rng(1)
+        np.random.default_rng(1)
         feats = torch.randn(1, 8, 16)
         adj, x_e = _construct_hypergraph(feats, None, 4, 0.9)
         self.assertEqual(tuple(adj.shape), (1, 16, 4))
@@ -129,7 +129,7 @@ class CoreMathTest(unittest.TestCase):
     def test_nearest_neighbors_foreground(self):
         emb = torch.randn(4, 6)
         mem = torch.randn(10, 6)
-        scores, locs = _nearest_neighbors(emb, mem)
+        scores, _locs = _nearest_neighbors(emb, mem)
         self.assertEqual(tuple(scores.shape), (4,))
         # 背景 patch（掩码 0）分数恒 0
         mask = torch.tensor([1, 1, 0, 1], dtype=torch.bool)
@@ -250,7 +250,8 @@ class CifIntegrationTest(unittest.TestCase):
         cls._tmp = tempfile.TemporaryDirectory()
         root = Path(cls._tmp.name)
         ok_dir, ng_dir = root / "OK", root / "NG"
-        ok_dir.mkdir(); ng_dir.mkdir()
+        ok_dir.mkdir()
+        ng_dir.mkdir()
         rng = np.random.default_rng(7)
         for i in range(6):
             cv2.imwrite(str(ok_dir / f"ok_{i}.png"), _texture(rng))
@@ -325,7 +326,8 @@ class CollectStatsAnomalyTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             ok_dir, ng_dir = root / "OK", root / "NG"
-            ok_dir.mkdir(); ng_dir.mkdir()
+            ok_dir.mkdir()
+            ng_dir.mkdir()
             rng = np.random.default_rng(5)
             for i in range(3):
                 cv2.imwrite(str(ok_dir / f"ok_{i}.png"), _texture(rng))
@@ -356,7 +358,6 @@ from xccv.engine.dataset.prepare import prepare
 from xccv.engine.metrics.batch_match import collect_match_stats  # noqa: F401
 from xccv.engine.models.anomaly import (
     AnomalyModel,
-    _z_from_conf,
     image_ap,
     image_auroc,
 )
@@ -529,7 +530,7 @@ class OcrEngineTest(unittest.TestCase):
     def setUpClass(cls):
         cls._tmp = tempfile.TemporaryDirectory()
         root = Path(cls._tmp.name)
-        rng = np.random.default_rng(3)
+        np.random.default_rng(3)
         for i in range(16):                       # 每文本 4 张
             text = _TEXTS[i % len(_TEXTS)]
             arr, pts = _draw_sample(text)

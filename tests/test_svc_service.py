@@ -190,7 +190,9 @@ class ServiceFlowRunTest(unittest.TestCase):
         cls.root = Path(cls._tmp.name)
         img = np.zeros((60, 80, 3), np.uint8)
         cv2.circle(img, (40, 30), 12, 255, -1)
-        from xccv.engine.io_utils import imwrite_unicode; imwrite_unicode(cls.root / "样本.png", img)
+        from xccv.engine.io_utils import imwrite_unicode
+
+        imwrite_unicode(cls.root / "样本.png", img)
         cls.img_bytes = (cls.root / "样本.png").read_bytes()
         cls.flow = {"schema": 3, "nodes": [   # 程序内新建图必须 stamp 当前代数
             {"id": 1, "type": "xccv2/image_loader", "properties": {}},
@@ -763,7 +765,7 @@ class TimingHeaderTest(unittest.TestCase):
         return app, TestClient(app)
 
     def test_header_present_by_default(self):
-        app, c = self._client(ServiceConfig(api_key=_KEY__v06_p10_service))
+        _app, c = self._client(ServiceConfig(api_key=_KEY__v06_p10_service))
         with mock.patch.object(deps, "_LOOPBACK_HOSTS", _LOOPBACK):
             r = c.post("/v1/infer/image?api_key=" + _KEY__v06_p10_service,
                        files={"image": ("a.png", _png_bytes(), "image/png")},
@@ -774,7 +776,7 @@ class TimingHeaderTest(unittest.TestCase):
         self.assertIn("total=", r.headers["X-XCcv-Timing"])
 
     def test_header_absent_when_disabled(self):
-        app, c = self._client(ServiceConfig(api_key=_KEY__v06_p10_service, timing_enabled=False))
+        _app, c = self._client(ServiceConfig(api_key=_KEY__v06_p10_service, timing_enabled=False))
         with mock.patch.object(deps, "_LOOPBACK_HOSTS", _LOOPBACK):
             r = c.post("/v1/infer/image?api_key=" + _KEY__v06_p10_service,
                        files={"image": ("a.png", _png_bytes(), "image/png")},
@@ -823,7 +825,7 @@ class MaxSideTest(unittest.TestCase):
         app = create_app(ServiceConfig(api_key=_KEY__v06_p10_service))
         m = _register(app, _FakeModel())
         big = np.zeros((480, 640, 3), np.uint8)
-        pred, entry = app.state.manager.infer("t-1", big, 0.25, 0.45,
+        pred, _entry = app.state.manager.infer("t-1", big, 0.25, 0.45,
                                               max_side=320)
         self.assertEqual(max(m.last_image_hw), 320, "应降采样到 320")
         x1, _, x2, _ = pred.boxes[0]
@@ -870,16 +872,16 @@ class WsInferTest(unittest.TestCase):
 
     def test_ws_roundtrip_matches_http(self):
         app = create_app(ServiceConfig(api_key=_KEY__v06_p10_service))
-        m = _register(app)
+        _register(app)
         c = TestClient(app)
         png = _png_bytes()
-        with mock.patch.object(deps, "_LOOPBACK_HOSTS", _LOOPBACK):
-            with c.websocket_connect("/v1/ws/infer") as ws:
-                ws.send_text('{"api_key": "%s", "model_id": "t-1"}' % _KEY__v06_p10_service)
-                ack = ws.receive_json()
-                self.assertTrue(ack.get("ok"))
-                ws.send_bytes(png)
-                msg = ws.receive_json()
+        with mock.patch.object(deps, "_LOOPBACK_HOSTS", _LOOPBACK), \
+                c.websocket_connect("/v1/ws/infer") as ws:
+            ws.send_text(f'{{"api_key": "{_KEY__v06_p10_service}", "model_id": "t-1"}}')
+            ack = ws.receive_json()
+            self.assertTrue(ack.get("ok"))
+            ws.send_bytes(png)
+            msg = ws.receive_json()
         self.assertIsNone(msg.get("error"))
         r = c.post("/v1/infer/image", files={"image": ("a.png", png,
                                                        "image/png")},
@@ -894,7 +896,7 @@ class WsInferTest(unittest.TestCase):
         c = TestClient(app)
         with c.websocket_connect("/v1/ws/infer") as ws:
             ws.send_text('{"api_key": "bad"}')
-            with self.assertRaises(Exception):
+            with self.assertRaises(Exception):  # noqa: B017 - 协议层关闭异常类型由服务端决定
                 ws.receive_json()
 
 if __name__ == '__main__':
@@ -925,9 +927,9 @@ from types import SimpleNamespace
 def _hf_cfg(**over):
     from xccv.service.config import ServiceConfig
 
-    base = dict(host="127.0.0.1", port=8601, api_key="v081-key",
-                model_dirs=[], allow_any_path=False, max_loaded_models=2,
-                queue_size=2)
+    base = {"host": "127.0.0.1", "port": 8601, "api_key": "v081-key",
+                "model_dirs": [], "allow_any_path": False, "max_loaded_models": 2,
+                "queue_size": 2}
     base.update(over)
     return ServiceConfig(**base)
 
@@ -1373,7 +1375,7 @@ class DefectgenWhitelistTest(unittest.TestCase):
         import numpy as np
 
         # platform_data 默认根无需登记即可作输出目录（相对路径语义不变）
-        ok, buf = cv2.imencode(".png", np.zeros((4, 4, 3), np.uint8))
+        ok, _buf = cv2.imencode(".png", np.zeros((4, 4, 3), np.uint8))
         assert ok
         r = self.client.post("/api/batch/start", json=self._batch_payload(
             "t081_probe_out",

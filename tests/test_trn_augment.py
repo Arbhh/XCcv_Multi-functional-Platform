@@ -386,7 +386,7 @@ class YoloLabelSyncTest(unittest.TestCase):
 def _samples():
     """合成 labelme 数据集（非方形 96x64）→ 样本清单。"""
     tmp = tempfile.TemporaryDirectory()
-    root, classes = make_labelme_dataset(Path(tmp.name) / "ds", n_images=3,
+    root, _classes = make_labelme_dataset(Path(tmp.name) / "ds", n_images=3,
                                          size=(96, 64), shape_type="polygon",
                                          classes=("cat", "dog"))
     samples, classes2, _ = scan_labelme_dataset(root)

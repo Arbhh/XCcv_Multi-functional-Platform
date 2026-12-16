@@ -18,12 +18,15 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
+
+import itertools
 
 from xccv.engine.dataset.base import TaskType
 from xccv.engine.dataset.tiling import (
@@ -121,7 +124,7 @@ class TilingLogicTest(unittest.TestCase):
         s = _starts(1600, 400, 0.25)  # 步长 300
         self.assertEqual(s[0], 0)
         self.assertEqual(s[-1], 1200)  # 末边覆盖
-        self.assertTrue(all(b > a for a, b in zip(s, s[1:])))
+        self.assertTrue(all(b > a for a, b in itertools.pairwise(s)))
         self.assertEqual(_starts(300, 400, 0.2), [0])  # 整图小于 tile
 
     def test_center_assignment_dedup(self):
@@ -139,9 +142,9 @@ class TilingLogicTest(unittest.TestCase):
 
             class sh:
                 label = "x"
-                points = [[300.0, 10.0], [480.0, 110.0]]
+                points: ClassVar[list] = [[300.0, 10.0], [480.0, 110.0]]
 
-            shapes = [sh]
+            shapes: ClassVar[list] = [sh]
 
         entries = plan_tile_entries([_S()], tile=400, overlap=0.25,
                                     bg_tile_keep=0.0, mix_full_view=0.0)
@@ -163,7 +166,7 @@ class TilingLogicTest(unittest.TestCase):
     def test_bg_keep_and_mix_full(self):
         class _S:
             width, height = 1600, 1200
-            shapes = [_FakeShape("x", [[10.0, 10.0], [30.0, 30.0]])]
+            shapes: ClassVar[list] = [_FakeShape("x", [[10.0, 10.0], [30.0, 30.0]])]
 
         e0 = plan_tile_entries([_S()], tile=400, overlap=0.0, bg_tile_keep=0.0,
                                mix_full_view=0.0, seed=42)
@@ -180,7 +183,7 @@ class TilingLogicTest(unittest.TestCase):
     def test_seeded_deterministic(self):
         class _S:
             width, height = 1000, 800
-            shapes = [_FakeShape("x", [[10.0, 10.0], [30.0, 30.0]])]
+            shapes: ClassVar[list] = [_FakeShape("x", [[10.0, 10.0], [30.0, 30.0]])]
 
         a = plan_tile_entries([_S()], seed=7)
         b = plan_tile_entries([_S()], seed=7)
@@ -202,7 +205,7 @@ class DatasetTiledTest(unittest.TestCase):
         class _Sh:
             label = "sq"
             shape_type = "rectangle"
-            points = [[100.0, 100.0], [200.0, 200.0]]
+            points: ClassVar[list] = [[100.0, 100.0], [200.0, 200.0]]
 
             def bbox(self):
                 return (100.0, 100.0, 200.0, 200.0)
@@ -258,7 +261,7 @@ class DatasetTiledTest(unittest.TestCase):
             class _Sh:
                 label = "sq"
                 shape_type = "rectangle"
-                points = [[350.0, 150.0], [550.0, 400.0]]
+                points: ClassVar[list] = [[350.0, 150.0], [550.0, 400.0]]
 
                 def bbox(self):
                     return (350.0, 150.0, 550.0, 400.0)

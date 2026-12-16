@@ -59,7 +59,7 @@ class ThemeTokenTest(unittest.TestCase):
     def test_version_bumped(self):
         import xccv
 
-        self.assertEqual(xccv.__version__, "0.8.8")
+        self.assertEqual(xccv.__version__, "0.8.9")
 
     def test_launcher_has_deploy_family(self):
         from xccv.launcher import PLATFORMS
@@ -2002,7 +2002,7 @@ class PreflightWiringTest(_TempEnv):
         pw = self._window()
         pw.augment_controls["resize"][0].setChecked(False)
         pw._apply_preflight_value("resize", (512, 384))
-        check, spins = pw.augment_controls["resize"]
+        check, _spins = pw.augment_controls["resize"]
         self.assertTrue(check.isChecked())
         self.assertEqual(pw._current_resize(), (512, 384))
 

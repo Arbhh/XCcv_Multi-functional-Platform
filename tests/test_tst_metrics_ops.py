@@ -21,6 +21,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 import numpy as np
 
@@ -347,7 +348,7 @@ class CollectMatchStatsTest(unittest.TestCase):
 
 class ThresholdMetricsTest(unittest.TestCase):
 
-    _stats = {"gt_available": True, "gt_total": 4, "n_ok_images": 2,
+    _stats: ClassVar[dict] = {"gt_available": True, "gt_total": 4, "n_ok_images": 2,
               "green": [0.9, 0.7, 0.5], "red_defect": [0.6, 0.2],
               "red_ok": [0.8, 0.1]}
 
@@ -832,8 +833,8 @@ from xccv.training.scale_guard import scale_issue, scale_issue_text
 
 def _hist(losses, metric=None, metric_key="map_loose"):
     out = []
-    for i, l in enumerate(losses):
-        e = {"epoch": i + 1, "train_loss": l}
+    for i, loss in enumerate(losses):
+        e = {"epoch": i + 1, "train_loss": loss}
         if metric and i < len(metric):
             e[metric_key] = metric[i]
         out.append(e)
@@ -956,7 +957,7 @@ class GrayModeTest(unittest.TestCase):
 
             s = Sample(image_path=p, width=32, height=32)
             ds = RcnnDataset([s], ["d"], "detection", train=False, grayscale=True)
-            img, target = ds[0]
+            img, _target = ds[0]
             self.assertEqual(tuple(img.shape), (3, 32, 32))
 
 
@@ -1205,7 +1206,7 @@ class IgnoreHelperTest(unittest.TestCase):
         boxes = [[110, 110, 160, 160], [10, 10, 60, 60],
                  [60, 60, 110, 110]]   # 与区域仅 10×10 交（4%），保留
         labels = ["a", "b", "c"]
-        kb, kl = suppress_boxes(boxes, labels, regions)
+        _kb, kl = suppress_boxes(boxes, labels, regions)
         self.assertEqual(kl, ["b", "c"])
 
 
@@ -1237,7 +1238,7 @@ class PrepareFilterTest(unittest.TestCase):
 
     def test_prepare_drops_overlapping_gt(self):
         with tempfile.TemporaryDirectory() as td:
-            d, cases = _mk_sample_dataset(Path(td))
+            d, _cases = _mk_sample_dataset(Path(td))
             data = prepare(TaskType.DETECTION, "yolo", d, val_ratio=0.0)
             self.assertEqual(data.classes, ["黑点"])
             self.assertEqual(data.ignore_regions, 3)

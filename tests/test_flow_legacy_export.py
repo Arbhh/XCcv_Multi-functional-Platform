@@ -250,9 +250,9 @@ class LoggingCaptureTest(unittest.TestCase):
     def test_legacy_chain_error_names_operator(self):
         """传统算子错误日志必须带 op 名（精确定位到算子）。"""
         bad = {"nodes": [{"op": "confidence", "params": {"min": "abc"}}]}
-        with self.assertLogs("xccv.engine.flow.legacy", level="ERROR") as cm:
-            with self.assertRaises(Exception):
-                df.apply_flow(_pred(), (120, 100), bad)
+        with self.assertLogs("xccv.engine.flow.legacy", level="ERROR") as cm, \
+                self.assertRaises(Exception):  # noqa: B017 - 校验层异常类型由内部决定
+            df.apply_flow(_pred(), (120, 100), bad)
         self.assertTrue(any("confidence" in m for m in cm.output))
 
 # == 来源模块：test_flow_and_export ==
@@ -327,7 +327,7 @@ class FlowFilterTest(unittest.TestCase):
         flow = {"nodes": [{"op": "class_filter", "params": {"keep": "流纹"}}]}
         out, _ = df.apply_flow(_pred__flow_and_export(), (320, 60), flow, classes=["划伤", "流纹"])
         self.assertEqual(len(out.boxes), 3)
-        self.assertTrue(all(l == 1 for l in out.labels))
+        self.assertTrue(all(lab == 1 for lab in out.labels))
 
     def test_save_load_roundtrip(self):
         with tempfile.TemporaryDirectory() as td:

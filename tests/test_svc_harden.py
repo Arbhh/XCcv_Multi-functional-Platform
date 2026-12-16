@@ -254,7 +254,7 @@ class WsHardeningTest(unittest.TestCase):
     def test_oversize_frame_closed_1009(self):
         c = self._connect(_cfg, ws_max_frame_mb=0.001)
         with c.websocket_connect("/v1/ws/infer") as ws:
-            ws.send_text('{"api_key": "%s", "model_id": "t-1"}' % _KEY)
+            ws.send_text(f'{{"api_key": "{_KEY}", "model_id": "t-1"}}')
             self.assertTrue(ws.receive_json().get("ok"))
             ws.send_bytes(b"x" * 4096)
             denial = ws.receive_json()
@@ -267,7 +267,7 @@ class WsHardeningTest(unittest.TestCase):
     def test_rate_limit_closed_1013(self):
         c = self._connect(_cfg, ws_rate_limit=2)
         with c.websocket_connect("/v1/ws/infer") as ws:
-            ws.send_text('{"api_key": "%s", "model_id": "t-1"}' % _KEY)
+            ws.send_text(f'{{"api_key": "{_KEY}", "model_id": "t-1"}}')
             self.assertTrue(ws.receive_json().get("ok"))
             for _ in range(2):   # 前两帧走正常路径（假图失败也计数入窗）
                 ws.send_bytes(b"not-an-image")
@@ -283,7 +283,7 @@ class WsHardeningTest(unittest.TestCase):
     def test_unlimited_when_zero(self):
         c = self._connect(_cfg, ws_rate_limit=0, ws_max_frame_mb=0)
         with c.websocket_connect("/v1/ws/infer") as ws:
-            ws.send_text('{"api_key": "%s", "model_id": "t-1"}' % _KEY)
+            ws.send_text(f'{{"api_key": "{_KEY}", "model_id": "t-1"}}')
             self.assertTrue(ws.receive_json().get("ok"))
             # 无上限：不因体积断连（解码失败仅回错误帧）
             ws.send_bytes(b"x" * 8192)
@@ -291,9 +291,10 @@ class WsHardeningTest(unittest.TestCase):
 
 
 class ConfigAclTest(unittest.TestCase):
-    """密钥落盘文件 ACL 收紧：Windows 生效，其它平台安全跳过。"""
+    """密钥落盘文件权限收紧：Windows 走 icacls，POSIX 降级 chmod 0600。"""
 
     def test_tighten_best_effort(self):
+        import stat
         import tempfile
 
         p = Path(tempfile.gettempdir()) / "xccv_acl_probe.json"
@@ -303,6 +304,9 @@ class ConfigAclTest(unittest.TestCase):
             if os.name == "nt":
                 self.assertTrue(ok)
                 self.assertEqual(p.read_text(encoding="utf-8"), '{"k": "v"}')
+            elif os.name == "posix":
+                self.assertTrue(ok)
+                self.assertEqual(stat.S_IMODE(p.stat().st_mode), 0o600)
             else:
                 self.assertFalse(ok)
         finally:

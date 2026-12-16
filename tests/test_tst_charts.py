@@ -624,13 +624,13 @@ class TrImportLockTest(unittest.TestCase):
         if not script.is_file() or not report.is_file():
             self.skipTest("audit script/report not present")
         r = subprocess.run([sys.executable, str(script)], capture_output=True,
-                           text=True, encoding="utf-8", errors="replace")
+                           text=True, encoding="utf-8", errors="replace", check=False)
         text = report.read_text(encoding="utf-8")
         offenders = [ln for ln in text.splitlines() if ln.strip()
                      and "converters.py" not in ln]
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual(offenders, [],
-                         "tr 漏导入雷点：%s" % "; ".join(offenders[:5]))
+                         "tr 漏导入雷点：{}".format("; ".join(offenders[:5])))
 
 if __name__ == '__main__':
     unittest.main()

@@ -18,6 +18,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -753,7 +754,7 @@ class I18nHealthTextTest(unittest.TestCase):
             multiply_factor = 1
             p2_head = False
             tiling = False
-            augment_ops = {"resize": {"width": 640, "height": 640}}
+            augment_ops: ClassVar[dict] = {"resize": {"width": 640, "height": 640}}
 
         from xccv.training.preflight import DatasetFacts
 
@@ -1129,7 +1130,7 @@ class InferLogTest(unittest.TestCase):
         imwrite_unicode(str(img_path), np.zeros((30, 40, 3), np.uint8))
 
         class _FakeModel:
-            classes = ["a"]
+            classes: ClassVar[list] = ["a"]
             task = "detection"
 
             def predict(self, image, conf=0.25, iou=0.45):
