@@ -18,4 +18,4 @@ _vc_preload()
 # __init__ 完成接线，无需各自 import 应用壳层。
 from . import app_paths as _app_paths_wire  # noqa: F401
 
-__version__ = "0.8.8"
+__version__ = "0.8.9"
