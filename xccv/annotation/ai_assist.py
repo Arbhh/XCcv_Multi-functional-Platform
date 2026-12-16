@@ -66,7 +66,8 @@ def _backend_mode() -> str:
         return "direct"
     try:
         from ..app_paths import engine_python
-    except Exception:  # noqa: BLE001  独立测试环境无应用层时按 direct 降级
+    except Exception:  # 独立测试环境无应用层时按 direct 降级
+        log.debug("app_paths unavailable, direct inference mode", exc_info=True)
         return "direct"
     return "worker" if engine_python() else "direct"
 
@@ -294,7 +295,8 @@ def _predictor_for(weights: str, cache_key: str | None = None):
             import torch
 
             use_half = torch.cuda.is_available()
-        except Exception:  # noqa: BLE001
+        except Exception:
+            log.debug("torch unavailable for half precision check", exc_info=True)
             use_half = False
     key = (cache_key or weights) + "@" + (dev or "auto") + \
         ("#fp16" if use_half else "")
@@ -310,8 +312,8 @@ def _predictor_for(weights: str, cache_key: str | None = None):
     # Model.get_predictor / 预测器构建：走一次空推理会浪费编码——直接手工装配
     task_map = model.task_map   # 实例 property（类上是 property 对象）
     pred_cls = task_map["segment"]["predictor"]
-    ov = dict(model=weights, mode="predict", task="segment",
-              conf=0.25, imgsz=1024, verbose=False)
+    ov = {"model": weights, "mode": "predict", "task": "segment",
+              "conf": 0.25, "imgsz": 1024, "verbose": False}
     if dev:
         ov["device"] = dev
     if use_half:
@@ -598,7 +600,7 @@ class _UltralyticsSam:
                                 if _alt:
                                     cbest = min(_alt)[1]
                         cm = cmasks[cbest]
-                        cys, cxs = np.nonzero(cm)
+                        _cys, cxs = np.nonzero(cm)
                         if len(cxs):
                             # 采用判据：窗内结果包含
                             # 首锚点 且 面积显著小于全图掩膜（<50%）→

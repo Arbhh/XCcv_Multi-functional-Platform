@@ -165,12 +165,12 @@ class AutoAnnotateDialog(QDialog):
             save_prefs({"aa_model": model_path, "aa_folder": folder})
         except Exception:
             log.warning("自动标注偏好保存失败", exc_info=True)
-        self._thread = _AnnotateThread(dict(
-            runner=auto_annotate.annotate_runner(),
-            model_path=model_path, folder=folder,
-            conf=float(self.conf_spin.value()), iou=float(self.iou_spin.value()),
-            skip_annotated=self.skip_check.isChecked(),
-            eps_ratio=float(self.eps_spin.value())))
+        self._thread = _AnnotateThread({
+            "runner": auto_annotate.annotate_runner(),
+            "model_path": model_path, "folder": folder,
+            "conf": float(self.conf_spin.value()), "iou": float(self.iou_spin.value()),
+            "skip_annotated": self.skip_check.isChecked(),
+            "eps_ratio": float(self.eps_spin.value())})
         self._thread.progress.connect(self._on_progress)
         self._thread.finished_ok.connect(self._on_done)
         self._thread.failed.connect(self._on_failed)
