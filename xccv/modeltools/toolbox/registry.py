@@ -50,7 +50,7 @@ def search(query: str) -> list:
         return all_tools()
     out = []
     for spec in _REGISTERED:
-        hay = " ".join([spec.title, spec.desc, spec.keywords]).lower()
+        hay = f"{spec.title} {spec.desc} {spec.keywords}".lower()
         if all(tok in hay for tok in q.split()):
             out.append(spec)
     return out
