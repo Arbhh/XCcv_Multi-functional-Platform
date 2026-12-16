@@ -42,7 +42,7 @@ transformers==5.23.0
 
 # 模型工具（结构化剪枝 / TensorRT 导出的 ONNX 中间产物）
 torch-pruning==1.6.1
-onnx==1.22.0
+onnx==1.23.2
 
 # 任务托管（剪枝子进程水位监视 / 内存看门狗）
 psutil==7.2.2
