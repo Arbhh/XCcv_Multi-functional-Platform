@@ -7,13 +7,11 @@
 XCcv is a fully open-source, **offline desktop** multi-functional deep learning vision
 platform for industrial vision scenarios. It covers the complete pipeline of
 **data annotation → model training → testing & evaluation → deployment inference service**,
-plus **model tools** (structured pruning / TensorRT / OpenVINO acceleration), a **flowchart
+plus **model tools** (structured pruning / TensorRT / OpenVINO / ONNX export), a **flowchart
 orchestrator** (59 built-in operators) and a **defect sample synthesis** tool.
-A first-time user can take a vision model from raw data to trained weights — and to a
-production inference service — entirely through the desktop UI, running fully offline so
-data never leaves the local network.
-The UI supports **one-click Chinese / English switching**, applied across the
-whole platform.
+From raw data to trained weights and a production inference service, everything is done
+through the desktop UI, running fully offline so data never leaves the local network.
+The UI supports **Chinese / English switching**, applied across the whole platform.
 
 ![XCcv main window (AI platform)](docs/images/main.png)
 
@@ -29,7 +27,7 @@ whole platform.
 | Training | Project-based management; **5 task types, 14 built-in models** (classification / detection / segmentation / unsupervised and few-shot anomaly detection PatchCore, CIF, SubspaceAD / OCR CRNN, incl. ResNet / MobileNetV3 / YOLO11 / Faster R-CNN / Mask R-CNN); quick-config and expert-mode dual-track parameters; industrial optimizations (CBAM/ECA, DCNv2, Focal-family losses); training accelerations (frozen backbone, AMP, TF32, early stop, grayscale, deterministic runs); P2 small-object head, negative-sample training, tiled training; per-class metrics table, data grid, split donut chart redrawn live with parameters, real-time preview of all augmentation operators, loss diagnosis, run manifest, data health check, multi-run comparison |
 | Testing | Single-image / batch inference; live confidence and IOU threshold tuning; class filtering; 4K tiled inference; unified JSON / labelme / COCO export; **Standard / Project Review dual pages** (evaluated images group into Correct / Missed / Over-kill, unevaluated production images group into OK / NG; dimension-threshold dragging with sweep curves in the same semantics); review reflow; model A/B comparison (cached results + overall verdict bar); latency / VRAM statistics; score semantics follow the model declaration (confidence / probability / image score z) |
 | Deployment | **HTTP inference service** (FastAPI): load models/flows as resident APIs, single-frame & batch inference, overlay rendering, WebSocket binary-frame streaming, per-stage timing (`X-XCcv-Timing` header); API-key auth, concurrency gating, model path whitelist, self-hosted offline Swagger docs; a **Model Loading** window and a **C# Test** demo (`service/csharp` single-file SDK + WinForms demo, compiled with the system csc); one-click consistency check (local inference vs service inference, box-by-box) |
-| Model Tools | **Structured channel pruning** (Torch-Pruning DepGraph; pre-training pruning for transfer learning / post-training pruning, isolated subprocess with RAM watchdog and emergency stop); **TensorRT engine export** (YOLO via the native ultralytics path; classification via in-memory ONNX→TRT; Mask R-CNN feature-segment acceleration with cross-GPU compute-capability precheck and friendly fallback); **OpenVINO model export** (`.ovir`, export & inference on CPU alone; same tiers as the TensorRT track: classification / YOLO / Mask R-CNN feature-segment acceleration) |
+| Model Tools | **Structured channel pruning** (Torch-Pruning DepGraph; pre-training pruning for transfer learning / post-training pruning, isolated subprocess with RAM watchdog and emergency stop); **TensorRT engine export** (YOLO via the native ultralytics path; classification via in-memory ONNX→TRT; Mask R-CNN feature-segment acceleration with cross-GPU compute-capability precheck and friendly fallback); **OpenVINO model export** (`.ovir`, export & inference on CPU alone; same tiers as the TensorRT track: classification / YOLO / Mask R-CNN feature-segment acceleration); **ONNX model export** (`.onnx`, export on CPU; classification and YOLO detection models embed self-describing metadata so loading needs no extra plugin) |
 | Flowchart | A standalone module at the same level as the AI platform: **59 built-in AI & common operators** (model inference / classic vision operators: blob analysis, template matching, find line/circle, measurement / detection filtering / crop & merge / logic verdict / external-operator plugin backend / output); drag-and-drop web canvas, node library split into "AI operators / Classic operators"; run preview, save JSON, pack / unpack `.xvap`, batch runs; 9 templates (AI filter, cascade crop-merge, detection→segmentation cascade, template-match prefilter, etc.) |
 | Defect Sample Synthesis | Blends defect patches onto good-part images with Poisson fusion to expand scarce defect samples (separate process with an embedded web UI) |
 | UI Language | **One-click Chinese / English switching**: choose in the workbench "Settings" dialog; the whole platform switches automatically; resident UI texts and frequent messages are translated |
@@ -45,7 +43,7 @@ whole platform.
 
 - Windows 10 / 11 (x64)
 - Python 3.11 (a dedicated virtual environment is recommended)
-- GPU: optional. An NVIDIA GPU greatly speeds up training and inference; CPU also works
+- GPU: optional. An NVIDIA GPU speeds up training and inference; CPU also works
   (small models recommended)
 - Disk: dependencies (PyTorch etc.) need about 6–8 GB
 - Optional: TensorRT runtime (needed for `.engine` export/inference). Export runs in the
@@ -249,7 +247,7 @@ XCcv-Multi-functional-Platform/
 │   ├── webapp/            #   Frontend source (React + TS + Vite; dist/ hosted by the shell)
 │   └── assets/            #   Icons
 ├── labelme/               # vendored labelme 5.8.1 (GPLv3; modifications in MODIFICATIONS.md)
-├── tests/                 # 53 domain test modules + tests/modules behavior locks
+├── tests/                 # 58 domain test modules + tests/modules behavior locks
 ├── scripts/               # Per-platform launch scripts (repo-root auto-backtracking) + run_tools.py
 ├── tools/                 # Installer / weight downloader / env check / doc reconcile / test runner
 ├── docs/                  # Quick start / FAQ / user guide / images
