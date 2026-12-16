@@ -25,15 +25,21 @@ def _owner(net: nn.Module, name: str) -> tuple[nn.Module, str]:
     parts = name.split(".")
     parent = net
     for p in parts[:-1]:
-        parent = parent._modules[p]
+        child = parent._modules.get(p)
+        if child is None:
+            raise KeyError(f"module not found: {name}")
+        parent = child
     return parent, parts[-1]
 
 
 def _rebuild_conv(module: nn.Conv2d, w) -> nn.Conv2d:
+    ks, st, dl = module.kernel_size, module.stride, module.dilation
+    pad = module.padding
+    pad_arg = pad if isinstance(pad, str) else (int(pad[0]), int(pad[1]))
     return nn.Conv2d(
-        int(w.shape[1]), int(w.shape[0]), module.kernel_size,
-        stride=module.stride, padding=module.padding,
-        dilation=module.dilation, groups=module.groups,
+        int(w.shape[1]), int(w.shape[0]), (int(ks[0]), int(ks[1])),
+        stride=(int(st[0]), int(st[1])), padding=pad_arg,
+        dilation=(int(dl[0]), int(dl[1])), groups=module.groups,
         bias=module.bias is not None, padding_mode=module.padding_mode)
 
 
@@ -57,7 +63,7 @@ def transplant_state_dict(net: nn.Module, state_dict: dict) -> nn.Module:
         w = state_dict.get(f"{name}.weight")
         if w is None or not isinstance(w, torch.Tensor) or w.dim() == 0:
             continue
-        new = None
+        new: nn.Module | None = None
         if isinstance(module, nn.Conv2d) and tuple(w.shape) != tuple(module.weight.shape):
             new = _rebuild_conv(module, w)
         elif isinstance(module, nn.BatchNorm2d) and tuple(w.shape) != tuple(module.weight.shape):

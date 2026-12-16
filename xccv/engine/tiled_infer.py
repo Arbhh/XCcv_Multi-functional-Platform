@@ -13,19 +13,26 @@
 - 纯 numpy/CPU 逻辑，功能级验证用桩模型（不依赖真实权重）。
 """
 
+import logging
+
 import numpy as np
 
+from .dataset.tiling import _starts
 from .models.prediction import Prediction
 
+log = logging.getLogger(__name__)
 
-def _starts(total: int, tile: int, step: int) -> list:
-    """滑动窗起点序列（保证覆盖到末边：最后一块贴边）。"""
-    if total <= tile:
-        return [0]
-    s = list(range(0, total - tile + 1, step))
-    if s[-1] != total - tile:
-        s.append(total - tile)
-    return s
+TILED_TASKS = ("detection",)
+
+
+def _task_value(task) -> str:
+    """Normalize TaskType/enum/str task value."""
+    return str(getattr(task, "value", task) or "")
+
+
+def supports_tiled(task) -> bool:
+    """Whether tiled inference is allowed for the given task."""
+    return _task_value(task) in TILED_TASKS
 
 
 def _nms_merge(boxes, labels, scores, iou_thr: float) -> list:
@@ -68,9 +75,8 @@ def tiled_predict(model, image: np.ndarray, tile: int = 640,
     h, w = image.shape[:2]
     if h <= tile and w <= tile:
         return model.predict(image, conf=conf, iou=iou)
-    step = max(1, int(round(tile * (1.0 - overlap))))
-    ys = _starts(h, tile, step)
-    xs = _starts(w, tile, step)
+    ys = _starts(h, tile, overlap)
+    xs = _starts(w, tile, overlap)
     boxes: list = []
     labels: list = []
     scores: list = []
@@ -91,4 +97,80 @@ def tiled_predict(model, image: np.ndarray, tile: int = 640,
         scores=[round(scores[i], 4) for i in keep],
         boxes=[[round(v, 2) for v in boxes[i]] for i in keep],
     )
+
+
+def _hw(value) -> tuple[int, int]:
+    shape = getattr(value, "shape", value)
+    return int(shape[0]), int(shape[1])
+
+
+def restore_prediction(pred, orig_hw, scaled_hw) -> Prediction:
+    """Map a prediction made on a downscaled image back to original coords."""
+    oh, ow = _hw(orig_hw)
+    sh, sw = _hw(scaled_hw)
+    if (oh, ow) == (sh, sw):
+        return pred
+    fx, fy = ow / float(sw), oh / float(sh)
+    boxes = getattr(pred, "boxes", None)
+    if boxes is not None and len(boxes):
+        b = np.asarray(boxes, dtype=float).reshape(-1, 4)
+        b[:, [0, 2]] *= fx
+        b[:, [1, 3]] *= fy
+        boxes = b.tolist()
+    else:
+        boxes = []
+    masks = getattr(pred, "masks", None)
+    if masks is not None and len(masks):
+        import cv2
+
+        masks = [cv2.resize(np.asarray(m, np.uint8), (ow, oh),
+                            interpolation=cv2.INTER_NEAREST) > 0
+                 for m in masks]
+    return Prediction(labels=list(getattr(pred, "labels", None) or []),
+                      scores=list(getattr(pred, "scores", None) or []),
+                      boxes=boxes, masks=masks,
+                      probs=getattr(pred, "probs", None),
+                      texts=getattr(pred, "texts", None))
+
+
+def _downscale(image: np.ndarray, side: int):
+    if not side:
+        return None
+    h, w = image.shape[:2]
+    if max(h, w) <= side:
+        return None
+    import cv2
+
+    scale = side / float(max(h, w))
+    nw = max(1, round(w * scale))
+    nh = max(1, round(h * scale))
+    return cv2.resize(image, (nw, nh), interpolation=cv2.INTER_AREA)
+
+
+def run_inference(model, image: np.ndarray, *, task, conf: float = 0.25,
+                  iou: float = 0.20, tiled: bool = False,
+                  max_side: int = 0, train_input: int = 0,
+                  tile: int = 640, overlap: float = 0.15,
+                  merge_iou: float = 0.5) -> Prediction:
+    """Unified inference entry for testing worker and deploy service.
+
+    Detection models use tiled inference when requested; other tasks fall
+    back to whole-image inference. Two-stage downscaling (max_side or model
+    train_input) applies only to whole-image inference.
+    """
+    if tiled and supports_tiled(task):
+        if tile == 640 and overlap == 0.15 and merge_iou == 0.5:
+            return tiled_predict(model, image, conf=conf, iou=iou)
+        return tiled_predict(model, image, tile=tile, overlap=overlap,
+                             conf=conf, iou=iou, merge_iou=merge_iou)
+    if tiled:
+        log.info("tiled inference is detection-only (task=%s); "
+                 "falling back to whole-image inference",
+                 _task_value(task) or "?")
+    side = int(max_side or 0) or int(train_input or 0)
+    scaled = _downscale(image, side)
+    if scaled is None:
+        return model.predict(image, conf=conf, iou=iou)
+    pred = model.predict(scaled, conf=conf, iou=iou)
+    return restore_prediction(pred, image.shape[:2], scaled.shape[:2])
 

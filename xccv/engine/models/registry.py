@@ -5,11 +5,13 @@
 """
 
 import atexit
+import functools
 import logging
 import os
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 import torch
 
@@ -32,6 +34,7 @@ _LEGACY_MAGIC = b"XCVA"
 
 ENGINE_SUFFIX = ".engine"  # TensorRT 导出引擎（明文，含元数据头）
 OVIR_SUFFIX = ".ovir"  # OpenVINO 导出 IR 容器（明文，含元数据头）
+ONNX_SUFFIX = ".onnx"  # ONNX Runtime CPU 后端模型（元数据/sidecar/插件清单）
 
 
 def _unlink_quiet(path: str) -> None:
@@ -96,7 +99,7 @@ def create_model(name: str, task: TaskType | str, num_classes: int,
     return factory(task, num_classes, device, use_pretrained)
 
 
-def load_model(weights_path: Path, device: str = "auto") -> BaseModel:
+def load_model(weights_path: Path | str, device: str = "auto") -> BaseModel:
     """按权重文件自动识别模型类型并加载（测试平台入口）。
 
     平台自有格式（xccv-classifier / xccv-rcnn / xccv-anomaly / xccv-cif /
@@ -109,6 +112,10 @@ def load_model(weights_path: Path, device: str = "auto") -> BaseModel:
         raise ValueError(
             f"{path.name}：检测到旧版加密权重容器（.xva/.xcs）。"
             "当前版本只支持明文 .pt / .engine 权重，请重新训练或重新导出。")
+    if path.suffix.lower() == ONNX_SUFFIX:
+        from ..onnx_runtime import load_onnx_model
+
+        return load_onnx_model(path, device=device)
     if path.suffix == ENGINE_SUFFIX and not torch.cuda.is_available():
         # TensorRT 引擎必须有 CUDA 设备；装了 tensorrt 但无 GPU 时
         # trt.Runtime 构造会以 pybind11 TypeError 失败，先验设备再加载。
@@ -118,6 +125,10 @@ def load_model(weights_path: Path, device: str = "auto") -> BaseModel:
         raise TrtUnavailableError(_TRT_UNAVAILABLE_MSG)
     t0 = time.perf_counter()
     log.info("加载权重: %s (%.1f MB)", path, path.stat().st_size / 1e6)
+    # 工厂/容器路由：同一变量按分支承接不同模型类，显式宽泛类型（零行为变化）
+    m: Any
+    model: Any
+    _safe_load_error: Exception | None = None
 
     # TensorRT 导出引擎：元数据/检测头权重内嵌容器（XCVE 元数据头），按 kind
     # 路由；YOLO 引擎经临时文件由 ultralytics 原生加载；无元数据的引擎按
@@ -176,7 +187,7 @@ def load_model(weights_path: Path, device: str = "auto") -> BaseModel:
             if msg:
                 raise TrtComputeMismatchError(msg) from e
             raise
-        atexit.register(lambda p=tmp: _unlink_quiet(p))
+        atexit.register(functools.partial(_unlink_quiet, tmp))
         return model
 
     # OpenVINO 导出 IR 容器：按 kind 路由（与 .engine 分支同构）；
@@ -238,7 +249,7 @@ def load_model(weights_path: Path, device: str = "auto") -> BaseModel:
                 # 加载失败立即清理临时目录（长驻服务反复加载失败不再累积）
                 _rmtree_quiet(tmpdir)
                 raise
-            atexit.register(lambda d=tmpdir: _rmtree_quiet(d))
+            atexit.register(functools.partial(_rmtree_quiet, tmpdir))
             return model
         except ModuleNotFoundError as e:
             if "openvino" not in str(e):

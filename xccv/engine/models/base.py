@@ -224,11 +224,11 @@ class BaseModel(ABC):
     family: str = ""                 # "yolo" | "coco" | "folder"
     supported_tasks: tuple = ()
     default_image_size: int = 640
-    # V0.7.3 起：对外分数语义元数据——测试平台/复盘面板/部署
+    # 需求：对外暴露分数语义元数据，供测试平台、复盘面板与部署共用
     # 服务读此元数据渲染提示，新增范式接入即自带语义（杜绝隐式口径）。
     # key: conf=检出置信度(0~1)；z=OK 分布标定 z 分数（无上界）；prob=分类
     # softmax 概率(0~1)。range[1] 为 None 表示无上界（阈值轴按数据动态规划）。
-    score_semantics: dict = {
+    score_semantics: dict = {  # noqa: RUF012 - 类级默认值，实例按模型覆盖
         "key": "conf", "name": "置信度", "range": [0.0, 1.0],
         "higher": "分数越高越可信",
     }

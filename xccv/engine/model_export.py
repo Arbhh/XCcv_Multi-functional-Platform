@@ -255,7 +255,7 @@ def export_ov_model(src, dst, imgsz: int | tuple[int, int] | None = None,
                      output_names=out_names, meta=seg_meta, extra=heads_blob,
                      progress=progress)
     else:
-        raise RuntimeError(f"暂不支持该模型家族的 OpenVINO 导出: {type(model).__name__}")
+        raise RuntimeError(f"暂不支持该模型家族的 OpenVINO 导出: {type(model).__name__}")  # noqa: TRY004 - 平台预期错误口径
 
     seconds = time.perf_counter() - t0
     log.info("OpenVINO 导出完成: %s (%.1f MB, %.1fs)", dst,
@@ -476,7 +476,7 @@ def export_engine(src, dst, imgsz: int | tuple[int, int] | None = None,
                          extra=heads_blob,
                          progress=progress)
     else:
-        raise RuntimeError(f"暂不支持该模型家族的 TensorRT 导出: {type(model).__name__}")
+        raise RuntimeError(f"暂不支持该模型家族的 TensorRT 导出: {type(model).__name__}")  # noqa: TRY004 - 平台预期错误口径
 
     seconds = time.perf_counter() - t0
     log.info("TensorRT 导出完成: %s (%.1f MB, %.1fs)", dst,

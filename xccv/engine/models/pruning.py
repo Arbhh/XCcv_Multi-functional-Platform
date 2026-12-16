@@ -19,6 +19,7 @@ import logging
 import os
 import time
 from pathlib import Path
+from typing import Any
 
 import torch
 
@@ -85,7 +86,7 @@ class _RcnnAdapter(torch.nn.Module):
             losses = self.net(images, targets)
         finally:
             self.net.train(was)
-        return sum(l for l in losses.values())
+        return sum(v for v in losses.values())
 
 
 class _YoloForwardWrapper(torch.nn.Module):
@@ -168,7 +169,7 @@ def prune_model(model, example_inputs, ratio: float, ignored_layers=None,
 
         import torch_pruning as tp
     except Exception as e:  # 依赖缺失
-        log.error("torch-pruning 导入失败: %s", e, exc_info=True)
+        log.exception("torch-pruning 导入失败: %s", e)
         return f"skipped(no torch-pruning: {type(e).__name__})"
     try:
         model.eval()
@@ -196,7 +197,7 @@ def prune_model(model, example_inputs, ratio: float, ignored_layers=None,
         return info
     except Exception as e:
         # 失败原因连同完整堆栈写入日志，便于目标部署机排障回传
-        log.error("剪枝失败: %s: %s", type(e).__name__, e, exc_info=True)
+        log.exception("剪枝失败: %s: %s", type(e).__name__, e)
         return f"failed({type(e).__name__}: {e})"
 
 
@@ -267,6 +268,9 @@ def pretrain_prune(model_name: str, task, num_classes: int, ratio: float,
              model_name, task.value, num_classes, ratio, (h, w) if w and h else "默认",
              device)
 
+    model: Any = None
+    _pruned_net: Any = None
+    ckpt: dict = {}
     if task is TaskType.CLASSIFICATION:
         from .classifier import ClassifierModel
 
@@ -473,7 +477,7 @@ def _prune_yolo_ckpt(ckpt: dict, raw: bytes | None, src: Path, dst: Path,
                           "XCCV_YOLO_PRUNE=1 强制启用（配合独立进程执行）)"}
     from ultralytics import YOLO
 
-    model = YOLO(str(src))
+    model: Any = YOLO(str(src))
     before = sum(p.numel() for p in model.model.parameters())
     wrapper = _YoloForwardWrapper(model.model)
     info = prune_model(wrapper, _yolo_ex(), ratio,

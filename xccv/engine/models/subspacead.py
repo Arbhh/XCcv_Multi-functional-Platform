@@ -37,6 +37,7 @@ import logging
 import os
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import cv2
 import numpy as np
@@ -204,14 +205,14 @@ class SubspaceAdModel(BaseModel):
         }
         self.train_mode = "free"                 # 免训练范式声明
         self.image_size = self.default_image_size
-        self.params = {
+        self.params: dict = {
             "k_shot": 4, "aug_count": 30, "ev": _PCA_EV,
             "layers": "auto", "res": self.default_image_size,
             "agg": "mean", "score": "reconstruction", "img_agg": "mtop1p",
         }
         self.classes = ["异常"]
-        self._bb = None                          # DINOv2（惰性加载）
-        self._proc = None
+        self._bb: Any = None                     # DINOv2（惰性加载）
+        self._proc: Any = None
         self._bb_id: str | None = None
         self._bb_sha: str = ""
         self._bb_loaded = False
@@ -222,8 +223,8 @@ class SubspaceAdModel(BaseModel):
             # 经统一下载器接管补齐（进度上报训练页，与 YOLO 同口径）
             self._bb_id, self._bb_sha = None, ""
         # PCA 参数（fit 后填充；容器加载恢复）
-        self.mu = None                           # (D,) fp32
-        self.components = None                   # (k, D) fp32
+        self.mu: Any = None                      # (D,) fp32
+        self.components: Any = None              # (k, D) fp32
         self.eigvals = None                      # (k,) fp64
         self.k_components = 0
         self.map_mu = 0.0
@@ -412,7 +413,7 @@ class SubspaceAdModel(BaseModel):
         batches: list[torch.Tensor] = []
         feat_dim = 0
         n_images = 0
-        batch_imgs: list[Image.Image] = []
+        batch_imgs: list[np.ndarray] = []
         for si, s in enumerate(support, start=1):
             pil = _pil_of(s)
             if pil is None:
@@ -499,9 +500,9 @@ class SubspaceAdModel(BaseModel):
         auroc = image_auroc(scores, labels)
         ap = image_ap(scores, labels)
         z25 = _z_from_conf(0.25)
-        n_fp = sum(1 for s, l in zip(scores, labels)
-                   if l == 0 and (s - self.score_mu) / self.score_sigma >= z25)
-        n_ok_v = sum(1 for l in labels if l == 0)
+        n_fp = sum(1 for s, lab in zip(scores, labels)
+                   if lab == 0 and (s - self.score_mu) / self.score_sigma >= z25)
+        n_ok_v = sum(1 for lab in labels if lab == 0)
         # 权重落盘：明文 best.pt
         best_pt = Path(cfg.output_dir) / "best.pt"
         self.save_weights(best_pt)

@@ -13,6 +13,7 @@
 
 import logging
 import math
+from typing import ClassVar
 
 import cv2
 import numpy as np
@@ -181,12 +182,12 @@ def make_yolo_trainer(task: str):
     class XccvYoloTrainer(base):  # type: ignore[misc,valid-type]  # 运行期动态基类（detect/segment 二选一）
         """数据装配内存化 + 剪枝模型恢复训练。"""
 
-        _xccv_data: dict = {}
-        _xccv_samples: dict = {}
-        _xccv_classes: list[str] = []
+        _xccv_data: ClassVar[dict] = {}
+        _xccv_samples: ClassVar[dict] = {}
+        _xccv_classes: ClassVar[list[str]] = []
         _xccv_task: str = task
-        _xccv_ops: dict = {}
-        _xccv_probs: dict = {}
+        _xccv_ops: ClassVar[dict] = {}
+        _xccv_probs: ClassVar[dict] = {}
         resume_module: torch.nn.Module | None = None  # 剪枝模型恢复时注入
 
         def get_dataset(self) -> dict:
