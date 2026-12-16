@@ -14,9 +14,9 @@ EXECUTION_SPEED、StateMask=0 → 系统不再自动节流）。仅 Windows 生�
 
 import logging
 
-log = logging.getLogger(__name__)
+from .platform_win import IS_WINDOWS
 
-import sys
+log = logging.getLogger(__name__)
 
 _PROCESS_POWER_THROTTLING = 4            # PROCESS_INFORMATION_CLASS.ProcessPowerThrottling
 _THROTTLING_CURRENT_VERSION = 1          # PROCESS_POWER_THROTTLING_CURRENT_VERSION
@@ -51,7 +51,7 @@ def opt_out_power_throttling() -> bool:
 
     幂等，可在多个入口重复调用。须尽早调用（进程入口，重型计算之前）。
     """
-    if sys.platform != "win32":
+    if not IS_WINDOWS:
         return False
     try:
         import ctypes
@@ -63,13 +63,13 @@ def opt_out_power_throttling() -> bool:
             k32.GetCurrentProcess(), _PROCESS_POWER_THROTTLING,
             ctypes.byref(state), ctypes.sizeof(state)))
     except Exception:
-        log.debug("QoS 节流关闭失败（按未生效处理）")
+        log.debug("QoS 节流关闭失败（按未生效处理）", exc_info=True)
         return False
 
 
 def power_throttling_state() -> tuple | None:
     """查询当前进程 (ControlMask, StateMask)；不支持查询的系统返回 None（测试/排障用）。"""
-    if sys.platform != "win32":
+    if not IS_WINDOWS:
         return None
     try:
         import ctypes
@@ -82,6 +82,6 @@ def power_throttling_state() -> tuple | None:
             return None
         return int(state.ControlMask), int(state.StateMask)
     except Exception:
-        log.debug("QoS 状态查询失败（返回 None）")
+        log.debug("QoS 状态查询失败（返回 None）", exc_info=True)
         return None
 

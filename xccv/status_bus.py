@@ -1,4 +1,4 @@
-"""状态栏分层总线（v0.5.4 任务三）。
+"""状态栏分层总线：按来源分区管理文案，避免多处同时改写同一状态标签。
 
 分层规则：**大功能平台拥有专属底部状态栏**（训练平台、测试
 平台、标注平台、模型工具、推理服务、模型加载、C# 测试）；其下的小项目、
@@ -39,8 +39,8 @@ def attach_platform_status(win, label: str, key: str) -> None:
 
 
 def _make_cleaner(key):
-    def _clean(_ref):
-        if _hosts.get(key) is not None:
+    def _clean(ref):
+        if _hosts.get(key) is ref:
             _hosts.pop(key, None)
     return _clean
 

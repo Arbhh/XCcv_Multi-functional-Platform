@@ -104,7 +104,7 @@ def early_splash(key: str, display_name: str, heavy: bool = False) -> None:
 
     display_name = tr(display_name)   # 闪屏标题双语
 
-    # AUMID 须先于任何窗口（任务栏分组，v0.5.5）；QoS 越早越好
+    # 需求：AUMID 须在任意窗口创建前设置（用于任务栏分组）；QoS 越早越好
     set_process_app_user_model_id("XCcv.Main" if key == "main" else aumid_for(key))
     opt_out_power_throttling()
     from PyQt5.QtWidgets import QApplication

@@ -10,17 +10,17 @@ Windows 默认按 exe 路径做任务栏分组 → 主界面/训练/测试/部�
 入口处）。失败静默（不影响功能，仅分组退化）。
 """
 
+import ctypes
 import logging
 
-log = logging.getLogger(__name__)
+from .platform_win import IS_WINDOWS
 
-import ctypes
-import sys
+log = logging.getLogger(__name__)
 
 
 def set_process_app_user_model_id(aumid: str) -> bool:
     """设置进程级 AUMID（如 "XCcv.Training"）。Windows 以外返回 False。"""
-    if sys.platform != "win32":
+    if not IS_WINDOWS:
         return False
     try:
         prop = ctypes.c_wchar_p(aumid)
@@ -28,7 +28,7 @@ def set_process_app_user_model_id(aumid: str) -> bool:
             prop)
         return hr == 0   # S_OK == 0（此前 bool(hr) 把成功误判为失败）
     except Exception:
-        log.debug("任务栏接口探测失败（按不支持处理）")
+        log.debug("任务栏接口探测失败（按不支持处理）", exc_info=True)
         return False
 
 

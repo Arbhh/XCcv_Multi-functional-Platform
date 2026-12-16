@@ -57,7 +57,7 @@ def _works(exe: str, pre: list[str]) -> bool:
     try:
         r = subprocess.run(
             [exe, *pre, "-c", "import PyQt5.QtWebEngineWidgets"],
-            capture_output=True, timeout=60)
+            capture_output=True, timeout=60, check=False)
         return r.returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False

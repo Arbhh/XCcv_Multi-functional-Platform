@@ -119,6 +119,6 @@ class ConsistencyThread(QThread):
         try:
             self.done.emit(run_consistency_check(*self._args))
         except Exception as e:
-            log.error("一致性自检失败", exc_info=True)
+            log.exception("一致性自检失败")
             self.failed.emit(f"{type(e).__name__}: {e}")
 

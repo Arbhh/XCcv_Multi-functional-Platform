@@ -105,7 +105,8 @@ def register(key: str, window) -> None:
             parsed = json.loads(raw.decode("utf-8"))
             if isinstance(parsed, dict) and isinstance(parsed.get("args"), list):
                 args = [str(a) for a in parsed["args"] if str(a)]
-        except Exception:  # noqa: BLE001  旧协议/坏包：仅激活
+        except Exception:  # 旧协议/坏包：仅激活
+            log.debug("single-instance args parse failed", exc_info=True)
             args = None
         conn.disconnectFromServer()
         try:
