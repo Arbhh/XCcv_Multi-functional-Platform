@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import type { TestingT } from '../../i18n'
 import { classColor, formatMs } from '../../lib/format'
+import { p } from '../../lib/punct'
 import type { Detection, PredictionResult, ScoreSemantics } from '../../bridge/contracts'
 import { useTestingStore } from './useTestingStore'
 
@@ -27,17 +28,17 @@ function rows(prediction: PredictionResult, ctx: {
   }
   // 异常检测首行给图像级分数锚点，框级分数跟在其后
   if (task === 'anomaly' && prediction.image_score !== undefined) {
-    out.push({ text: `${sem.name}（${sem.key}）\t${prediction.image_score.toFixed(2)}`, color: classColor(0) })
+    out.push({ text: `${sem.name}${p('paren', { text: sem.key })}\t${prediction.image_score.toFixed(2)}`, color: classColor(0) })
   }
   for (const d of filtered) {
     const label = classes[d.label_id] ?? String(d.label_id)
     const [x1, y1, x2, y2] = d.bbox.map((v) => Math.round(v))
     if (task === 'ocr' && d.text !== undefined) {
-      out.push({ text: `「${d.text}」\t${d.score.toFixed(2)}`, color: classColor(d.label_id) })
+      out.push({ text: `${p('quote', { text: d.text })}\t${d.score.toFixed(2)}`, color: classColor(d.label_id) })
       continue
     }
     let text = `${label}\t${d.score.toFixed(2)}\t[${x1},${y1},${x2},${y2}]`
-    if (d.text !== undefined) text += `\t「${d.text}」`
+    if (d.text !== undefined) text += `\t${p('quote', { text: d.text })}`
     if (showArea) {
       text += d.mask_area !== undefined
         ? `\t${t('result.areaPx', { n: d.mask_area })}`

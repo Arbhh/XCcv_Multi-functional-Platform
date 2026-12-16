@@ -10,6 +10,7 @@ OpenCV 展示后端（mock，常见算子语义可直接运行）；真实厂商
 """
 
 import json
+from typing import ClassVar
 
 import numpy as np
 
@@ -39,7 +40,7 @@ class ExternalOp(VisionNode):
     OUTPUTS = (Port("image", "image", label="图像"),
                Port("value", "number", label="数值"),
                Port("result", "result", label="全部数值"))
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "engine": ParamSpec("engine", "外部引擎", "enum", "mock",
                             options=["mock"]),
         "op": ParamSpec("op", "算子/文件", "text", "",
@@ -79,7 +80,7 @@ class ExternalOp(VisionNode):
         elif isinstance(raw, list):
             call["args"] = raw
         else:
-            raise ValueError("外部算子：控制参数须为 JSON 数组（算子）或对象（过程）")
+            raise ValueError("外部算子：控制参数须为 JSON 数组（算子）或对象（过程）")  # noqa: TRY004 - 节点错误统一 ValueError 走流程隔离
         img = inputs["image"]
         try:
             res = engine.run(str(params.get("op") or ""), img.mat, call)

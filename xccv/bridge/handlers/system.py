@@ -19,7 +19,8 @@ _PREFS_FILE = ("platform_data", "ui_prefs.json")
 def _read_json(*parts) -> dict:
     try:
         data = json.loads(app_root().joinpath(*parts).read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001
+    except Exception:
+        log.debug("read_json failed: %s", parts, exc_info=True)
         return {}
     return data if isinstance(data, dict) else {}
 

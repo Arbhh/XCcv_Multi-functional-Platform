@@ -35,7 +35,7 @@ def icon_path(name: str) -> Path:
 # ============================================================
 
 class C:
-    """颜色 Token。primary 系主色 = 青蓝 #5ec6dd（定稿 D2）。"""
+    """颜色 Token。主色 primary = 青蓝 #5ec6dd。"""
 
     # ---- 背景三层 ----
     surface = "#f4f7fb"        # 窗口底层
@@ -138,7 +138,7 @@ def _theme_tokens() -> dict:
 
 
 def _dark_overlay() -> dict:
-    """暗色主题覆盖层（D7 二期：与浅色并列，只覆盖有差异的 Token）。"""
+    """暗色主题覆盖层：与浅色并列，只覆盖有差异的颜色 Token。"""
     return {
         "surface": "#1c2634", "panel": "#232f3e", "card": "#232f3e",
         "card_hover": "#2a3a4d",

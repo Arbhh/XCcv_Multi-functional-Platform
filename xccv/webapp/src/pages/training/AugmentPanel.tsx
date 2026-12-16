@@ -3,6 +3,7 @@ import { App as AntdApp, Button, Checkbox, InputNumber } from 'antd'
 import { SyncOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import { trainingApi } from '../../bridge/api'
+import { p } from '../../lib/punct'
 import { useTrainingStore } from './useTrainingStore'
 
 /** 增强算子清单（对齐 Qt AUGMENT_ROWS：键/中文名/参数/默认值/范围）。 */
@@ -143,7 +144,7 @@ export default function AugmentPanel() {
         )}
         <div className="panel-hint" data-testid="augment-preview-info">
           {preview
-            ? `${preview.info.file}  ${t('aug.src')} ${preview.info.src_w}×${preview.info.src_h}  ${t('aug.out')} ${preview.info.out_w}×${preview.info.out_h}  ${t('aug.applied')}: ${preview.info.applied.join('、') || '—'}`
+            ? `${preview.info.file}  ${t('aug.src')} ${preview.info.src_w}×${preview.info.src_h}  ${t('aug.out')} ${preview.info.out_w}×${preview.info.out_h}  ${t('aug.applied')}: ${preview.info.applied.join(p('listSep')) || '—'}`
             : ''}
         </div>
       </div>

@@ -1,4 +1,14 @@
 {
+  "punct": {
+    "colon": ": ",
+    "listSep": ", ",
+    "semiSep": "; ",
+    "period": ".",
+    "openParen": " (",
+    "closeParen": ")",
+    "paren": " ({{text}})",
+    "quote": "\"{{text}}\""
+  },
   "app": {
     "title": "XCcv Multi-functional Platform",
     "brandFull": "XCcv Multi-functional Platform"

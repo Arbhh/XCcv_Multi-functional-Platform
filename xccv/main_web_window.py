@@ -159,7 +159,7 @@ class MainWebWindow(WebShellMixin, QMainWindow):
                 continue
             p = Path(s)
             if p.suffix.lower() in _FLOW_SUFFIXES and p.is_file():
-                # 流程文件 → 流程图页载入（批次 3 页承接 payload）
+                # 需求：流程文件交给流程图页载入，由该页承接 payload
                 self.backend.publish(
                     "system.navigate", {"route": "flow", "flow": s})
                 continue

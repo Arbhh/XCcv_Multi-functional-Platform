@@ -67,8 +67,12 @@ export default function InfoPage() {
       void message.info(t('train.needModel'))
       return
     }
-    await saveParams()
-    await startTraining()
+    try {
+      await saveParams()
+      await startTraining()
+    } catch (e) {
+      void message.error(t('msg.saveFail', { msg: (e as Error).message }))
+    }
   }
 
   const nImages = stats?.n_images ?? 0

@@ -96,7 +96,7 @@ class _Bridge(QObject):
         try:
             msg = json.loads(raw)
         except Exception:
-            log.debug("流程图 Web 消息解析失败（忽略该条消息）")
+            log.debug("流程图 Web 消息解析失败（忽略该条消息）", exc_info=True)
             return
         action = msg.get("action")
         try:
@@ -104,7 +104,7 @@ class _Bridge(QObject):
             if handler:
                 handler(msg)
         except Exception as e:
-            log.error("流程图操作失败: %s", e, exc_info=True)
+            log.exception("流程图操作失败: %s", e)
             self.send({"event": "status", "text": f"{tr('操作失败')}: {e}"})
 
     # ---- 各操作 ----
@@ -280,7 +280,7 @@ class _Bridge(QObject):
                 flow_dir=(str(self.win.current_path.parent)
                           if self.win.current_path else None))
         except Exception as e:
-            log.error("新引擎运行失败: %s", e, exc_info=True)
+            log.exception("新引擎运行失败: %s", e)
             self.send({"event": "status",
                        "text": f"{tr('运行失败：')}{e}"})
             return
@@ -295,7 +295,7 @@ class _Bridge(QObject):
         try:
             summary = self._session().rerun(int(msg.get("node_id")), label=tr('画布'))
         except Exception as e:
-            log.error("单节点重跑失败: %s", e, exc_info=True)
+            log.exception("单节点重跑失败: %s", e)
             self.send({"event": "status", "text": f"{tr('重跑失败：')}{e}"})
             return
         summary["event"] = "run_result"
@@ -382,7 +382,7 @@ class _Bridge(QObject):
                                     show_masks=(task_v == "segmentation"))
         import cv2
 
-        ok, png = cv2.imencode(".png", rendered)
+        _ok, png = cv2.imencode(".png", rendered)
         import base64
 
         self.send({"event": "preview", "png": base64.b64encode(png.tobytes()).decode(),
@@ -412,7 +412,7 @@ class FlowGraphWebWindow(QMainWindow):
         super().__init__()
         self.on_closed = on_closed
 
-        # v0.5.5追加：流程图编辑器独立图标与平台归属（不再挂模型工具分类）
+        # 需求：流程图编辑器使用独立图标与平台归属，不再挂在模型工具分类下
         self.setWindowTitle(f"{tr(self.tool_title)}  -  {tr('XCcv 流程图')}")
         self.setWindowIcon(window_icon("flow.png"))
         self.resize(1240, 800)

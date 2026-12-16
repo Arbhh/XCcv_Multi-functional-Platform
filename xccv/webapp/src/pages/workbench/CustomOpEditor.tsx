@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { App as AntdApp, Button, Input, Select, Switch, Tabs } from 'antd'
 import { useTranslation } from 'react-i18next'
 import { flowApi } from '../../bridge/api'
+import { p } from '../../lib/punct'
 import type { CustomOpDef, CustomOpPort, FlowParamSpec } from '../../bridge/contracts'
 import './workbench.css'
 
@@ -45,7 +46,7 @@ export function CustomOpEditor({ definition, onSaved, onCancel }: {
       const r = await flowApi.customSave(def)
       onSaved(r.id)
     } catch (e) {
-      void message.error(`${t('opSaveFail')}：${String((e as { message?: string })?.message ?? e)}`)
+      void message.error(`${t('opSaveFail')}${p('colon')}${String((e as { message?: string })?.message ?? e)}`)
     } finally {
       setSaving(false)
     }

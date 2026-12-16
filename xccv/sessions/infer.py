@@ -212,11 +212,15 @@ class InferSession:
                 handle, writer = self._handle, self._writer
             if self._alive(handle, writer):
                 return handle, writer
+            ref = {"handle": None}
             handle = self._runner.spawn(
                 self.task_kind,
                 [engine_python(), "-m", self.worker_module, *self.worker_args],
-                cwd=str(app_root()), on_event=self._on_event,
-                on_exit=lambda code: self._on_exit(code), name=self._name)
+                cwd=str(app_root()),
+                on_event=lambda obj, r=ref: self._on_event(obj, r["handle"]),
+                on_exit=lambda code, r=ref: self._on_exit(r["handle"], code),
+                name=self._name)
+            ref["handle"] = handle
             log.info("推理子进程已启动: pid=%s 解释器=%s", handle.pid,
                      engine_python())
             writer = queue.Queue()
@@ -224,10 +228,18 @@ class InferSession:
                              daemon=True,
                              name=f"infer-writer-{handle.pid}").start()
             with self._lock:
+                old_writer = self._writer
                 self._handle, self._writer = handle, writer
                 self._gen += 1
                 self.info = None      # 新进程无已加载模型
                 self.loaded_path = ""
+            if handle.exited.is_set():
+                # 进程在回调登记前已退出：写线程立即退休，避免遗留句柄
+                self._retire_writer(writer)
+            if old_writer is not None and old_writer is not writer:
+                # 旧进程已退但退出回调尚未送达时重建：先给旧写队列投哨兵，
+                # 避免旧写线程永久阻塞在 get() 上遗留句柄。
+                self._retire_writer(old_writer)
             return handle, writer
 
     @staticmethod
@@ -235,17 +247,31 @@ class InferSession:
         return handle is not None and writer is not None \
             and not handle.exited.is_set()
 
+    @staticmethod
+    def _retire_writer(writer: "queue.Queue | None") -> None:
+        """向写队列投 None 哨兵，令写线程退出（幂等，重复投無害）。"""
+        if writer is not None:
+            writer.put(None)
+
     def _write_loop(self, handle, writer: "queue.Queue") -> None:
         while True:
             item = writer.get()
             if item is None:
+                return
+            if handle.exited.is_set():
+                # 进程已退出：写入管道已无意义，线程自检退出兜底
                 return
             if not handle.send_line(item):
                 # 管道断开：在途请求由 on_exit 统一收尾
                 return
 
     # ---- 内部：事件（jobs 运行器泵线程） ----
-    def _on_event(self, obj: dict) -> None:
+    def _on_event(self, obj: dict, handle=None) -> None:
+        if handle is not None:
+            with self._lock:
+                current = self._handle
+            if current is not handle:
+                return              # 旧进程迟到事件不得污染新会话
         ev = obj.get("event")
         if ev == "result":
             with self._lock:
@@ -289,15 +315,32 @@ class InferSession:
                               obj.get("frac"))
         # hello 等握手事件不进状态流
 
-    def _on_exit(self, code: int) -> None:
+    def _on_exit(self, handle, code: int | None = None) -> None:
+        # 兼容旧调用形态 _on_exit(code)：此时以当前句柄为准
+        if code is None:
+            code, handle = handle, None
         with self._lock:
-            pending = list(self._pending.values())
-            self._pending.clear()
-            handle = self._handle
-            self._handle, self._writer = None, None
+            # handle=None 表示回调登记前进程已退出/旧测试直调：按当前句柄处理
+            stale = handle is not None and self._handle is not handle
+            if stale:
+                old_handle, writer = handle, None
+                pending = []
+            else:
+                pending = list(self._pending.values())
+                self._pending.clear()
+                old_handle = self._handle
+                writer = self._writer
+                self._handle, self._writer = None, None
+        if stale:
+            stale_tail: list = getattr(old_handle, "stderr_tail", [])[-6:]
+            log.info("旧推理子进程退出（代码 %s，已被新会话取代）stderr 尾部=%s",
+                     code, stale_tail)
+            return
+        # 退出即投哨兵：唤醒旧写线程，防每次 worker 重启遗留 daemon 线程与句柄
+        self._retire_writer(writer)
         self.info = None
         self.loaded_path = ""
-        tail: list = getattr(handle, "stderr_tail", [])[-6:] if handle else []
+        tail: list = getattr(old_handle, "stderr_tail", [])[-6:] if old_handle else []
         if code != 0:
             log.error("推理子进程退出（代码 %s）stderr 尾部=%s", code, tail)
         for pend in pending:

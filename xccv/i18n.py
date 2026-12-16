@@ -276,8 +276,8 @@ def restart_current_platform(delay_s: float = 1.6) -> bool:
     分隔参数**：python -c 的 sys.argv 不会剥掉它，新进程会启动失败
     。
     返回是否已安排重启（False 时调用方不得关闭窗口，应提示手动重启）。"""
-    stage = ("import time, subprocess, sys; time.sleep(%f); "
-             "subprocess.Popen(sys.argv[1:], close_fds=True)" % delay_s)
+    stage = (f"import time, subprocess, sys; time.sleep({delay_s:f}); "
+             "subprocess.Popen(sys.argv[1:], close_fds=True)")
     try:
         if getattr(sys, "frozen", False):
             py = Path(sys.base_prefix) / "pythonw.exe"

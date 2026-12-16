@@ -93,8 +93,8 @@ class CRNN(nn.Module):
         return self.fc(r)                          # (W',N,C)
 
 
-def _ctc_decode(logits: torch.Tensor) -> tuple[str, float]:
-    """greedy CTC 解码：(T,1,C) → (text, 平均字符置信度)。"""
+def _ctc_decode(logits: torch.Tensor) -> tuple[list, list]:
+    """greedy CTC 解码：(T,1,C) → (ids, 置信度列表)。"""
     probs = logits.softmax(-1)                     # (T,1,C)
     ids = probs.argmax(-1).squeeze(1).tolist()     # T
     conf = probs.max(-1).values.squeeze(1).tolist()
@@ -152,6 +152,9 @@ class OcrModel(BaseModel):
         val_texts = [(sh.label, s.image_path, sh.points)
                      for s in data.val_samples for sh in s.shapes]
         self._build_charset(texts)
+        net = self.net
+        if net is None:  # _build_charset 必建网；此处仅收窄类型
+            raise RuntimeError("OCR 模型未加载")
         log.info("OCR 字符集: %d 字符（%s）", len(self.charset),
                  "".join(self.charset[:30]))
         # 训练行样本（图路径, 顶点, 目标 ids）
@@ -159,7 +162,7 @@ class OcrModel(BaseModel):
                        for s in data.train_samples for sh in s.shapes]
         if not train_lines:
             raise ValueError("OCR 训练需要 rectangle 标注（label=文本内容）")
-        opt = torch.optim.AdamW(self.net.parameters(),
+        opt = torch.optim.AdamW(net.parameters(),
                                 lr=cfg.learning_rate or 1e-3,
                                 weight_decay=cfg.weight_decay)
         # 余弦退火：CTC 后期高学习率易发散（探针实测 ep35 loss 反弹 1.8）
@@ -188,7 +191,7 @@ class OcrModel(BaseModel):
             for bi, i in enumerate(order, start=1):
                 path, points, target = train_lines[int(i)]
                 x = _to_tensor(_line_img(path, points)).unsqueeze(0).to(self.device)
-                logits = self.net(x)                     # (T,1,C)
+                logits = net(x)                          # (T,1,C)
                 t_len = len(target)
                 in_len = logits.shape[0]
                 if t_len > in_len:                       # 行太短放不下目标：截断目标
@@ -217,12 +220,12 @@ class OcrModel(BaseModel):
             if exact > best_exact:
                 best_exact = exact
                 self._best_state = {k: v.detach().cpu().clone()
-                                    for k, v in self.net.state_dict().items()}
+                                    for k, v in net.state_dict().items()}
             sched.step()
             if reporter is not None and reporter.stop_requested:
                 break
         if getattr(self, "_best_state", None) is not None:
-            self.net.load_state_dict(self._best_state)
+            net.load_state_dict(self._best_state)
 
         # 收尾：最优权重评估值 + 权重落盘（明文 best.pt）
         best_pt = Path(cfg.output_dir) / "best.pt"
@@ -244,7 +247,10 @@ class OcrModel(BaseModel):
 
     def _eval_lines(self, lines: list) -> tuple:
         """(精确匹配率, CER, 字符准确率)——val 行优先，val 空回退训练行。"""
-        n_ok, dist_sum, n_chars, n_ref = 0, 0, 0, 0
+        net = self.net
+        if net is None:
+            raise RuntimeError("OCR 模型未加载")
+        n_ok, dist_sum, n_chars = 0, 0, 0
         for path, points, target in lines:
             gt = self._decode_ids(target)
             img = imread_unicode(path)           # ndarray 判空禁真值
@@ -252,7 +258,7 @@ class OcrModel(BaseModel):
                 img = np.zeros((_LINE_H, _LINE_W, 3), np.uint8)
             x = _to_tensor(_crop_line(img, list(points))).unsqueeze(0).to(self.device)
             with torch.no_grad():
-                ids, _ = _ctc_decode(self.net(x))
+                ids, _ = _ctc_decode(net(x))
             pred = self._decode_ids(ids)
             if pred == gt:
                 n_ok += 1
@@ -264,9 +270,12 @@ class OcrModel(BaseModel):
                 1.0 - dist_sum / max(1, n_chars))
 
     def _ckpt(self) -> dict:
+        net = self.net
+        if net is None:
+            raise RuntimeError("OCR 模型未加载")
         return {"format": "xccv-ocr", "charset": self.charset,
                 "classes": self._text_class,
-                "state": self.net.state_dict()}
+                "state": net.state_dict()}
 
     # ---- 推理 ----
     def predict(self, image_bgr: np.ndarray, conf: float = 0.25,

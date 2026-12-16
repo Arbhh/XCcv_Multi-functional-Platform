@@ -107,8 +107,8 @@ def _python_procs() -> dict[int, tuple[str, int]]:
         raw = subprocess.run(
             ["wmic", "process", "where", "name='python.exe' or name='pythonw.exe'",
              "get", "ProcessId,ParentProcessId,CommandLine", "/format:csv"],
-            capture_output=True, timeout=30).stdout
-    except Exception:
+            capture_output=True, timeout=30, check=False).stdout
+    except Exception:  # noqa: BLE001 - wmic 不可用按无进程表处理
         return {}
     # 命令行可含非 UTF-8 字节（GBK 路径等）：宽解码，仅取 ASCII pid 与可读性
     out = (raw or b"").decode("utf-8", "replace")
@@ -131,8 +131,8 @@ def _pid_alive(pid: int) -> bool:
     """tasklist 单查任意进程是否存活（覆盖非 python 父进程，如打包态部署平台 exe）。"""
     try:
         raw = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"],
-                             capture_output=True, timeout=15).stdout
-    except Exception:
+                             capture_output=True, timeout=15, check=False).stdout
+    except Exception:  # noqa: BLE001 - tasklist 探测失败按已退出处理
         return False
     out = (raw or b"").decode("utf-8", "replace")
     for line in out.splitlines():
@@ -146,7 +146,7 @@ def _report_leaks(before: dict[int, tuple[str, int]]) -> None:
     """门禁残留守卫：对比运行前后的 python 进程差集并给出处置。
 
     新增且命中推理服务签名的进程先做孤儿判定——父进程已不存在才判定为
-    本次运行泄漏（taskkill /T /F 清理）；父进程仍存活的视为用户侧正在
+    本次运行泄漏（终止进程树清理）；父进程仍存活的视为用户侧正在
     使用的服务，只报告不清理，避免误杀门禁运行期间手动启动的服务。
     其余新增进程逐条报告身份供人工确认；开始前已在运行的服务单独标注。
     """
@@ -183,8 +183,11 @@ def _report_leaks(before: dict[int, tuple[str, int]]) -> None:
         _resolve(pid, set())
     for pid, (cmd, ppid, label) in sorted(cand.items()):
         if verdict[pid]:
-            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
-                           capture_output=True)
+            if str(ROOT) not in sys.path:
+                sys.path.insert(0, str(ROOT))
+            from xccv.platform_win import kill_process_tree
+
+            kill_process_tree(pid)
             print(f"leak-guard: 已清理推理服务进程（{label}）"
                   f"pid={pid} cmd={cmd[:120]}")
         else:
@@ -245,7 +248,7 @@ def run_one(module: str, cov: bool = False,
                    "-m", "unittest", module, "-v"]
         return subprocess.run(cmd, cwd=str(ROOT), capture_output=True,
                               text=True, timeout=TIMEOUT_S, env=_child_env(),
-                              encoding="utf-8", errors="replace")
+                              encoding="utf-8", errors="replace", check=False)
 
     def _tail(proc: subprocess.CompletedProcess) -> str:
         return "\n".join((proc.stdout or "").splitlines()[-6:] +

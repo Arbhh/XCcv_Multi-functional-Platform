@@ -147,6 +147,73 @@ class DeployStatusPollerTest(unittest.TestCase):
         with deploy_cmd._poller_lock:
             self.assertIsNone(deploy_cmd._poller_thread)
 
+    def test_poller_publishes_gpu_updates_while_running(self):
+        from xccv.bridge.handlers import deploy as deploy_cmd
+        from xccv.service.config import ServiceConfig
+
+        be = self._fake_backend()
+        cfg = ServiceConfig()
+        ticks = [0]
+
+        def fake_probe(cfg_, timeout=1.2):
+            ticks[0] += 1
+            return ((True, {"loaded_models": 1}) if ticks[0] <= 4
+                    else (False, None))
+
+        gpu_seq = iter([("GPU：P0", 10, "80 / 100 MB"),
+                        ("GPU：P0", 10, "80 / 100 MB"),
+                        ("GPU：P0", 12, "70 / 100 MB"),
+                        ("GPU：P0", 12, "70 / 100 MB")])
+
+        def fake_gpu(running, health):
+            try:
+                return next(gpu_seq)
+            except StopIteration:
+                return "", None, "—"
+
+        events: list = []
+        be.hub.subscribe(lambda name, data: events.append(data["gpu_text"])
+                         if name == "deploy.status_changed" else None)
+        with mock.patch.object(deploy_cmd, "_probe_health", fake_probe), \
+                mock.patch.object(deploy_cmd, "_gpu_fields", fake_gpu), \
+                mock.patch.object(deploy_cmd, "_load_cfg",
+                                  return_value=(cfg, "")), \
+                mock.patch.object(deploy_cmd, "_POLL_INTERVAL_S", 0.01):
+            deploy_cmd._ensure_status_poller(be)
+            thread = deploy_cmd._poller_thread
+            deadline = time.monotonic() + 10
+            while thread.is_alive() and time.monotonic() < deadline:
+                time.sleep(0.05)
+        self.assertIn("80 / 100 MB", events)
+        self.assertIn("70 / 100 MB", events)
+        self.assertLess(events.index("80 / 100 MB"), events.index("70 / 100 MB"))
+
+    def test_gpu_fields_cached_and_memory_text(self):
+        from xccv.bridge.handlers import deploy as deploy_cmd
+
+        deploy_cmd._gpu_cache = None
+        info = {"pstate": "P0", "temp_c": 45, "power_w": 60,
+                "util_pct": 12, "sm_mhz": 1500}
+        try:
+            with mock.patch("xccv.gpu_monitor.query_gpu",
+                            return_value=info) as q:
+                line, pct, text = deploy_cmd._gpu_fields(
+                    True, {"gpu": {"free_mb": 20, "total_mb": 100}})
+                deploy_cmd._gpu_fields(
+                    True, {"gpu": {"free_mb": 10, "total_mb": 100}})
+                self.assertEqual(q.call_count, 1)
+            self.assertEqual(pct, 12)
+            self.assertIn("GPU：", line)
+            self.assertEqual(text, "80 / 100 MB")
+            with mock.patch("xccv.gpu_monitor.query_gpu",
+                            return_value=info) as q, \
+                    mock.patch.object(deploy_cmd, "_GPU_LINE_TTL_S", 0):
+                deploy_cmd._gpu_fields(
+                    True, {"gpu": {"free_mb": 10, "total_mb": 100}})
+                self.assertEqual(q.call_count, 1)
+        finally:
+            deploy_cmd._gpu_cache = None
+
 
 class IslandPrefTest(unittest.TestCase):
     """灵动岛开关持久化（ui_prefs.json 的 island_enabled）。"""

@@ -712,7 +712,7 @@ class RCNNModel(BaseModel):
         # 冻结骨干：torchvision 官方机制，0=整个 body 冻结（FPN/RPN/头仍可训练）；
         # DCN 替换与 CBAM 包装发生在构造之后，新建模块天然可训练（先冻结后插入）
         trainable_layers = 0 if (freeze_backbone and use_pretrained) else None
-        extra = dict(rpn_post_nms_top_n_train=256, rpn_post_nms_top_n_test=100) \
+        extra = {"rpn_post_nms_top_n_train": 256, "rpn_post_nms_top_n_test": 100} \
             if rpn_reduced else {}
         if arch == "fasterrcnn":
             net = fasterrcnn_resnet50_fpn(weights=None, weights_backbone=bb,

@@ -117,7 +117,9 @@ def scan_negative_images(dataset_dir: Path) -> list[Sample]:
             continue
         try:
             width, height = image_size(img)
-        except Exception:  # noqa: BLE001, S112  损坏图片不进训练
+        except Exception:
+            logging.getLogger(__name__).debug(
+                "skip unreadable dataset image: %s", img, exc_info=True)
             continue
         samples.append(Sample(image_path=img, width=width, height=height, shapes=[]))
     return samples

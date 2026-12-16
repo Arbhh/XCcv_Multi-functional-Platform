@@ -134,7 +134,7 @@ class _OvFeatureEngine:
         ordered = [np.ascontiguousarray(feed[n], dtype=np.float32)
                    for n in self.input_names]
         result = req.infer(ordered)
-        outs = {}
+        outs: dict = {}
         # CompiledModel 直接暴露 inputs/outputs（openvino 2026 起无 .model 属性）
         for i, t in enumerate(self._compiled.outputs):
             name = self.output_names[i]
@@ -157,7 +157,7 @@ class OvClassifierModel(TrtClassifierModel):
     def load_engine(self, engine) -> None:
         """engine = (model.xml 字节, model.bin 字节)。"""
         if not isinstance(engine, tuple):
-            raise RuntimeError("OpenVINO 分类模型需要 (xml, bin) 字节二元组")
+            raise RuntimeError("OpenVINO 分类模型需要 (xml, bin) 字节二元组")  # noqa: TRY004 - 平台预期错误口径
         self._engine = _OvFeatureEngine(engine[0], engine[1])
         log.info("分类 OpenVINO 模型就绪: 输入 %s, %d 类, 输出 %s",
                  self._engine.input_shape, self.num_classes,
@@ -175,7 +175,7 @@ class OvRcnnModel(TrtRcnnModel):
 
     def load_engine(self, engine, heads_ckpt: bytes | None = None) -> None:
         if not isinstance(engine, tuple):
-            raise RuntimeError("OpenVINO R-CNN 模型需要 (xml, bin) 字节二元组")
+            raise RuntimeError("OpenVINO R-CNN 模型需要 (xml, bin) 字节二元组")  # noqa: TRY004 - 平台预期错误口径
         self._engine = _OvFeatureEngine(engine[0], engine[1])
         log.info("R-CNN 特征段（OpenVINO）就绪: 输入 %s, 特征 %s, 任务=%s, %d 类",
                  self._engine.input_shape, self._engine.output_names,

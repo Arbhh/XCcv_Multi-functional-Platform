@@ -158,7 +158,7 @@ class _FlowBatchThread(QThread):
                                     "count_check": info.get("count_check") or "",
                                     "detections": n_det})
                 except Exception as e:  # 单张失败不中断批量
-                    log.error("批量推理失败 %s: %s", rel, e, exc_info=True)
+                    log.exception("批量推理失败 %s: %s", rel, e)
                     results.append({"image": str(rel), "error": f"{type(e).__name__}: {e}"})
                 # 仪表化（排查）：单图超 5 秒记录慢图；每 20 张记一次进度，
                 # 若出现"卡死"，日志能定位停在即可疑的那张图
@@ -174,7 +174,7 @@ class _FlowBatchThread(QThread):
                 json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
             self.finished_ok.emit(str(self._out_dir))
         except Exception as e:
-            log.error("批量运行失败: %s", e, exc_info=True)
+            log.exception("批量运行失败: %s", e)
             self.failed.emit(f"{type(e).__name__}: {e}")
 
 
@@ -302,7 +302,7 @@ class _XcvBatchThread(QThread):
                         try:
                             rendered = overlay_result(base, last_outs)
                         except Exception:
-                            log.debug("结果可视化渲染失败（回退底图）")
+                            log.debug("结果可视化渲染失败（回退底图）", exc_info=True)
                             rendered = base
                         out_img = vis_dir / rel
                         out_img.parent.mkdir(parents=True, exist_ok=True)
@@ -318,7 +318,7 @@ class _XcvBatchThread(QThread):
                             _buf.tofile(str(out_img.with_suffix(".jpg")))
                     results.append({"image": str(rel), "detections": len(det_list)})
                 except Exception as e:  # 单张失败不中断批量
-                    log.error("批量运行失败 %s: %s", rel, e, exc_info=True)
+                    log.exception("批量运行失败 %s: %s", rel, e)
                     results.append({"image": str(rel),
                                     "error": f"{type(e).__name__}: {e}"})
                 self.progress.emit(i + 1, len(self._images))
@@ -328,7 +328,7 @@ class _XcvBatchThread(QThread):
                 encoding="utf-8")
             self.finished_ok.emit(str(self._out_dir))
         except Exception as e:
-            log.error("批量运行失败: %s", e, exc_info=True)
+            log.exception("批量运行失败: %s", e)
             self.failed.emit(f"{type(e).__name__}: {e}")
 
 
@@ -456,7 +456,7 @@ class FlowPage(QWidget):
         self.model_dir_edit.setPlaceholderText("模型目录（流程 JSON / .xvap 所在位置）")
         self.model_dir_edit.returnPressed.connect(self._refresh_flow_combo)
         model_row.addWidget(self.model_dir_edit, stretch=1)
-        # 📁 emoji 在雅黑下被裁切（实测 Q6-1），改用文字按钮；
+        # 需求：文件夹图标 emoji 在雅黑字体下被裁切，改用文字按钮；
         # 宽度不固定（字号放大后固定 56px 会裁切"浏览/新建"）
         btn_model_dir = QPushButton("浏览")
         btn_model_dir.setToolTip("选择模型目录")
@@ -607,7 +607,7 @@ class FlowPage(QWidget):
         text = text.strip().lower()
 
         def match(item: QTreeWidgetItem) -> bool:
-            kind, val = item.data(0, Qt.UserRole) or ("", "")
+            _kind, val = item.data(0, Qt.UserRole) or ("", "")
             hit = text in val.lower()
             child_hit = False
             for i in range(item.childCount()):
@@ -771,7 +771,7 @@ class FlowPage(QWidget):
             try:
                 flow_json, _ = _materialize_xvap(path)
             except Exception as e:
-                log.error("解包失败: %s", e, exc_info=True)
+                log.exception("解包失败: %s", e)
                 return
             self.current_flow_path = flow_json
         else:
@@ -792,7 +792,7 @@ class FlowPage(QWidget):
             try:
                 p, _ = _materialize_xvap(p)
             except Exception as e:
-                log.error("解包失败: %s", e, exc_info=True)
+                log.exception("解包失败: %s", e)
                 return False
         self.model_dir_edit.setText(str(p.parent))
         self._refresh_flow_combo()
@@ -818,7 +818,7 @@ class FlowPage(QWidget):
         try:
             return json.loads(self.current_flow_path.read_text(encoding="utf-8"))
         except Exception as e:
-            log.error("流程读取失败: %s", e)
+            log.exception("流程读取失败: %s", e)
             return None
 
     def _require_flow(self) -> Path | None:
@@ -891,7 +891,7 @@ class FlowPage(QWidget):
 
     def _run_flow_xcv(self, flow: dict, img_path: Path,
                       flow_path: Path | None = None) -> None:
-        """新算子流程运行（纯传统算子链在「流程图」页运行，Q7 修复）。"""
+        """新算子流程运行（纯传统算子链在「流程图」页运行）。"""
         from .engine.flow.snapshot import overlay_result
         from .modeltools.flow_session import FlowSession, _normalize_types
 
@@ -942,7 +942,7 @@ class FlowPage(QWidget):
             try:
                 rendered = overlay_result(base, list(all_outs.values()))
             except Exception:
-                log.debug("结果叠加渲染失败（回退底图）")
+                log.debug("结果叠加渲染失败（回退底图）", exc_info=True)
                 rendered = base
         if rendered is None:
             rendered = img

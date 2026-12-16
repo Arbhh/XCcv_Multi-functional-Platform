@@ -29,7 +29,7 @@ def _alive(widget) -> bool:
 
         return widget is not None and not sip.isdeleted(widget) and widget.isVisible()
     except Exception:
-        log.debug("启动画面可用性探测失败（按不可用处理）")
+        log.debug("启动画面可用性探测失败（按不可用处理）", exc_info=True)
         return False
 
 
@@ -129,7 +129,6 @@ class LoadingSplash(QWidget):
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        w, h = self.width(), self.height()
         card = QRectF(self.rect().adjusted(6, 6, -6, -6))
         path = QPainterPath()
         path.addRoundedRect(card, 16, 16)
@@ -175,6 +174,6 @@ class LoadingSplash(QWidget):
 
 
 def make_splash(name: str, message: str = "") -> LoadingSplash:
-    """兼容旧入口的工厂（v0.5.x 语义）：显示一张居中的加载提示卡。"""
+    """兼容旧入口的工厂：显示一张居中的加载提示卡。"""
     return LoadingSplash.show_splash(name, message)
 

@@ -9,6 +9,7 @@ import { useTestingStore } from './useTestingStore'
 function formText(model: { form: string; task: string; build_cc: number[] | null }, t: TestingT): string {
   if (model.form === 'trt') return t('model.formTrt', { cc: model.build_cc?.join('') ?? '?' })
   if (model.form === 'ov') return t('model.formOv')
+  if (model.form === 'onnx') return t('model.formOnnx')
   // 无监督异常检测与 OCR 不支持加速导出——不展示「去导出 TensorRT」误导文案
   if (model.task === 'anomaly' || model.task === 'ocr') return t('model.formPtNoAccel')
   return t('model.formPt')

@@ -174,7 +174,7 @@ const Thumb = memo(function Thumb({ item, color, onOpen, verdictStatus, onContex
         </span>
         <span className="thumb-text">
           {item.file}
-          {item.badges.length > 0 && <span className="thumb-badges">{'　'}{item.badges.join(' ')}</span>}
+          {item.badges.length > 0 && <span className="thumb-badges">{'\u00a0'}{item.badges.join(' ')}</span>}
         </span>
         {verdictStatus && (
           <span className="thumb-verdict" style={{ color: MARK_COLORS[verdictStatus] }}>

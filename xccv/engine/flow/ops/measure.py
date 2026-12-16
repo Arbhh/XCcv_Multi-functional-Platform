@@ -16,6 +16,7 @@
 """
 
 import math
+from typing import ClassVar
 
 import numpy as np
 
@@ -96,8 +97,8 @@ def geometry_distance(a: Geometry, b: Geometry | None) -> float:
     """按几何种类计算距离（像素），口径见模块说明。"""
     if b is None:
         if a.kind == "line":
-            l = _as_line(a)
-            return float(np.hypot(*(l[1] - l[0])))
+            line = _as_line(a)
+            return float(np.hypot(*(line[1] - line[0])))
         if a.kind == "circle":
             return 2.0 * abs(float(np.asarray(a.data).reshape(-1)[2]))
         if a.kind == "rotated_rect":
@@ -138,7 +139,7 @@ class MeasureDistance(VisionNode):
     OUTPUTS = (Port("image", "image", label="图像"),
                Port("result", "result", label="结果"),
                Port("distance", "number", label="距离"))
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "scale": ParamSpec("scale", "比例尺 mm/px", "float", 0.0, range=(0.0, 1e6),
                            tooltip="0 = 输出像素；>0 = 像素×比例尺得毫米"),
         **_TOL_PARAMS,
@@ -175,7 +176,7 @@ class MeasureAngle(VisionNode):
     OUTPUTS = (Port("image", "image", label="图像"),
                Port("result", "result", label="结果"),
                Port("angle", "number", label="角度"))
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "mode": ParamSpec("mode", "夹角口径", "enum", "acute", options=["acute", "signed"],
                           tooltip="acute=0~90°；signed=从 a 转到 b 的有向角 -180~180°"),
         **_TOL_PARAMS,

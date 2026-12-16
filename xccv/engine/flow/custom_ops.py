@@ -35,6 +35,7 @@ import json
 import re
 import zipfile
 from pathlib import Path
+from typing import ClassVar
 
 from .ir import PORT_TYPES, Geometry, ImageData, MeasureResult, NumberVal
 from .node_base import PARAM_TYPES, ParamSpec, Port, VisionNode
@@ -127,7 +128,7 @@ def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
     return __import__(name, globals, locals, fromlist, level)
 
 
-import builtins as _builtins_mod  # noqa: E402  R21：显式 import（__builtins__ 在
+import builtins as _builtins_mod  # 显式 import（__builtins__ 在
 
 # 不同执行上下文里可能是 dict 也可能是模块，行为不可靠）
 
@@ -324,7 +325,7 @@ def _normalize_graph(graph: dict) -> dict:
 
 # ------------------------------------------------------------------ 节点类
 class _CustomNodeBase(VisionNode):
-    _DEF: dict = {}
+    _DEF: ClassVar[dict] = {}
 
     def run(self, inputs, params, ctx):
         raise NotImplementedError
@@ -435,8 +436,16 @@ def save_op(d: dict, root: Path | None = None, overwrite: bool = True) -> Path:
     return path
 
 
+def _op_path(op_id: str, root: Path | None = None) -> Path:
+    """算子文件路径：id 必须通过白名单校验，防路径穿越。"""
+    ident = str(op_id or "")
+    if not _ID_RE.match(ident):
+        raise ValueError("算子 id 须以小写字母开头，仅含小写字母/数字/下划线（2~41 位）")
+    return operators_dir(root) / f"{ident}.op.json"
+
+
 def read_op(op_id: str, root: Path | None = None) -> dict:
-    return json.loads((operators_dir(root) / f"{op_id}.op.json").read_text(encoding="utf-8"))
+    return json.loads(_op_path(op_id, root).read_text(encoding="utf-8"))
 
 
 def list_custom_ops(root: Path | None = None) -> list:
@@ -446,7 +455,7 @@ def list_custom_ops(root: Path | None = None) -> list:
 
 
 def delete_op(op_id: str, root: Path | None = None) -> bool:
-    path = operators_dir(root) / f"{op_id}.op.json"
+    path = _op_path(op_id, root)
     if not path.exists():
         return False
     path.unlink()

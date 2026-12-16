@@ -18,6 +18,7 @@
 import math
 from datetime import datetime
 from pathlib import Path
+from typing import ClassVar
 
 import cv2
 import numpy as np
@@ -50,7 +51,7 @@ def _parse_roi(text: str, w: int, h: int) -> tuple[int, int, int, int]:
     if x2 <= x1 or y2 <= y1:
         raise ValueError("ROI 宽或高为零/为负")
     roi = (max(0, int(x1)), max(0, int(y1)),
-           min(w, int(round(x2))), min(h, int(round(y2))))
+           min(w, round(x2)), min(h, round(y2)))
     if roi[2] <= roi[0] or roi[3] <= roi[1]:
         # ROI 完全在图外时钳位产生空 patch——find_circle 对空 patch
         # 调 cv2.threshold、find_corner 对空数组调 np.gradient 直接崩；
@@ -74,7 +75,7 @@ class BlobAnalysis(VisionNode):
     INPUTS = (Port("image", "image", label="图像"),)
     OUTPUTS = (Port("image", "image", label="图像"),
                Port("result", "result", label="结果"))
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "threshold_mode": ParamSpec("threshold_mode", "二值化", "enum", "otsu",
                                     options=["otsu", "fixed"]),
         "thresh": ParamSpec("thresh", "固定阈值", "float", 128.0, range=(0.0, 255.0),
@@ -151,7 +152,7 @@ class FindLine(VisionNode):
     OUTPUTS = (Port("image", "image", label="图像"),
                Port("result", "result", label="结果"),
                Port("residual", "number", label="拟合残差"))
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "target": ParamSpec("target", "目标类型", "enum", "edge",
                             options=["edge", "line"],
                             tooltip="edge=明暗边界；line=细线中心"),
@@ -251,7 +252,7 @@ class FindCircle(VisionNode):
     INPUTS = (Port("image", "image", label="图像"),)
     OUTPUTS = (Port("image", "image", label="图像"),
                Port("result", "result", label="结果"))
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "roi": ParamSpec("roi", "测量区", "text", "",
                          tooltip="x1,y1,x2,y2 像素坐标；留空=全图"),
         "num_rays": ParamSpec("num_rays", "射线数", "int", 36, range=(12, 180),
@@ -333,7 +334,7 @@ class FindCorner(VisionNode):
     INPUTS = (Port("image", "image", label="图像"),)
     OUTPUTS = (Port("image", "image", label="图像"),
                Port("result", "result", label="结果"))
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "mode": ParamSpec("mode", "模式", "enum", "harris",
                           options=["harris", "caliper_cross"]),
         "roi": ParamSpec("roi", "测量区", "text", "",
@@ -397,7 +398,7 @@ class TemplateMatch(VisionNode):
     OUTPUTS = (Port("image", "image", label="图像"),
                Port("result", "result", label="结果"),
                Port("score", "number", label="匹配得分"))
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "template_path": ParamSpec("template_path", "模板图片", "path", "",
                                    tooltip="模板 PNG 路径（录制或外部图片）"),
         "roi": ParamSpec("roi", "搜索区", "text", "",
@@ -592,8 +593,8 @@ class TemplateMatch(VisionNode):
         region = levels[scale_out]
         ax = cx / scale_in * scale_out - tww / 2.0
         ay = cy / scale_in * scale_out - thh / 2.0
-        wx = max(0, min(region.shape[1] - tww, int(round(ax)) - radius))
-        wy = max(0, min(region.shape[0] - thh, int(round(ay)) - radius))
+        wx = max(0, min(region.shape[1] - tww, round(ax) - radius))
+        wy = max(0, min(region.shape[0] - thh, round(ay) - radius))
         sub = region[wy:wy + thh + 2 * radius, wx:wx + tww + 2 * radius]
         if sub.shape[0] <= thh or sub.shape[1] <= tww:
             return wx + tww / 2.0, wy + thh / 2.0, 0.0
@@ -621,7 +622,7 @@ class FitRectangle(VisionNode):
     OUTPUTS = (Port("image", "image", label="图像"),
                Port("result", "result", label="结果"),
                Port("angle", "number", label="角度"))
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "threshold_mode": ParamSpec("threshold_mode", "二值化", "enum", "otsu",
                                     options=["otsu", "fixed", "none"]),
         "thresh": ParamSpec("thresh", "固定阈值", "float", 128.0, range=(0.0, 255.0)),
@@ -679,7 +680,7 @@ class FindLinePair(VisionNode):
     OUTPUTS = (Port("image", "image", label="图像"),
                Port("result", "result", label="结果"),
                Port("distance", "number", label="间距"))
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "target": ParamSpec("target", "目标类型", "enum", "edge", options=["edge", "line"]),
         "scan": ParamSpec("scan", "卡尺方向", "enum", "vertical",
                           options=["vertical", "horizontal"],

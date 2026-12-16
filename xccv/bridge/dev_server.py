@@ -33,8 +33,7 @@ PREFIX = "/__bridge"
 STATE_FILE = ("platform_data", "bridge_dev.json")
 _MAX_EVENT_QUEUE = 1000
 _INVOKE_WAIT_SEC = 660.0      # 同步命令最长等待（模型加载上限 600s 之上）
-_ALLOWED_ORIGIN_PREFIXES = ("http://127.0.0.1", "http://localhost",
-                            "http://[::1]")
+_ALLOWED_ORIGIN_HOSTS = ("127.0.0.1", "localhost", "::1")
 
 
 def _state_path() -> Path:
@@ -58,10 +57,21 @@ def _clear_state() -> None:
         pass
 
 
+def _origin_allowed(origin: str) -> bool:
+    """Origin 精确校验：仅 http 且主机名恰为本地回环（不接受前缀伪装的域名）。"""
+    from urllib.parse import urlsplit
+
+    try:
+        parts = urlsplit(origin)
+    except ValueError:
+        return False
+    return parts.scheme == "http" and (parts.hostname or "") in _ALLOWED_ORIGIN_HOSTS
+
+
 def _check_request(request, token: str) -> str | None:
     """请求准入：来源须为本地开发源或非浏览器客户端；令牌须匹配。"""
     origin = request.headers.get("origin")
-    if origin and not any(origin.startswith(p) for p in _ALLOWED_ORIGIN_PREFIXES):
+    if origin and not _origin_allowed(origin):
         return "origin-not-allowed"
     provided = request.headers.get("authorization", "")
     provided = provided.removeprefix("Bearer ")
@@ -100,7 +110,8 @@ def create_app(backend=None, token: str | None = None):
             return _reject(bad, 403)
         try:
             body = await request.json()
-        except Exception:  # noqa: BLE001
+        except Exception:
+            log.debug("dev server invalid json body", exc_info=True)
             return _reject("invalid-json", 400)
         if not isinstance(body, dict) or not body.get("cmd"):
             return _reject("bad-envelope", 400)

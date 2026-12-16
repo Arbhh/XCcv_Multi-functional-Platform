@@ -38,7 +38,7 @@ try:
     from xccv.modeltools.flowgraph_web_window import FlowGraphWebWindow
     # offscreen/minimal 平台下 QtWebEngine 无法初始化（进程内即崩），等效不可用
     _WEB_OK = os.environ.get("QT_QPA_PLATFORM") not in ("offscreen", "minimal")
-except Exception:
+except Exception:  # noqa: BLE001 - 可选 Web 窗口导入失败降级
     FlowGraphWebWindow = None
     _WEB_OK = False
 from xccv.engine.detection_flow import graph_to_chain
@@ -141,7 +141,7 @@ class BridgeTest(unittest.TestCase):
             w.close()
 
     def test_save_json_message(self):
-        w, app = self._window()
+        w, _app = self._window()
         with tempfile.TemporaryDirectory() as td:
             w.current_path = Path(td) / "flow.json"
             w.bridge.message("XCCV:" + json.dumps({"action": "save_json",
@@ -454,7 +454,7 @@ class RegionPickerJsTest(unittest.TestCase):
         loop.exec_()
 
     def test_draw_three_shapes_and_writeback(self):
-        w, app = self._window()
+        w, _app = self._window()
         self._wait(4500)   # 页面加载 + 节点库握手（懒加载）
         data_url = self._png_data_url()
         setup = self._js(w, f"""

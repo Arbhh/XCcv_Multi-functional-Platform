@@ -12,21 +12,26 @@ import io
 import logging
 import subprocess
 
+from .platform_win import NO_WINDOW_FLAGS, find_nvidia_smi
+
 log = logging.getLogger(__name__)
 
 _QUERY_FIELDS = ("pstate", "temperature.gpu", "power.draw",
                  "utilization.gpu", "clocks.sm")
-_QUERY = ("nvidia-smi", "--query-gpu=" + ",".join(_QUERY_FIELDS),
-          "--format=csv,noheader,nounits")
+_QUERY_ARGS = ("--query-gpu=" + ",".join(_QUERY_FIELDS),
+               "--format=csv,noheader,nounits")
 
 
 def query_gpu(timeout: float = 5.0) -> dict | None:
     """单次查询 → {"pstate": "P0", "temp_c": 45, "power_w": 62.4,
     "util_pct": 12, "sm_mhz": 1500}；不可用/失败 → None。"""
     try:
-        proc = subprocess.run(_QUERY, capture_output=True, text=True,
-                              timeout=timeout, creationflags=getattr(
-                                  subprocess, "CREATE_NO_WINDOW", 0))
+        exe = find_nvidia_smi()
+        if not exe:
+            return None
+        proc = subprocess.run([exe, *_QUERY_ARGS], capture_output=True,
+                              text=True, timeout=timeout, check=False,
+                              creationflags=NO_WINDOW_FLAGS)
         if proc.returncode != 0 or not proc.stdout.strip():
             return None
         row = next(csv.reader(io.StringIO(proc.stdout.strip())))
@@ -57,7 +62,7 @@ def _num(v, unit: str = "") -> str:
 
 
 def format_gpu_line(info: dict) -> str:
-    """dict → 一行 UI 文案（P6/P8 掉频提示）；字段缺失/不可解析时不抛错。"""
+    """GPU 状态字典 → 一行界面文案（含掉频提示）；字段缺失或不可解析时不抛错。"""
     warn = ""
     p = str(info.get("pstate") or "").upper()
     if p in ("P6", "P8", "P10", "P12"):

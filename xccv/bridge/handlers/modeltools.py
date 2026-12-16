@@ -85,6 +85,8 @@ class _ToolsJob:
 
     def _on_event(self, obj: dict) -> None:
         ev = obj.get("event")
+        if self.cancelled and ev in ("done", "error"):
+            return
         if ev in ("progress", "status"):
             self._progress(obj.get("frac"), str(obj.get("text") or ""))
         elif ev == "phase":
@@ -116,6 +118,10 @@ class _ToolsJob:
                                              "message": self.error})
 
     def _on_exit(self, code: int) -> None:
+        if self.cancelled:
+            if getattr(self.be, "_tools_job", None) is self:
+                self.be._tools_job = None
+            return
         if code != 0 and not self.error:
             tail = list(getattr(self.handle, "stderr_tail", []))[-6:]
             log.error("模型工具子进程异常退出（%s，代码 %s）：%s",
@@ -127,6 +133,8 @@ class _ToolsJob:
             self.be._tools_last = {
                 "kind": self.kind, "frac": self.frac, "text": self.text,
                 "result": self.result, "error": self.error}
+        if getattr(self.be, "_tools_job", None) is self:
+            self.be._tools_job = None
 
 
 def json_short(data) -> str:
@@ -148,13 +156,22 @@ def _start(be, kind: str, cmd: list) -> dict:
     if _job(be) is not None:
         raise BridgeError("busy", "已有模型工具作业在运行（同类互斥），请等待结束")
     job = _ToolsJob(be, kind)
+    # 先登记后启动：瞬时退出时 _on_exit 可按身份清理并留痕
+    be._tools_job = job
     try:
         job.start(cmd)
     except JobRejected as e:
+        if getattr(be, "_tools_job", None) is job:
+            be._tools_job = None
         raise BridgeError("busy", str(e)) from e
     except OSError as e:
+        if getattr(be, "_tools_job", None) is job:
+            be._tools_job = None
         raise BridgeError("internal", f"{kind} 子进程启动失败：{e}") from e
-    be._tools_job = job
+    except Exception as e:
+        if getattr(be, "_tools_job", None) is job:
+            be._tools_job = None
+        raise BridgeError("internal", f"{kind} 子进程启动失败：{e}") from e
     return {"started": True, "message": f"{kind} 作业已启动（PID {job.handle.pid}）"}
 
 
@@ -261,17 +278,19 @@ def tools_prune(be, args):
 
 @command("tools.export", required=("backend", "src", "dst", "imgsz"),
          optional=("half",),
-         desc="加速导出作业（engine/ovir → worker trt/ov；事件 tools.progress/done/failed）")
+         desc="加速导出作业（engine/ovir/onnx → worker trt/ov/onnx；事件 tools.progress/done/failed）")
 def tools_export(be, args):
     backend = str(args.get("backend") or "").strip().lower()
-    mapped = {"engine": "trt", "trt": "trt", "ovir": "ov", "ov": "ov"}.get(backend)
+    mapped = {"engine": "trt", "trt": "trt", "ovir": "ov", "ov": "ov",
+              "onnx": "onnx"}.get(backend)
     if mapped is None:
-        raise BridgeError("bad_args", "导出后端须为 engine 或 ovir")
+        raise BridgeError("bad_args", "导出后端须为 engine、ovir 或 onnx")
     src, dst = Path(str(args.get("src") or "")), Path(str(args.get("dst") or ""))
     if not src.is_file():
         raise BridgeError("not_found", f"权重文件不存在：{src}")
     if not str(dst) or str(dst) == ".":
-        dst = src.with_suffix(".engine" if mapped == "trt" else ".ovir")
+        dst = src.with_suffix({"trt": ".engine", "ov": ".ovir",
+                               "onnx": ".onnx"}[mapped])
     if not dst.parent.is_dir():
         try:
             dst.parent.mkdir(parents=True, exist_ok=True)
@@ -419,10 +438,11 @@ def tools_dataop(be, args):
             result = {"count": len(plan)}
         if not result.get("ok", True):
             return {"ok": False, "message": str(result.get("error") or "估算失败"),
-                    "result": _plain(result)}
+                    "result": _plain(result), "rows": []}
+        rows = _rows([result])
         return {"ok": True, "message": "估算完成（只读）",
                 "count": int(result.get("estimate") or result.get("count") or 0),
-                "result": _plain(result)}
+                "result": _plain(result), "rows": rows}
     if body.get("confirm") is False:
         raise BridgeError("bad_args", "未确认执行，已取消")
     plan = plans.pop(tool, None)
@@ -435,7 +455,9 @@ def tools_dataop(be, args):
             backup = body.get("backup")
             backup_path = None
             if backup is True:
-                backup_path = _path(body, "dst") / "backup"
+                explicit = str(body.get("backup_dir") or "").strip()
+                backup_path = (Path(explicit) if explicit
+                               else _path(body, "dst") / "backup")
             elif isinstance(backup, str) and backup:
                 backup_path = Path(backup)
             result = apply_delete(plan, backup_dir=backup_path)

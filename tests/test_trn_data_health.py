@@ -130,7 +130,7 @@ class HealthCheckTest(_TempHome):
 
         from xccv.engine.io_utils import imread_unicode, imwrite_unicode
 
-        det, _ = make_labelme_dataset(self.root / "det", n_images=4)
+        _det, _ = make_labelme_dataset(self.root / "det", n_images=4)
         # 复制一张图为两个新名字（同一内容 → dHash 相同），json 一并复制入扫
         src = self.root / "det" / "img00.png"
         img = imread_unicode(src)
@@ -184,12 +184,12 @@ class PreflightTest(unittest.TestCase):
     def _project(self, **kw):
         from xccv.training.project import Project
 
-        base = dict(name="t", dataset_dir="d", model_dir="m",
-                    task="detection", model_name="yolo11n",
-                    epochs=30, patience=10, learning_rate=0.01,
-                    val_ratio=0.2, batch_size=4, multiply_factor=1,
-                    augment_ops={"resize": {"width": 640, "height": 640}},
-                    device="auto", use_amp=True)
+        base = {"name": "t", "dataset_dir": "d", "model_dir": "m",
+                    "task": "detection", "model_name": "yolo11n",
+                    "epochs": 30, "patience": 10, "learning_rate": 0.01,
+                    "val_ratio": 0.2, "batch_size": 4, "multiply_factor": 1,
+                    "augment_ops": {"resize": {"width": 640, "height": 640}},
+                    "device": "auto", "use_amp": True}
         base.update(kw)
         return Project(**base)
 
@@ -479,7 +479,7 @@ class FlowSchemaContract(unittest.TestCase):
             [{"id": 1, "type": "image_loader", "properties": {"path": "x"}},
              {"id": 2, "type": "result_output", "properties": {}}],
             [[1, 1, 99, 2, 0]])   # 输出槽 99 越界
-        with self.assertRaises(Exception):
+        with self.assertRaises(Exception):  # noqa: B017 - 图校验异常类型由引擎内部决定
             Executor(g).validate()
 
     def test_port_type_mismatch_rejected(self):
@@ -786,7 +786,7 @@ class SubspaceAdMathTest(unittest.TestCase):
         from xccv.engine.models.registry import MODEL_SPECS
 
         self.assertIn("subspacead", MODEL_SPECS)
-        task, desc, _f = MODEL_SPECS["subspacead"]
+        task, _desc, _f = MODEL_SPECS["subspacead"]
         self.assertEqual(task, TaskType.ANOMALY)
 
 

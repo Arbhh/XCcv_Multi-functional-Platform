@@ -8,6 +8,8 @@
 - roi_extract 的 rect 模式：直接裁剪（彩色保持彩色）。
 """
 
+from typing import ClassVar
+
 import cv2
 import numpy as np
 
@@ -34,7 +36,7 @@ class GaussianBlur(VisionNode):
     CATEGORY = "预处理"
     INPUTS = (Port("image", "image", label="图像"),)
     OUTPUTS = (Port("image", "image", label="图像"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "ksize": ParamSpec("ksize", "核数", "int", 3, range=(1, 31),
                            tooltip="高斯核边长（奇数，越大越模糊）"),
         "sigma": ParamSpec("sigma", "Sigma", "float", 0.0, range=(0.0, 10.0),
@@ -56,7 +58,7 @@ class MedianBlur(VisionNode):
     CATEGORY = "预处理"
     INPUTS = (Port("image", "image", label="图像"),)
     OUTPUTS = (Port("image", "image", label="图像"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "ksize": ParamSpec("ksize", "核数", "int", 3, range=(3, 31),
                            tooltip="中值窗口边长（奇数）"),
     }
@@ -75,7 +77,7 @@ class BilateralFilter(VisionNode):
     CATEGORY = "预处理"
     INPUTS = (Port("image", "image", label="图像"),)
     OUTPUTS = (Port("image", "image", label="图像"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "d": ParamSpec("d", "邻域直径", "int", 9, range=(1, 15)),
         "sigma_color": ParamSpec("sigma_color", "颜色σ", "float", 75.0,
                                  range=(1.0, 200.0), tooltip="越大越混色"),
@@ -102,7 +104,7 @@ class Clahe(VisionNode):
     CATEGORY = "预处理"
     INPUTS = (Port("image", "image", label="图像"),)
     OUTPUTS = (Port("image", "image", label="图像"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "clip_limit": ParamSpec("clip_limit", "对比度上限", "float", 2.0,
                                 range=(0.1, 10.0)),
         "tile_size": ParamSpec("tile_size", "分块", "int", 8, range=(1, 32),
@@ -129,7 +131,7 @@ class Threshold(VisionNode):
     CATEGORY = "预处理"
     INPUTS = (Port("image", "image", label="图像"),)
     OUTPUTS = (Port("image", "image", label="图像"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "mode": ParamSpec("mode", "模式", "enum", "global",
                           options=["global", "otsu", "adaptive"]),
         "thresh": ParamSpec("thresh", "阈值", "float", 127.0, range=(0.0, 255.0),
@@ -171,7 +173,7 @@ class Morphology(VisionNode):
     CATEGORY = "预处理"
     INPUTS = (Port("image", "image", label="图像"),)
     OUTPUTS = (Port("image", "image", label="图像"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "op": ParamSpec("op", "运算", "enum", "open",
                         options=["erode", "dilate", "open", "close",
                                  "gradient", "tophat", "blackhat"]),
@@ -180,7 +182,7 @@ class Morphology(VisionNode):
         "iterations": ParamSpec("iterations", "迭代次数", "int", 1, range=(1, 10)),
     }
 
-    _OPS = {"erode": cv2.MORPH_ERODE, "dilate": cv2.MORPH_DILATE,
+    _OPS: ClassVar[dict] = {"erode": cv2.MORPH_ERODE, "dilate": cv2.MORPH_DILATE,
             "open": cv2.MORPH_OPEN, "close": cv2.MORPH_CLOSE,
             "gradient": cv2.MORPH_GRADIENT, "tophat": cv2.MORPH_TOPHAT,
             "blackhat": cv2.MORPH_BLACKHAT}
@@ -208,7 +210,7 @@ class CannyEdge(VisionNode):
     CATEGORY = "预处理"
     INPUTS = (Port("image", "image", label="图像"),)
     OUTPUTS = (Port("image", "image", label="图像"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "low": ParamSpec("low", "低阈值", "float", 50.0, range=(0.0, 255.0)),
         "high": ParamSpec("high", "高阈值", "float", 150.0, range=(0.0, 255.0)),
         "aperture": ParamSpec("aperture", "Sobel 核", "enum", 3,
@@ -237,7 +239,7 @@ class SobelEdge(VisionNode):
     CATEGORY = "预处理"
     INPUTS = (Port("image", "image", label="图像"),)
     OUTPUTS = (Port("image", "image", label="图像"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "dx": ParamSpec("dx", "X 方向", "enum", 1, options=[0, 1]),
         "dy": ParamSpec("dy", "Y 方向", "enum", 0, options=[0, 1]),
         "ksize": ParamSpec("ksize", "核数", "enum", 3, options=[1, 3, 5, 7],
@@ -272,7 +274,7 @@ class FftFilter(VisionNode):
     CATEGORY = "预处理"
     INPUTS = (Port("image", "image", label="图像"),)
     OUTPUTS = (Port("image", "image", label="图像"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "mode": ParamSpec("mode", "模式", "enum", "lowpass",
                           options=["lowpass", "highpass", "bandstop"]),
         "cutoff_ratio": ParamSpec("cutoff_ratio", "截止比", "float", 0.1,
@@ -319,14 +321,14 @@ class AffineTransform(VisionNode):
     INPUTS = (Port("image", "image", label="图像"),
               Port("matrix_in", "result", required=False, label="归正矩阵"))
     OUTPUTS = (Port("image", "image", label="图像"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "matrix": ParamSpec("matrix", "矩阵(6元)", "text", "1,0,0,0,1,0",
                             tooltip="行优先 a,b,tx,c,d,ty"),
         "interp": ParamSpec("interp", "插值", "enum", "linear",
                             options=["nearest", "linear", "cubic"]),
     }
 
-    _INTERP = {"nearest": cv2.INTER_NEAREST, "linear": cv2.INTER_LINEAR,
+    _INTERP: ClassVar[dict] = {"nearest": cv2.INTER_NEAREST, "linear": cv2.INTER_LINEAR,
                "cubic": cv2.INTER_CUBIC}
 
     def validate(self, params):
@@ -376,7 +378,7 @@ class RoiExtract(VisionNode):
     INPUTS = (Port("image", "image", label="图像"),
               Port("polygon", "result", required=False, label="几何结果"))
     OUTPUTS = (Port("image", "image", label="图像"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "mode": ParamSpec("mode", "模式", "enum", "rect",
                           options=["rect", "annulus", "polygon"]),
         "x": ParamSpec("x", "X 比例", "float", 0.0, range=(0.0, 1.0),
@@ -395,10 +397,10 @@ class RoiExtract(VisionNode):
         h, w = mat.shape[:2]
         mode = params["mode"]
         if mode == "rect":
-            x1 = int(round(params["x"] * w))
-            y1 = int(round(params["y"] * h))
-            x2 = min(w, int(round((params["x"] + params["w"]) * w)))
-            y2 = min(h, int(round((params["y"] + params["h"]) * h)))
+            x1 = round(params["x"] * w)
+            y1 = round(params["y"] * h)
+            x2 = min(w, round((params["x"] + params["w"]) * w))
+            y2 = min(h, round((params["y"] + params["h"]) * h))
             if x2 - x1 < 1 or y2 - y1 < 1:
                 raise ValueError("rect 区域宽/高不足 1 像素，请检查比例参数")
             meta = dict(img.meta)
@@ -451,7 +453,7 @@ class SharpenUnsharp(VisionNode):
     CATEGORY = "预处理"
     INPUTS = (Port("image", "image", label="图像"),)
     OUTPUTS = (Port("image", "image", label="图像"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "amount": ParamSpec("amount", "强度", "float", 1.0, range=(0.0, 5.0),
                             tooltip="0=不锐化；1~2 常用"),
         "ksize": ParamSpec("ksize", "半径核数", "int", 5, range=(1, 51),
@@ -484,7 +486,7 @@ class GammaCorr(VisionNode):
     CATEGORY = "预处理"
     INPUTS = (Port("image", "image", label="图像"),)
     OUTPUTS = (Port("image", "image", label="图像"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "gamma": ParamSpec("gamma", "Gamma", "float", 1.0, range=(0.1, 5.0),
                            tooltip="<1 提亮暗部；>1 压暗；1=不变"),
     }
@@ -505,7 +507,7 @@ class Invert(VisionNode):
     CATEGORY = "预处理"
     INPUTS = (Port("image", "image", label="图像"),)
     OUTPUTS = (Port("image", "image", label="图像"),)
-    PARAMS = {}
+    PARAMS: ClassVar[dict] = {}
 
     def run(self, inputs, params, ctx):
         img = inputs["image"]
@@ -524,7 +526,7 @@ class BrightnessContrast(VisionNode):
     CATEGORY = "预处理"
     INPUTS = (Port("image", "image", label="图像"),)
     OUTPUTS = (Port("image", "image", label="图像"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "contrast": ParamSpec("contrast", "对比度", "float", 1.0, range=(0.0, 5.0),
                               tooltip="增益 α：>1 拉开明暗差"),
         "brightness": ParamSpec("brightness", "亮度", "float", 0.0, range=(-255.0, 255.0),
@@ -566,7 +568,7 @@ class FlatFieldCorr(VisionNode):
     CATEGORY = "预处理"
     INPUTS = (Port("image", "image", label="图像"),)
     OUTPUTS = (Port("image", "image", label="图像"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "mode": ParamSpec("mode", "方式", "enum", "blur_divide",
                           options=["blur_divide", "blur_subtract", "reference"]),
         "ksize": ParamSpec("ksize", "背景核数", "int", 51, range=(3, 1001),
@@ -619,7 +621,7 @@ class BitPlane(VisionNode):
     CATEGORY = "预处理"
     INPUTS = (Port("image", "image", label="图像"),)
     OUTPUTS = (Port("image", "image", label="图像"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "plane": ParamSpec("plane", "位序号", "int", 7, range=(0, 7),
                            tooltip="0=最低位（噪声多），7=最高位（主体轮廓）"),
         "keep_above": ParamSpec("keep_above", "保留高位", "bool", False,

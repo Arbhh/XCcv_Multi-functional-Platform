@@ -7,6 +7,7 @@ import { systemApi, type DimThresholds } from '../../bridge/api'
 import { VERDICTS, type GroupEntry, type VerdictStatus } from '../../bridge/contracts'
 import type { TestingT } from '../../i18n'
 import { REVIEW_COLORS } from '../../lib/format'
+import { p } from '../../lib/punct'
 import SegTabs from '../../app/SegTabs'
 import ThresholdPanel from './ThresholdPanel'
 import ResultViewModal from './ResultViewModal'
@@ -78,7 +79,7 @@ export default function ReviewPage() {
     useReviewStore.getState().setRunning(false)
     void useReviewStore.getState().restore()
     const extra = d.gt_skipped_shapes ? ` ${t('review.skipped', { n: d.gt_skipped_shapes })}` : ''
-    setHint(`${t('review.doneLine', { images: d.images, detections: d.detections })}；${t('review.adjustHint')}。${extra}`)
+    setHint(`${t('review.doneLine', { images: d.images, detections: d.detections })}${p('semiSep')}${t('review.adjustHint')}${p('period')}${extra}`)
     void message.success(t('review.done'))
   })
   useBridgeEvent('review.failed', (d) => {
@@ -152,10 +153,10 @@ export default function ReviewPage() {
     : !counts
       ? '…'
       : scope === 'unjudged'
-        ? `OK ${counts.ok} · NG ${counts.ng}（${t('review.statsNoGt')}）`
+        ? `OK ${counts.ok} · NG ${counts.ng}${p('paren', { text: t('review.statsNoGt') })}`
         : `${t('review.statsCorrect')} ${counts.correct} · ${t('review.statsMissed')} ${counts.missed} · ` +
           `${isCls ? t('review.groupWrong') : t('review.groupOver')} ${counts.over}` +
-          (counts.unjudged ? ` · ${t('review.statsUnjudged')} ${counts.unjudged}（${t('review.statsNoGt')}）` : '')
+          (counts.unjudged ? ` · ${t('review.statsUnjudged')} ${counts.unjudged}${p('paren', { text: t('review.statsNoGt') })}` : '')
 
   // 稳定回调（useCallback）：弹窗开关等整页重渲染不得让 ThumbGrid 的 memo
   // 回调换身份会让浅比较整组失效
@@ -274,7 +275,7 @@ export default function ReviewPage() {
               placeholder={t('review.noRun')}
               options={(detail?.runs ?? []).map((r) => ({
                 value: r.run_dir,
-                label: `${r.name}（${r.status_text}）`,
+                label: `${r.name}${p('paren', { text: r.status_text })}`,
               }))}
               onChange={(v) => useReviewStore.getState().setRun(v)}
               popupMatchSelectWidth={false}

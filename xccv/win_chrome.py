@@ -11,7 +11,6 @@
 """
 
 import ctypes
-import ctypes.wintypes
 
 from PyQt5.QtCore import QEvent, QPoint, Qt
 from PyQt5.QtGui import QColor, QPainter, QPen
@@ -24,8 +23,12 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from .platform_win import IS_WINDOWS
 from .ui_style import token
 from .ui_widgets import window_icon
+
+if IS_WINDOWS:   # Windows 消息结构仅 Windows 可用；非 Windows 不导入
+    import ctypes.wintypes
 
 _EDGE = 6
 _HEADER_H = 38
@@ -251,7 +254,8 @@ class ChromeMainWindow(QMainWindow):
             self.setStyleSheet(cur + extra)
         self._body.layout().addWidget(widget)
 
-    def setWindowTitle(self, title: str) -> None:  # noqa: N802（Qt 命名）
+    # Qt 覆写方法名与 Qt API 一致（驼峰命名）
+    def setWindowTitle(self, title: str) -> None:
         super().setWindowTitle(title)
         self._title_lbl.setText(title)
 
@@ -271,9 +275,7 @@ class ChromeMainWindow(QMainWindow):
             if getattr(w, "_chrome_drag_exempt", False):
                 return False
             w = w.parentWidget()
-        if child is self._header or isinstance(child, QLabel):
-            return True
-        return False
+        return bool(child is self._header or isinstance(child, QLabel))
 
     def mouseDoubleClickEvent(self, event):
         if (event.pos().y() <= self._header_h

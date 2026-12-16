@@ -113,7 +113,7 @@ class InfoPageMixin:
         btn_refresh = QPushButton("刷新统计")
         btn_refresh.clicked.connect(self._refresh_stats)
         btn_refresh.clicked.connect(lambda: self._refresh_augment_preview(new_image=True))
-        # 数据体检：仅提示/警告两档，附「去标注平台处理」闭环（）
+        # 需求：数据体检只给提示/警告两档，并附「去标注平台处理」跳转
         self.btn_health = QPushButton("数据体检")
         self.btn_health.setToolTip(
             "检查类别不均衡、样本过少、验证集类别缺失、疑似重复图、尺寸离群等；\n"
@@ -1105,7 +1105,7 @@ class InfoPageMixin:
     def _open_dev_options(self):
         DevOptionsDialog(self).exec_()
     def _run_health_report(self):
-        """数据体检报告（异步扫描；仅提示/警告两档 + 去标注平台处理闭环）。"""
+        """数据体检报告（异步扫描；提示/警告两档 + 去标注平台处理跳转）。"""
         from ...i18n import tr
 
         worker = getattr(self, "_health_worker", None)
@@ -1144,7 +1144,7 @@ class InfoPageMixin:
         QMessageBox.warning(self, tr("数据体检失败"),
                             f"{tr('读取数据集失败：')}{message}")
     def _goto_annotation(self):
-        """体检闭环：拉起标注平台并定位到数据集目录（launcher 参数透传）。"""
+        """需求：拉起标注平台并定位到数据集目录（launcher 参数透传）。"""
         from ... import launcher
 
         dataset = self.project.dataset_dir or None

@@ -26,6 +26,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -300,7 +301,7 @@ class OpOnListTest(unittest.TestCase):
 
 
 class _FakeModel:
-    classes = ["part"]
+    classes: ClassVar[list] = ["part"]
 
     def __init__(self, fail_on=None):
         self.calls = 0
@@ -505,7 +506,7 @@ class WorkbenchChainTest(unittest.TestCase):
                           lib["xccv2/merge_results"]]
         graph, err = w._build_chain_graph("x.png")
         self.assertIsNone(err, err)
-        links = {(l[3], l[4]): (l[1], l[2]) for l in graph["links"]}
+        links = {(ln[3], ln[4]): (ln[1], ln[2]) for ln in graph["links"]}
         # 图像输出沿链直通（过滤节点带图像输出）；合并的图像
         # 输入连不到上游图像时兜底接原图（Consumption 语义见 _build_chain_graph）
         self.assertEqual(links[(4, 0)], (3, 0))   # 裁图的图像输入 ← 区域保留的图像直通

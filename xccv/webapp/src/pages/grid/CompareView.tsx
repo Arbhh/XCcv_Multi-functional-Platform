@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { compareApi } from '../../bridge/api'
+import { p } from '../../lib/punct'
 import { useBridgeStatus } from '../../bridge/react'
 import type { CompareData } from '../../bridge/contracts'
 import TrainingChart, { type CurveSeries } from '../training/TrainingChart'
@@ -107,7 +108,7 @@ export function CompareView({ project, runDirs, standalone }: CompareViewProps) 
     const probs = (cfg?.augment_probs ?? {}) as Record<string, number>
     const names = Object.keys(ops)
     if (!names.length) return t('compare.augmentNone')
-    return names.map((op) => `${op}(${Number(probs[op] ?? 0.5)})`).join('、')
+    return names.map((op) => `${op}(${Number(probs[op] ?? 0.5)})`).join(p('listSep'))
   }
 
   const paramKeys = useMemo(
@@ -183,7 +184,7 @@ export function CompareView({ project, runDirs, standalone }: CompareViewProps) 
 
       {(data?.warnings ?? []).length > 0 && (
         <div className="grid-compare-warning" data-testid="compare-warning">
-          {data?.warnings.join('；')}
+          {data?.warnings.join(p('semiSep'))}
         </div>
       )}
 

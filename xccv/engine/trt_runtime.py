@@ -9,6 +9,7 @@
 
 import logging
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
@@ -78,7 +79,7 @@ def engine_mismatch_message(built_cc, local_cc) -> str:
             "权重（.pt）在本机重新生成加速模型。")
 
 
-def engine_compute_mismatch(meta) -> str:
+def engine_compute_mismatch(meta) -> str | None:
     """引擎元数据算力预检（加载前，不必先反序列化）。
 
     meta 记录了生成时算力（cc_build）且与本机不同 → 返回中文指引；其余情况
@@ -314,7 +315,7 @@ class TrtRcnnModel(BaseModel):
 
     def __init__(self, meta: dict, device: str = "cuda"):
         super().__init__(len(meta["classes"]), device)
-        self.task = TaskType(meta["task"])
+        self.task: TaskType = TaskType(meta["task"])
         self.arch = meta.get("arch", "maskrcnn")
         self.classes = list(meta["classes"])
         self.num_classes = len(self.classes)
@@ -322,8 +323,8 @@ class TrtRcnnModel(BaseModel):
         self._min_size = int(meta.get("min_size", 640))
         self._max_size = int(meta.get("max_size", 1066))
         self._feat_keys = list(meta.get("feat_keys") or ["0", "1", "2", "3", "pool"])
-        self._heads = None  # 惰性重建的 RPN/RoI 头（引擎构建时一并打包进容器）
-        self._engine: TrtEngine | None = None
+        self._heads: Any = None  # 惰性重建的 RPN/RoI 头（引擎构建时一并打包进容器）
+        self._engine: Any = None
         self.device = resolve_device(device)
 
     def load_engine(self, engine_path, heads_ckpt: bytes | None = None) -> None:
@@ -409,7 +410,7 @@ class TrtRcnnModel(BaseModel):
             image_bgr = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
         H, W = self._engine.input_shape[1:]   # 引擎帧 = (min_size, max_size)
         h0, w0 = image_bgr.shape[:2]
-        # T14 letterbox 对齐：与 torch 源模型 GeneralizedRCNNTransform 同口径
+        # 需求：letterbox 几何与 torch 源模型 GeneralizedRCNNTransform 保持一致
         # ——比例缩放（短边→min_size，长边≤max_size）+ 右下 pad 到引擎帧。
         # 旧实现整图拉伸到方帧，特征分布与源模型不一致（分数偏差根因）。
         scale = self._min_size / min(h0, w0)
@@ -467,11 +468,11 @@ class TrtClassifierModel(BaseModel):
 
     def __init__(self, classes: list[str], input_size, device: str = "cuda"):
         super().__init__(len(classes), device)
-        self.task = TaskType.CLASSIFICATION
+        self.task: TaskType = TaskType.CLASSIFICATION
         self.classes = list(classes)
         self.num_classes = len(classes)
         self._input_size = input_size
-        self._engine: TrtEngine | None = None
+        self._engine: Any = None
         # 灰度训练标记（registry 按容器头 color_mode 回填；缺省彩色）
         self.color_mode = "color"
         self.device = resolve_device(device)

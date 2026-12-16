@@ -526,11 +526,10 @@ class GradCheckpointTest(unittest.TestCase):
 
     def test_eval_falls_back_to_original_forward(self):
         model = self._tiny_net()
-        imgs, tgts = self._batch(model)
+        imgs, _tgts = self._batch(model)
         from xccv.engine.models.rcnn import _apply_grad_checkpoint, _restore_grad_checkpoint
 
         model.net.eval()
-        orig_body_forward = model.net.backbone.body.forward
         patched = _apply_grad_checkpoint(model.net)
         try:
             with torch.no_grad():
@@ -548,8 +547,8 @@ CPU 上运行较慢（每个模型约 1-3 分钟），与快速单元测试分�
 
 import unittest
 
-from xccv.engine.models.base import TrainConfig, TrainReporter
-from xccv.engine.models.registry import create_model, load_model
+from xccv.engine.models.base import TrainReporter
+from xccv.engine.models.registry import load_model
 
 
 class Recorder(TrainReporter):
@@ -629,7 +628,7 @@ class ModelIntegrationTest(unittest.TestCase):
                         self.root / "out_yoloseg", image_size=64)
         model = create_model("yolo11n-seg", TaskType.SEGMENTATION, 2, use_pretrained=False)
         rec = Recorder()
-        metrics = model.train(cfg, rec)
+        model.train(cfg, rec)
         self.assertTrue(rec.finished[0])
         pred = model.predict(np.zeros((96, 96, 3), np.uint8))
         self.assertTrue(pred.masks is None or len(pred.masks) == len(pred.boxes))
@@ -656,7 +655,7 @@ class ModelIntegrationTest(unittest.TestCase):
                         self.root / "out_mrcnn", image_size=96)
         model = create_model("maskrcnn", TaskType.SEGMENTATION, 2, use_pretrained=False)
         rec = Recorder()
-        metrics = model.train(cfg, rec)
+        model.train(cfg, rec)
         self.assertTrue(rec.finished[0])
         pred = model.predict(np.zeros((96, 96, 3), np.uint8), conf=0.5)
         self.assertTrue(pred.masks is None or len(pred.masks) == len(pred.boxes))

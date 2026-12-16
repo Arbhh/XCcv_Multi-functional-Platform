@@ -13,6 +13,7 @@ C# 接口/独立推理服务共用同一份 schema。原则：
 """
 
 import json
+import math
 from datetime import datetime
 from pathlib import Path
 
@@ -20,8 +21,27 @@ SCHEMA_VERSION = 1
 _TOPK = 5  # 分类导出的 Top-K（与测试平台"识别结果"面板一致）
 
 
+def _finite_float(v, default: float = 0.0) -> float:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return default
+    return f if math.isfinite(f) else default
+
+
 def _round(v: float, nd: int = 4) -> float:
-    return round(float(v), nd)
+    return round(_finite_float(v), nd)
+
+
+def _sanitize_json(value):
+    """Recursively replace non-finite floats with None for strict JSON."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _sanitize_json(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_sanitize_json(v) for v in value]
+    return value
 
 
 def classification_topk(prediction, classes: list, k: int = _TOPK) -> list:
@@ -57,7 +77,9 @@ def detection_rows(prediction, classes: list) -> list:
                "score": _round(prediction.scores[i])
                if i < len(getattr(prediction, "scores", [])) else 0.0,
                "bbox": [_round(v, 2) for v in (x1, y1, x2, y2)],
-               "bbox_area": int(round(abs(x2 - x1) * abs(y2 - y1)))}
+               "bbox_area": round(_finite_float(
+                   abs(_finite_float(x2) - _finite_float(x1))
+                   * abs(_finite_float(y2) - _finite_float(y1))))}
         if masks is not None and i < len(masks):
             row["mask_area"] = int(masks[i].sum())
         if texts is not None and i < len(texts):
@@ -129,7 +151,7 @@ def build_result_json(*, task, source: dict, model: dict | None = None,
         },
         "detections": detections,
         "classifications": classifications,
-        # v0.5 契约增补：顶层判定（key 恒存在；flow_info 带数量判定时自动填充）
+        # 顶层判定：key 恒存在；flow_info 带数量判定时自动填充
         "verdict": verdict or verdict_from_count_check(flow_info),
         "error": error,
     }
@@ -155,7 +177,7 @@ def build_result_json(*, task, source: dict, model: dict | None = None,
             "range": list(score_semantics.get("range") or [0.0, 1.0]),
             "higher": str(score_semantics.get("higher") or ""),
         }
-    return payload
+    return _sanitize_json(payload)
 
 
 def build_flow_result_json(*, source: dict, detections: list | None = None,
@@ -182,8 +204,12 @@ def build_flow_result_json(*, source: dict, detections: list | None = None,
     import math
 
     def _clean(v):
-        if isinstance(v, float) and math.isnan(v):
-            return None
+        if isinstance(v, float):
+            return v if math.isfinite(v) else None
+        if isinstance(v, dict):
+            return {k: _clean(x) for k, x in v.items()}
+        if isinstance(v, (list, tuple)):
+            return [_clean(x) for x in v]
         return v
 
     def _strip(d: dict) -> dict:
@@ -194,9 +220,9 @@ def build_flow_result_json(*, source: dict, detections: list | None = None,
                 continue
             if isinstance(v, dict):
                 v = _strip(v)
-            elif isinstance(v, (list, tuple)):
-                v = [_clean(x) for x in v
-                     if not (isinstance(x, float) and math.isnan(x))]
+            elif isinstance(v, list):
+                v = [x for x in v if x is not None and x != ""]
+                v = [_strip(x) if isinstance(x, dict) else x for x in v]
             out[k] = v
         return out
 
@@ -232,7 +258,7 @@ def build_flow_result_json(*, source: dict, detections: list | None = None,
         "classifications": list(classifications or []),
         "geometries": geoms,
         "measurements": meas,
-        # v0.5 契约增补：顶层判定（key 恒存在，无判定 = null；None 不被 _strip 剔除）
+        # 顶层判定：key 恒存在，无判定 = null；None 不被 _strip 剔除
         "verdict": verdict,
         "error": error,
     }
@@ -280,7 +306,7 @@ def to_labelme(payload: dict) -> dict:
 
 def to_coco(payloads: list, classes: list | None = None,
             name: str = "XCcv batch export") -> dict:
-    """多张统一检出 JSON → 合并 COCO dict（第三方工具生态通用格式）。
+    """需求：把多张统一检出 JSON 合并为 COCO 格式，供第三方工具读取。
 
     categories 完整性：传入 classes 时全量包含（含零检出类别）；
     未传时取 payloads 中出现过的 label 并集。category_id=classes 下标+1；
@@ -366,12 +392,14 @@ def batch_summary(results: list, costs_ms: list | None = None) -> dict:
 
 
 def save_result_json(path, payload: dict) -> None:
-    """UTF-8 落盘（ensure_ascii=False，中文类别名直接可读）。"""
-    Path(path).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
-                          encoding="utf-8")
+    """UTF-8 落盘（ensure_ascii=False，中文类别名直接可读；严格 JSON 禁 NaN）。"""
+    clean = _sanitize_json(payload)
+    Path(path).write_text(
+        json.dumps(clean, ensure_ascii=False, indent=1, allow_nan=False),
+        encoding="utf-8")
 
 
-# ---- 顶层判定 verdict（v0.5 契约增补：只增不改，key 恒存在，无判定 = null）----
+# ---- 顶层判定 verdict（只增不改，key 恒存在，无判定 = null）----
 
 def verdict_from_count_check(flow_info: dict | None) -> dict | None:
     """AI 检出链路的数量判定（apply_flow info）→ verdict 结构。

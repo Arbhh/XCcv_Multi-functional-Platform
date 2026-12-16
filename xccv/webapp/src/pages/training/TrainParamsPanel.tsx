@@ -5,6 +5,7 @@ import { CaretRightOutlined, ReloadOutlined, StarOutlined } from '@ant-design/ic
 import { useTranslation } from 'react-i18next'
 import SegTabs from '../../app/SegTabs'
 import { devApi, systemApi, trainingApi } from '../../bridge/api'
+import { p } from '../../lib/punct'
 import { useTrainingStore } from './useTrainingStore'
 import { modelDescText } from '../../bridge/modelLabels'
 
@@ -138,7 +139,7 @@ export default function TrainParamsPanel({ onStart }: { onStart: () => void }) {
           setParam(item.key, item.value)
         }
       }
-      setRecommend(r.recommendations.map((x) => x.reason).join('；'))
+      setRecommend(r.recommendations.map((x) => x.reason).join(p('semiSep')))
       await saveParams()
     } catch (e) {
       showBridgeError(e)
@@ -233,7 +234,7 @@ export default function TrainParamsPanel({ onStart }: { onStart: () => void }) {
     : modelName === 'cif'
       ? '224 × 224 (CIF)'
       : resize?.width && resize?.height
-        ? `${resize.width} × ${resize.height}（${t('f.sizeFromResize')}）`
+        ? `${resize.width} × ${resize.height}${p('paren', { text: t('f.sizeFromResize') })}`
         : t('f.sizeDefault')
   const inputSizeHint = (
     <Field label={t('f.inputSize')}>

@@ -177,11 +177,13 @@ class AnomalyModel(BaseModel):
         t = torch.from_numpy(x.astype(np.float32)).permute(2, 0, 1)
         return t.unsqueeze(0).to(self.device)
 
-    def _patch_dists(self, img_bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    def _patch_dists(self, img_bgr: np.ndarray) -> tuple[np.ndarray, float]:
         """(异常 z 图（img_size/8 网格）, 图像级原始距离分数)。"""
         feats = self.tap.extract(self._prepare(img_bgr))[0]   # (C, h, w)
         c, h, w = feats.shape
         flat = feats.reshape(c, -1).t()                       # (h*w, C) fp32
+        if self.memory is None:
+            raise RuntimeError("异常检测模型未训练（记忆库为空）")
         mem = self.memory.to(flat.device)                     # (M, C) fp16
         # 分块最近邻（防大图 × 大库一次性 cdist 爆显存）
         chunk = max(1, 4096)
@@ -190,7 +192,7 @@ class AnomalyModel(BaseModel):
             d = torch.cdist(flat[i:i + chunk].float(), mem.float())
             mins.append(d.min(dim=1).values)
         dist = torch.cat(mins).reshape(h, w)
-        k = max(1, int(round(h * w * _TOPK_RATIO)))
+        k = max(1, round(h * w * _TOPK_RATIO))
         img_score = float(dist.flatten().topk(k).values.mean())
         return dist.cpu().numpy(), img_score
 
@@ -299,9 +301,9 @@ class AnomalyModel(BaseModel):
         auroc = image_auroc(scores, labels)
         ap = image_ap(scores, labels)
         z25 = _z_from_conf(0.25)
-        n_fp = sum(1 for s, l in zip(scores, labels)
-                   if l == 0 and (s - self.score_mu) / self.score_sigma >= z25)
-        n_ok_v = sum(1 for l in labels if l == 0)
+        n_fp = sum(1 for s, lab in zip(scores, labels)
+                   if lab == 0 and (s - self.score_mu) / self.score_sigma >= z25)
+        n_ok_v = sum(1 for lab in labels if lab == 0)
         # 权重落盘：明文 best.pt
         best_pt = Path(cfg.output_dir) / "best.pt"
         self.save_weights(best_pt)
@@ -325,6 +327,8 @@ class AnomalyModel(BaseModel):
         return metrics
 
     def _calib_dists(self, calib: torch.Tensor, chunk: int = 8192) -> np.ndarray:
+        if self.memory is None:
+            raise RuntimeError("异常检测模型未训练（记忆库为空）")
         mem = self.memory.to(calib.device)
         out = []
         for i in range(0, calib.shape[0], chunk):

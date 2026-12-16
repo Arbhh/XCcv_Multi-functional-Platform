@@ -1,27 +1,100 @@
-# Python
+# 白名单机制：根级默认全部忽略，仅显式放行需要推送远端的文件与目录。
+# 未出现在放行清单中的一律不入库——开发者本机文件、数据、版本归档
+# 无需逐项排除，新增内容经显式放行后才会进入仓库。
+
+/*
+
+# ---- 根级发布文件 ----
+!/.gitignore
+!/.gitattributes
+!/.pre-commit-config.yaml
+!/README.md
+!/README_EN.md
+!/CHANGELOG.md
+!/CHANGELOG_EN.md
+!/CITATIONS.md
+!/CONTRIBUTING.md
+!/SECURITY.md
+!/SECURITY_EN.md
+!/THIRD_PARTY_NOTICES.md
+!/LICENSE
+!/pyproject.toml
+!/requirements.txt
+!/requirements-engine.txt
+!/constraints.txt
+!/run.py
+!/run_main.bat
+!/install.bat
+!/.github/
+
+# ---- 发布目录（整目录放行，目录内产物按下文排除）----
+!/xccv/
+!/labelme/
+!/tests/
+!/tools/
+!/licenses/
+
+# ---- scripts/：仅放行发布脚本 ----
+!/scripts/
+scripts/*
+!/scripts/run_annotation.bat
+!/scripts/run_defectgen.bat
+!/scripts/run_deploy.bat
+!/scripts/run_flow.bat
+!/scripts/run_modeltools.bat
+!/scripts/run_service.bat
+!/scripts/run_testing.bat
+!/scripts/run_training.bat
+!/scripts/run_tools.py
+
+# ---- docs/：仅放行用户向文档 ----
+!/docs/
+docs/*
+!/docs/FAQ.md
+!/docs/FAQ_EN.md
+!/docs/quickstart.md
+!/docs/quickstart_EN.md
+!/docs/result_schema.md
+!/docs/result_schema_EN.md
+!/docs/job_protocol_v1.md
+!/docs/使用文档.md
+!/docs/使用文档_EN.md
+!/docs/XCcv操作流程手册.md
+!/docs/XCcv操作流程手册_EN.md
+!/docs/推理服务跨机部署指引.md
+!/docs/推理服务跨机部署指引_EN.md
+!/docs/显卡掉频排查指引.md
+!/docs/ONNX模型后端与插件规范.md
+!/docs/images/
+!/docs/examples/
+!/docs/XC视觉多功能平台_项目简介.docx
+!/docs/XC视觉多功能平台_项目简介_EN.docx
+
+# ---- 目录内运行期产物 / 依赖 / 环境 / 系统杂物（任何层级）----
 __pycache__/
 *.py[cod]
 *.egg-info/
-.venv/
+node_modules/
+dist/
+playwright-report/
+test-results/
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
 venv/
+venv-shell/
+venv-engine/
+.venv/
+platform_data/
 .coverage
 .coverage.*
+.idea/
+.vscode/
+Thumbs.db
+.DS_Store
+~$*.docx
 
-# 本机解释器配置（每台机器不同，不入库）
-python_path.txt
-python_engine_path.txt
-
-# 引擎虚拟环境（双 venv 拆分，装机时创建，不入库）
-venv-engine/
-
-# 壳层虚拟环境（M2-8 缺省名；装机时创建，不入库）
-venv-shell/
-
-# 运行期用户数据
-platform_data/
-
-# 权重与数据（体积大且许可各异，不随仓库分发；统一落引擎权重目录
-# xccv/engine/weights/，运行时下载子目录 sam/ dino/ dinov2/ 亦不入库）
+# ---- 权重与数据（仅放行取重脚本）----
 xccv/engine/weights/*
 !xccv/engine/weights/download_weights.py
 !xccv/engine/weights/ensure_weight.py
@@ -34,56 +107,6 @@ xccv/engine/weights/*
 *.ovir
 *.xva
 *.xcs
-# 缺陷样本合成示例数据（独立数据包分发）
 xccv/defectgen/testdata/
-
-# 训练数据与产物
+testdata/
 traintest/
-runs/
-输出*/
-检出结果/
-可视化/
-
-# IDE / 系统
-.idea/
-.vscode/
-Thumbs.db
-.DS_Store
-
-# 内部开发文档（约定 / 交接 / 合规参考，面向开发者本机留存）
-docs/平台约定.md
-docs/交接_*.md
-docs/开源合规参考_*.md
-
-# 按版本文档目录（本地留存；远端 docs/ 仅保留 quickstart、images 与简介 docx）
-docs/0.7.*/
-docs/0.8.0/
-docs/0.8.1/
-docs/0.8.2/
-docs/0.8.3/
-docs/0.8.4/
-docs/0.8.5/
-docs/0.8.6/
-docs/0.8.7/
-docs/0.8.8/
-
-# Office 锁文件
-~$*.docx
-
-# AI 协作记忆（本机留存，不入仓库）
-AGENTS.md
-
-# 内部开发文档（更新说明 / 旧约定 / 验收 / 旧版本目录，面向开发者本机留存）
-docs/验收/
-docs/社区版更新说明_*.md
-docs/社区版约定.md
-docs/V0.7.*/
-
-# 旧品牌 docx（0.8.0 起由 docs/XC视觉多功能平台_项目简介*.docx 取代，本地留存）
-docs/XCcv社区版_项目简介.docx
-.ruff_cache/
-
-# 前端（webapp）：依赖与构建产物不入库，源码入库
-xccv/webapp/node_modules/
-xccv/webapp/dist/
-

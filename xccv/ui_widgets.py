@@ -1,4 +1,4 @@
-"""UI 升级公共组件（v0.5）：徽章 / 状态点 / Toast / 空状态 / 图标绘制。
+"""界面公共组件：徽章 / 状态点 / Toast / 空状态 / 图标绘制。
 
 设计 Token 见 ui_style.C/R/SP；本模块只依赖 ui_style 与轻量路径工具，
 禁 torch / QtWebEngine 依赖（可复用逻辑不进重模块）。
@@ -464,7 +464,7 @@ def _sin(x: float) -> float:
 
 def gradient_tile(icon_file: str, color_from: str = "", color_to: str = "",
                   size: int = 96, radius: int = 22) -> QPixmap:
-    """平台图标瓦片：v0.5.2 起图标自带渐变圆角底（透明四角），此处仅高质量缩放。
+    """平台图标瓦片：图标自带渐变圆角底（透明四角），此处仅高质量缩放。
 
     color_from/color_to 参数保留（旧调用兼容），不再参与绘制。
     """
@@ -527,7 +527,7 @@ def load_prefs() -> dict:
     try:
         return json.loads(_prefs_path().read_text(encoding="utf-8"))
     except Exception:
-        log.debug("界面偏好读取失败（按默认处理）")
+        log.debug("界面偏好读取失败（按默认处理）", exc_info=True)
         return {}
 
 
@@ -542,7 +542,7 @@ def save_prefs(prefs: dict) -> None:
         path.write_text(json.dumps(merged, ensure_ascii=False, indent=2),
                         encoding="utf-8")
     except Exception:
-        pass  # 偏好写失败不致影响功能
+        log.debug("ui prefs save failed", exc_info=True)
 
 
 # ============================================================

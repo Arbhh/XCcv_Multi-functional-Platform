@@ -3,6 +3,8 @@
 批处理继续走测试平台/流程图平台页的批量线程——此处留接口占位注释）。
 """
 
+from typing import ClassVar
+
 from ...io_utils import imread_unicode
 from ..ir import ImageData
 from ..node_base import ParamSpec, Port, VisionNode
@@ -21,7 +23,7 @@ class ImageLoader(VisionNode):
     CATEGORY = "图像源"
     INPUTS = ()
     OUTPUTS = (Port("image", "image", label="图像"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "path": ParamSpec("path", "图片路径", "path", "",
                           tooltip="待加载的图片文件（jpg/png/bmp 等）"),
         "is_grayscale": ParamSpec("is_grayscale", "转为灰度", "bool", False,
@@ -46,6 +48,6 @@ class ImageLoader(VisionNode):
                                                   "path": path})}
 
 
-# 占位（D4 决策：文件夹逐张源缓做）——批处理走测试平台/流程图平台页批量线程；
+# 占位：文件夹逐张源暂不实现，批处理走测试平台/流程图平台页批量线程；
 # 二期如需会话游标语义，在此文件内新增 image_folder_source（ctx 维护游标）。
 

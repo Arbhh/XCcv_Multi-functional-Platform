@@ -199,7 +199,7 @@ class _BatchThread(QThread):
                     det = {"label": label, "score": round(float(pred.scores[j]), 4),
                            "bbox": [round(x1, 1), round(y1, 1),
                                     round(x2, 1), round(y2, 1)],
-                           "bbox_area": int(round((x2 - x1) * (y2 - y1)))}
+                           "bbox_area": round((x2 - x1) * (y2 - y1))}
                     if pred.masks is not None and j < len(pred.masks):
                         det["mask_area"] = int(pred.masks[j].sum())
                     if gray is not None:
@@ -744,7 +744,7 @@ class TestingWindow(QMainWindow):
             except ValueError:
                 edit.setText(f"{slider.value() / slider._xccv_scale:.2f}")
                 return
-            v = int(round(val * slider._xccv_scale))
+            v = round(val * slider._xccv_scale)
             v = max(slider.minimum(), min(slider.maximum(), v))
             slider.blockSignals(True)
             slider.setValue(v)
@@ -1220,8 +1220,8 @@ class TestingWindow(QMainWindow):
             QMessageBox.information(self, tr("批量运行"), tr("没有可用的推理结果"))
             return
         total_det = sum(len(r["detections"]) for r in results)
-        lines = [f"{tr('批量推理完成：')}{len(results)} {tr('张图')}，"
-                 f"{tr('共检出')} {total_det} {tr('个目标')}"]
+        lines = [(f"{tr('批量推理完成：')}{len(results)} {tr('张图')}，"
+                 f"{tr('共检出')} {total_det} {tr('个目标')}")]
         # 需求：异常分数语义模型的批量摘要须声明分数口径，避免把异常
         # 分数读成置信度。
         # 实现：语义优先取批量 match_stats（随批量生成），缺省退当前
@@ -1282,7 +1282,7 @@ class TestingWindow(QMainWindow):
               f"{tr('共检出')} {total_det} {tr('个目标')}",
               "success")
 
-    # ================= O2/O19/批量评估闭环 =================
+    # ================= 批量评估与复盘回流 =================
     def _generate_threshold_flow(self, dims: dict):
         """面板启用维度阈值 → 生成流程图模板。
 
@@ -1378,7 +1378,7 @@ class TestingWindow(QMainWindow):
         if not self._sem_is_conf() and conf > 0:
             self.conf_slider.blockSignals(True)
             self.conf_slider.setValue(
-                int(round(min(max(1.0 / conf - 1.0, 0.0), 50.0) * 10)))
+                round(min(max(1.0 / conf - 1.0, 0.0), 50.0) * 10))
             self.conf_slider.blockSignals(False)
             lbl = getattr(self.conf_slider, "_xccv_label", None)
             ed = getattr(self.conf_slider, "_xccv_edit", None)
@@ -1609,7 +1609,7 @@ class TestingWindow(QMainWindow):
         """按类别筛选预测结果；class_idx 为 None 时原样返回。"""
         if class_idx is None:
             return prediction
-        keep = [i for i, l in enumerate(prediction.labels) if l == class_idx]
+        keep = [i for i, lab in enumerate(prediction.labels) if lab == class_idx]
         masks = None
         if prediction.masks is not None:
             masks = [prediction.masks[i] for i in keep]
@@ -1699,7 +1699,7 @@ class TestingWindow(QMainWindow):
                    or self._xcv_session.ctx.get("flow_class_names") or [])
         if det is not None:
             for j, box in enumerate(det.boxes):
-                x1, y1, x2, y2 = (int(round(float(v))) for v in box)
+                x1, y1, x2, y2 = (round(float(v)) for v in box)
                 label_id = int(det.labels[j]) if j < len(det.labels) else -1
                 name = classes[label_id] if 0 <= label_id < len(classes) \
                     else str(label_id)
@@ -1820,7 +1820,7 @@ class TestingWindow(QMainWindow):
         for i, (box, idx, score) in enumerate(zip(prediction.boxes, prediction.labels,
                                                   prediction.scores)):
             name = self.classes[idx] if idx < len(self.classes) else str(idx)
-            x1, y1, x2, y2 = (int(round(v)) for v in box)
+            x1, y1, x2, y2 = (round(v) for v in box)
             text = f"{name}　{score:.2f}　[{x1},{y1},{x2},{y2}]"
             if texts is not None and i < len(texts):
                 text += f"　「{texts[i]}」"

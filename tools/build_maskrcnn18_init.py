@@ -70,12 +70,12 @@ def build_init_net(num_classes: int = NC, imagenet: bool = True,
                         notes = {"backbone": "imagenet_v2"}
                         last = None
                         break
-                    except Exception as e:
+                    except Exception as e:  # noqa: BLE001 - 候选源探测失败换下一个
                         last = e
                 if last is not None:  # 无网/缓存失败 → 保持 V1
                     notes = {"backbone": "imagenet_v1",
                              "v2_skip": str(last)[:80]}
-            except Exception as e:  # 兜底：升级路径任何异常都保持 V1
+            except Exception as e:  # noqa: BLE001 - 兜底：升级路径任何异常都保持 V1
                 notes = {"backbone": "imagenet_v1", "v2_skip": str(e)[:80]}
         else:
             notes = {"backbone": "imagenet_v1"}

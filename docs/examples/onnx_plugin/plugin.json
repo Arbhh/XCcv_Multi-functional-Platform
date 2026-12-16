@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "yolov8_custom_defect",
+  "name": "自定义 YOLOv8 缺陷检测",
+  "task": "detection",
+  "model": "best.onnx",
+  "classes": ["scratch", "stain"],
+  "input": {
+    "size": [640, 640],
+    "layout": "NCHW",
+    "color": "rgb",
+    "resize": "letterbox",
+    "scale": 0.00392156862745098,
+    "mean": [0.0, 0.0, 0.0],
+    "std": [1.0, 1.0, 1.0],
+    "pad_value": 114
+  },
+  "output": {
+    "format": "yolov8",
+    "conf_threshold": 0.25,
+    "iou_threshold": 0.45,
+    "scores": "prob"
+  }
+}

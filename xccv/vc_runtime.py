@@ -25,6 +25,8 @@ import sys
 from ctypes import wintypes
 from pathlib import Path
 
+from .platform_win import IS_WINDOWS
+
 # 新工具链（torch 2.9+ 等）依赖的 VC++ 运行库全家；加载顺序无关紧要，
 # 同名模块先到先得。vcomp140（OpenMP）为 sklearn/torch 并行层所用，
 # 一并预载防旧版占坑。
@@ -93,7 +95,10 @@ def _file_version(path: Path) -> str:
                         ("ms", ctypes.c_uint32),
                         ("ls", ctypes.c_uint32)]
 
-        info = _Info.from_address(ptr.value)
+        addr = ptr.value
+        if addr is None or addr == 0:
+            return ""
+        info = _Info.from_address(addr)
         return (f"{info.ms >> 16}.{info.ms & 0xFFFF}."
                 f"{info.ls >> 16}.{info.ls & 0xFFFF}")
     except Exception:  # noqa: BLE001 版本读取失败按"未知"处理，不阻塞预载
@@ -137,7 +142,7 @@ def preload() -> None:
     占位。任何失败静默跳过——宁可退化为旧行为，绝不阻塞启动。
     """
     global _preloaded
-    if _preloaded or sys.platform != "win32":
+    if _preloaded or not IS_WINDOWS:
         return
     _preloaded = True
     for name in DLL_NAMES:
@@ -160,6 +165,7 @@ def report() -> dict[str, tuple[str, str]]:
     """诊断视图：每个 DLL 的 (系统候选路径, 进程内实际加载路径)。
 
     实际加载路径落在 PyQt5\\Qt5\\bin 即说明旧版运行库已占位（未预载）。
+    平台中立：非 Windows 无候选目录、无进程内模块，键集仍完整（值为空串）。
     """
     dirs = _system_dirs()
     out: dict[str, tuple[str, str]] = {}

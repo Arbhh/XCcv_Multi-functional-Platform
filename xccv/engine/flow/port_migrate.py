@@ -48,7 +48,7 @@ _PARAM_DROP: dict = {
 }
 
 # 移除的节点（图内直接删除并断开其连线——并行输入后不再需要中转）
-_NODE_DROP: dict = {
+_NODE_DROP: set[str] = {
     "list_pick",   # 「取列表第k张」：任意节点收到多张自动逐张映射
 }
 
@@ -157,22 +157,25 @@ def migrate_ports(flow: dict) -> dict:
             continue
         if types.get(src, "") in _NODE_DROP or types.get(dst, "") in _NODE_DROP:
             continue
+        s_out, d_out = sslot, dslot
         if first_gen:
             tab = _PORT_MIGRATE.get(types.get(src, ""), {}).get("out")
-            sslot = _remap(tab, sslot)
-            if sslot is None:
+            s_m = _remap(tab, s_out)
+            if s_m is None:
                 continue
+            s_out = s_m
             tab = _PORT_MIGRATE.get(types.get(dst, ""), {}).get("in")
-            dslot = _remap(tab, dslot)
-            if dslot is None:
+            d_m = _remap(tab, d_out)
+            if d_m is None:
                 continue
-        sslot = _remap(_OUT_REORDER.get(types.get(src, "")), sslot)
-        if sslot is None:
+            d_out = d_m
+        s_m = _remap(_OUT_REORDER.get(types.get(src, "")), s_out)
+        if s_m is None:
             continue
-        dslot = _remap(_IN_REORDER.get(types.get(dst, "")), dslot)
-        if dslot is None:
+        d_m = _remap(_IN_REORDER.get(types.get(dst, "")), d_out)
+        if d_m is None:
             continue
-        new_links.append([_lid, src, sslot, dst, dslot])
+        new_links.append([_lid, src, s_m, dst, d_m])
     out["links"] = new_links
     out["schema"] = SCHEMA
     return out

@@ -15,7 +15,6 @@ _LAZY = {
     "resolve_device": ".base",
     "create_model": ".registry",
     "list_models": ".catalog",
-    "load_model": ".registry",
 }
 
 __all__ = [
@@ -28,6 +27,23 @@ __all__ = [
     "load_model",
     "resolve_device",
 ]
+
+
+def load_model(weights_path, device: str = "auto"):
+    """Load weights via the matching backend.
+
+    ``.onnx`` files go straight to the torch-free ONNX runtime backend so CPU
+    machines do not pay for importing torch and the model graph.
+    """
+    from pathlib import Path
+
+    if Path(weights_path).suffix.lower() == ".onnx":
+        from ..onnx_runtime import load_onnx_model
+
+        return load_onnx_model(weights_path, device=device)
+    from .registry import load_model as _load
+
+    return _load(weights_path, device=device)
 
 
 def __getattr__(name):

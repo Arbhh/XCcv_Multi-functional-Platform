@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { App as AntdApp, Alert, Button, Input, Progress, Select, Tag } from 'antd'
 import { useTranslation } from 'react-i18next'
 import { flowApi, systemApi } from '../../bridge/api'
+import { p } from '../../lib/punct'
 import { useBridgeEvent } from '../../bridge/react'
 import type { FlowFileInfo, FlowPreview } from '../../bridge/contracts'
 import SegTabs from '../../app/SegTabs'
@@ -133,7 +134,7 @@ export default function FlowPage() {
   })
   useBridgeEvent('flow.batch_failed', (d) => {
     setBatch({ running: false, done: 0, total: 0 })
-    void message.error(`${t('batchFailed')}：${d.message}`)
+    void message.error(`${t('batchFailed')}${p('colon')}${d.message}`)
   })
 
   // 图片树：完整目录层级建树（搜索过滤后的 images 已是命中集，
@@ -216,7 +217,7 @@ export default function FlowPage() {
       if (err?.code === 'unsupported') {
         void message.info(t('oldChainUnsupported'))
       } else {
-        setSummary(`${t('runFailed')}：${err?.message ?? String(e)}`)
+        setSummary(`${t('runFailed')}${p('colon')}${err?.message ?? String(e)}`)
         void message.error(err?.message ?? String(e))
       }
     } finally {
@@ -248,7 +249,7 @@ export default function FlowPage() {
         void message.warning(t('packProblems'))
       }
     } catch (e) {
-      void message.error(`${t('packFailed')}：${String((e as { message?: string })?.message ?? e)}`)
+      void message.error(`${t('packFailed')}${p('colon')}${String((e as { message?: string })?.message ?? e)}`)
     }
   }
   const unpackFlow = async () => {
@@ -434,7 +435,7 @@ export default function FlowPage() {
                 data-testid="flow-batch-progress"
                 percent={batch.total ? Math.round((batch.done / batch.total) * 100) : 0}
                 size="small"
-                format={() => t('batchProgress', { done: batch.done, total: batch.total, name: '' }).replace('：', '')}
+                format={() => t('batchProgress', { done: batch.done, total: batch.total, name: '' }).replace(p('colon'), '')}
               />
             )}
           </section>

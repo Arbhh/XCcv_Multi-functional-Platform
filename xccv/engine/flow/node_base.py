@@ -9,6 +9,7 @@
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from typing import ClassVar
 
 from .ir import PORT_TYPES
 
@@ -70,9 +71,8 @@ class ParamSpec:
         elif self.type == "bool":
             if not isinstance(value, bool):
                 return f"「{self.label}」应为布尔值"
-        elif self.type in ("path", "text"):
-            if not isinstance(value, str):
-                return f"「{self.label}」应为文本"
+        elif self.type in ("path", "text") and not isinstance(value, str):
+            return f"「{self.label}」应为文本"
         return None
 
 
@@ -112,6 +112,7 @@ class RunContext:
         self._shared: dict = {}
         self._cache: dict = {}
         self._revision: int = 0           # 共享键变更代数（缓存失效依据）
+        self._parent: RunContext | None = None  # 子流程上下文父链
         self.warnings: list = []          # 节点追加的警告（快照/结果显示用）
         self.logs: list = []              # 节点级结构化日志（日志捕捉，见 node_log）
         self.snapshot_store = snapshot_store
@@ -152,7 +153,7 @@ class RunContext:
         """共享键变更代数：每次 set() +1（执行器缓存键的失效依据）。"""
         return self._revision
 
-    def cache_get(self, key: str):
+    def cache_get(self, key: object):
         return self._cache.get(key)
 
     def cache_set(self, key, value) -> None:
@@ -187,7 +188,7 @@ class VisionNode(ABC):
     CATEGORY: str = ""         # "图像源"|"预处理"|"定位"|"逻辑"|"AI"（前端分组）
     INPUTS: tuple = ()         # tuple[Port]，槽序即连线 slot 序
     OUTPUTS: tuple = ()
-    PARAMS: dict = {}          # {参数键: ParamSpec}
+    PARAMS: ClassVar[dict] = {}          # {参数键: ParamSpec}
     HANDLES_LIST: bool = False # True=节点原生处理多张集合（关闭执行器自动映射）
 
     @abstractmethod

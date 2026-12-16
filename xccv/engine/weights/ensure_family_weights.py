@@ -112,8 +112,8 @@ def _is_official_url(url: str) -> bool:
         host = urlparse(url).hostname or ""
     except ValueError:
         return False
-    return host == "huggingface.co" or host.endswith(_OFFICIAL_HOSTS) \
-        or host in _OFFICIAL_HOSTS
+    host = host.lower().rstrip(".")
+    return any(host == h or host.endswith("." + h) for h in _OFFICIAL_HOSTS)
 
 
 def _sha256_of(path: Path) -> str:
@@ -488,7 +488,7 @@ def ensure_sam_missing_files(filenames, notify=None, fetcher=None) -> int:
         try:
             ensure_sam_weight(f, notify, fetcher)
             done += 1
-        except Exception:  # noqa: BLE001（接管失败回退原缺失指引）
+        except Exception:  # 接管失败回退原缺失指引
             log.warning("SAM 权重 %s 运行时补齐失败", f, exc_info=True)
     return done
 
@@ -498,7 +498,7 @@ def ensure_dino_vitb8(notify=None, fetcher=None) -> Path | None:
     e = dino_entries()[0]
     try:
         return _download_entry_file(e, notify, fetcher)
-    except Exception:  # noqa: BLE001（接管失败回退原缺失指引）
+    except Exception:  # 接管失败回退原缺失指引
         log.warning("DINO ViT-B/8 运行时补齐失败", exc_info=True)
         return None
 
@@ -529,7 +529,7 @@ def ensure_dinov2(notify=None) -> Path | None:
                           allow_patterns=["config.json",
                                           "preprocessor_config.json",
                                           "model.safetensors"])
-    except Exception:  # noqa: BLE001（接管失败回退原 hub id 路径）
+    except Exception:  # 接管失败回退原 hub id 路径
         log.warning("DINOv2 快照下载失败（可设 HF_ENDPOINT 更换镜像）",
                     exc_info=True)
         return None
@@ -548,7 +548,7 @@ def _rcnn50_backbone_url() -> str:
             "weights_backbone"].default
         if d is not None and not isinstance(d, str):
             return d.url
-    except Exception:  # noqa: BLE001（签名形态随版本变化，统一退回 V1）
+    except Exception:  # 签名形态随版本变化，统一退回 V1
         log.warning("torchvision 检测模型默认骨干解析失败，退回 ResNet50 V1",
                     exc_info=True)
     from torchvision.models import ResNet50_Weights
@@ -588,6 +588,6 @@ def ensure_rcnn_backbones(arch: str, slim_head: bool = False,
                         min_bytes=TV_PTH_MIN, license=RCNN_LICENSE)
         try:
             download_entry(e, notify, fetcher)
-        except Exception:  # noqa: BLE001（接管失败回退 torchvision 自带下载）
+        except Exception:  # 接管失败回退 torchvision 自带下载
             log.warning("R-CNN 骨干权重 %s 预取失败（回退 torchvision 自带下载）",
                         fname, exc_info=True)

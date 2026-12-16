@@ -12,7 +12,7 @@ const EMPTY_STATE: ToolsState = { running: false, kind: '', frac: null, text: ''
 export default function AccelView() {
   const { t } = useTranslation('modeltools')
   const { message } = AntdApp.useApp()
-  const [backend, setBackend] = useState<'engine' | 'ovir'>('engine')
+  const [backend, setBackend] = useState<'engine' | 'ovir' | 'onnx'>('engine')
   const [src, setSrc] = useState('')
   // 支持方形（640）或矩形（如 586x1920），与后端 _parse_imgsz 同口径
   const [imgsz, setImgsz] = useState<string>('640')
@@ -101,6 +101,7 @@ export default function AccelView() {
             options={[
               { value: 'engine', label: t('accel.targetEngine') },
               { value: 'ovir', label: t('accel.targetOvir') },
+              { value: 'onnx', label: t('accel.targetOnnx') },
             ]}
           />
         </div>
@@ -123,7 +124,7 @@ export default function AccelView() {
           <Select
             value={precision}
             onChange={(v) => setPrecision(v)}
-            disabled={backend === 'ovir'}
+            disabled={backend !== 'engine'}
             data-testid="accel-precision"
             style={{ width: '100%' }}
             options={[
@@ -133,7 +134,9 @@ export default function AccelView() {
           />
         </div>
         <Button type="primary" block loading={job.running} onClick={() => void start()} data-testid="accel-export">
-          {backend === 'engine' ? t('accel.exportEngine') : t('accel.exportOvir')}
+          {backend === 'engine'
+            ? t('accel.exportEngine')
+            : backend === 'ovir' ? t('accel.exportOvir') : t('accel.exportOnnx')}
         </Button>
       </fieldset>
 
@@ -162,6 +165,7 @@ export default function AccelView() {
           <p>{t('accel.note3')}</p>
           <p>{t('accel.note4')}</p>
           <p>{t('accel.note5')}</p>
+          <p>{t('accel.note6')}</p>
         </div>
       </div>
     </section>

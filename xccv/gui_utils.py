@@ -23,17 +23,16 @@ def ensure_console_streams() -> None:
     for name in ("stdout", "stderr"):
         stream = getattr(sys, name, None)
         if stream is None:
-            setattr(sys, name,
-                    open(os.devnull, "w", encoding="utf-8", errors="replace"))
+            setattr(sys, name, open(os.devnull, "w", encoding="utf-8",  # noqa: SIM115 - 进程生命周期标准流句柄
+                                    errors="replace"))
             continue
         try:
             stream.flush()
         except Exception:  # noqa: BLE001  控制台流兜底：pythonw 环境差异属预期
             log.debug("控制台流兜底失败（pythonw 环境差异，不影响运行）")
             try:
-                setattr(sys, name,
-                        open(os.devnull, "w", encoding="utf-8",
-                             errors="replace"))
+                setattr(sys, name, open(os.devnull, "w", encoding="utf-8",  # noqa: SIM115 - 进程生命周期标准流句柄
+                                        errors="replace"))
             except OSError:
                 pass
 

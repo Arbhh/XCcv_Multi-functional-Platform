@@ -113,9 +113,9 @@ class _Session:
             "classes": classes,
             "device": str(getattr(model, "device", "")),
             "score_semantics": dict(self.score_semantics),
-            # 推理形态：trt=TensorRT 引擎 / ov=OpenVINO 模型 / pt=常规权重
-            "form": {".engine": "trt", ".ovir": "ov"}.get(
-                load_path.suffix.lower(), "pt"),
+            # 推理形态：trt=TensorRT 引擎 / ov=OpenVINO 模型 / onnx=CPU ONNX / pt=常规权重
+            "form": {".engine": "trt", ".ovir": "ov",
+                     ".onnx": "onnx"}.get(load_path.suffix.lower(), "pt"),
             "build_cc": [int(build_cc[0]), int(build_cc[1])] if build_cc else None,
             "flow": {"path": str(flow_path or ""),
                      "base": str(flow_base or ""),
@@ -227,18 +227,10 @@ class _Session:
             raise RuntimeError("未加载模型")
 
     def _run_model(self, image, conf: float, iou: float, tiled: bool):
-        # 分块推理仅检测模型可用：分割掩码/异常图像分与掩码/OCR 文本无法
-        # 跨块合并（tiled_predict 只回框），此前分割/异常挂分块会静默丢失
-        # 掩码与图像分——非检测任务一律整图推理
-        if tiled and self.task != "detection":
-            log.info("tiled inference is detection-only (task=%s); "
-                     "falling back to whole-image inference", self.task or "?")
-            tiled = False
-        if tiled:
-            from ...engine.tiled_infer import tiled_predict
+        from ...engine.tiled_infer import run_inference
 
-            return tiled_predict(self.model, image, conf=conf, iou=iou)
-        return self.model.predict(image, conf=conf, iou=iou)
+        return run_inference(self.model, image, task=self.task, conf=conf,
+                             iou=iou, tiled=tiled)
 
     def infer_image(self, image, name: str, path: str, conf: float, iou: float,
                     tiled: bool, with_rings: bool) -> dict:

@@ -192,7 +192,7 @@ class RealTrainedYoloSegTest(unittest.TestCase):
         from xccv.engine.models import load_model
 
         cls.model = load_model(_TRAINED_SEG)
-        img_path = sorted(_D1.rglob("*.jpg"))[0]
+        img_path = min(_D1.rglob("*.jpg"))
         cls.img = imread_unicode(str(img_path))
         cls.pred = cls.model.predict(cls.img, conf=0.25, iou=0.5)
 
@@ -311,7 +311,7 @@ def _serve():
         try:
             if server.servers:
                 port = int(server.servers[0].sockets[0].getsockname()[1])
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110 - 端口轮询探测失败按未就绪处理
             pass
         time.sleep(0.05)
     if port is None:
@@ -414,7 +414,7 @@ class DefectgenEntryContractTest(unittest.TestCase):
 
         code = (
             "import os, sys\n"
-            "sys.path.insert(0, r'%s')\n"
+            f"sys.path.insert(0, r'{str(ROOT)}')\n"
             "os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')\n"
             "assert 'QTWEBENGINE_CHROMIUM_FLAGS' not in os.environ\n"
             "from xccv.defectgen import defectgen_window as dw\n"
@@ -431,11 +431,11 @@ class DefectgenEntryContractTest(unittest.TestCase):
             "    < dw._DEFECTGEN_PORT_PREFERRED + 48, p\n"
             "dw._release_port(p)\n"
             "print('DEFECTGEN_IMPORT_OK')\n"
-        ) % str(ROOT)
+        )
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
         env.pop("QTWEBENGINE_CHROMIUM_FLAGS", None)
         proc = subprocess.run([sys.executable, "-c", code], capture_output=True,
-                              text=True, env=env, cwd=str(ROOT), timeout=180)
+                              text=True, env=env, cwd=str(ROOT), timeout=180, check=False)
         self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
         self.assertIn("DEFECTGEN_IMPORT_OK", proc.stdout)
 

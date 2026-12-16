@@ -220,6 +220,14 @@
 }
 
 /* ---------- 运行洞察 ---------- */
+.deploy-gpu-line {
+  margin: 0 0 10px;
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-2);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
 .deploy-gpu-row {
   display: flex;
   align-items: center;

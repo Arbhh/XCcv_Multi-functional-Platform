@@ -323,9 +323,9 @@ class RcnnPatchRestoreTest(unittest.TestCase):
                           image_size=64, workers=0, use_pretrained=False,
                           industrial_opt=True, resume_from_pruned=True)
         with mock.patch("xccv.engine.models.rcnn.RcnnDataset",
-                        side_effect=RuntimeError("数据集构建失败（模拟）")):
-            with self.assertRaises(RuntimeError):
-                m.fit(mock.MagicMock(), cfg, reporter=None)
+                        side_effect=RuntimeError("数据集构建失败（模拟）")), \
+                self.assertRaises(RuntimeError):
+            m.fit(mock.MagicMock(), cfg, reporter=None)
         self.assertIs(rh.fastrcnn_loss, orig)   # 异常路径同样恢复原生损失
 
     def test_restore_idempotent(self):
@@ -459,11 +459,11 @@ class PreModeEndToEndTest(unittest.TestCase):
              "--width", "32", "--height", "32", "--ratio", "0.3",
              "--dst", str(dst)],
             cwd=str(ROOT), capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=300)
+            encoding="utf-8", errors="replace", timeout=300, check=False)
         self.assertEqual(r.returncode, 0,
-                         "stdout=%s stderr=%s" % (r.stdout[-1500:], r.stderr[-1500:]))
-        evs = [json.loads(l) for l in r.stdout.splitlines()
-               if l.strip().startswith("{")]
+                         f"stdout={r.stdout[-1500:]} stderr={r.stderr[-1500:]}")
+        evs = [json.loads(ln) for ln in r.stdout.splitlines()
+               if ln.strip().startswith("{")]
         dones = [e for e in evs if e["event"] == "done"]
         self.assertEqual(len(dones), 1)
         # 协议 v1：done 标准字段 ok/message/metrics

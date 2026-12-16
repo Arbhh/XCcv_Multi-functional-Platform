@@ -19,6 +19,8 @@ test('部署：卡片墙进入 → 推理服务状态与接口清单渲染', asy
   await expect(page.getByTestId('service-host')).toHaveValue('127.0.0.1')
   await expect(page.getByTestId('api-list')).toContainText('/v1/health')
   await expect(page.getByTestId('service-gpu-bar')).toBeVisible()
+  await expect(page.getByTestId('service-gpu-line')).toContainText('GPU')
+  await expect(page.getByTestId('service-gpu-text')).toBeVisible()
 
   // 独立窗口形态：?view= 直达且不带返回按钮
   await page.goto('/?bridge=mock&route=deploy&view=service')

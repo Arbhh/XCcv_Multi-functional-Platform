@@ -108,7 +108,7 @@ def check_dependency_matrix(root: Path, problems: list) -> None:
     cpu_url = versions["torch_index_cpu"]
 
     vpath = root / "tools" / "versions.json"
-    has_versions_json = vpath.is_file()
+    vpath.is_file()
 
     ci = (root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     m = re.search(r'torch==([\w.]+)"\s+"torchvision==([\w.]+)"', ci)

@@ -210,7 +210,7 @@ class RealModelE2ETest(unittest.TestCase):
 
     def test_task_mismatch_rejected(self):
         """Q5 拆分后节点校验任务类型：分类权重放进检测节点要被拒绝。"""
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory():
             weight = next(iter(Path(self.weight_path).parent.glob("best.*")))
             with self.assertRaises(ValueError) as cm:
                 node("model_detection").run(

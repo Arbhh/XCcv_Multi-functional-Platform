@@ -318,7 +318,7 @@ class LabelmeForkTest(unittest.TestCase):
         self.assertEqual(translator.translate("MainWindow", "Save"), "保存")  # 补充层
         self.assertEqual(translator.translate("MainWindow", "Ctrl+Wheel"),
                          "Ctrl+滚轮")  # 官方层译文
-        win = _make_window(self.det_dir)  # 默认中文 → 构建时自动安装翻译
+        _make_window(self.det_dir)  # 默认中文 → 构建时自动安装翻译
         from PyQt5.QtCore import QCoreApplication
         self.assertEqual(QCoreApplication.translate("MainWindow", "Open Dir"), "打开目录")
 
@@ -364,7 +364,7 @@ class LabelmeForkTest(unittest.TestCase):
         """引擎 reader 必须能读取本标注平台的产物。"""
         from xccv.engine.dataset.reader import scan_labelme_dataset
 
-        win = _make_window(self.det_dir)
+        _make_window(self.det_dir)
         samples, classes, from_file = scan_labelme_dataset(self.det_dir)
         self.assertEqual(len(samples), 4)
         self.assertEqual(classes, ["cat", "dog"])

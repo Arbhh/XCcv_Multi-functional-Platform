@@ -48,9 +48,8 @@ def handle_args(window, args) -> str | None:
 
     返回被消费的路径（无匹配返回 None；其余参数留待后续扩展）。"""
     for a in args or []:
-        if is_flow_arg(str(a)):
-            if open_flow_in_home(window, str(a)):
-                return str(a)
+        if is_flow_arg(str(a)) and open_flow_in_home(window, str(a)):
+            return str(a)
     return None
 
 

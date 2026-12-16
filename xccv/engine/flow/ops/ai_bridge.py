@@ -1,12 +1,12 @@
-"""AI 桥接算子（建立，v0.4.2 按重构）。
+"""AI 桥接算子：把模型推理接入流程画布，并补全检出字段的传递。
 
-- DetectionPlus：检出扩展字段的**组合式包装**（决策 D3：Prediction
-  保持冻结）。__getattr__ 委托内部 Prediction，下游过滤节点/apply_flow
-  可直接消费；经旧链过滤后 extra 会丢失（展平为普通 Prediction，属预期）。
-- 模型节点**按任务拆分为三个**（像旧版一样分模型暴露流程步骤）：
-  model_detection / model_instance_seg / model_classification，共用
-  AiModelBase 加载链路（engine.models.registry.load_model 唯一入口，
-  D5 不另造加载链路），加载后校验任务类型与节点一致。
+需求：流程节点既要消费检出结果，又不能改动已冻结的 Prediction 结构；
+      模型还需按任务类型分别暴露，避免加载链路重复。
+构建：DetectionPlus 用组合式包装扩展检出字段；模型节点按任务拆为
+      model_detection / model_instance_seg / model_classification，共用
+      AiModelBase 加载链路（engine.models.registry.load_model 唯一入口）。
+调用：下游过滤节点、apply_flow、result_json 按 Prediction 直接消费；
+      加载后校验任务类型与节点一致。
 - roi_batch_classify：检出框裁剪 → 分类模型批量复判 → 结果挂回检出
   （DetectionPlus.extra["roi_classifications"]）。
 - detection_to_measure：检出几何量（宽/高/面积/得分）→ 测量结果。
@@ -19,6 +19,7 @@ ai_model:<path>），同一会话内不重复加载。加载/推理全部惰性�
 
 import math
 from dataclasses import dataclass, field
+from typing import ClassVar
 
 import numpy as np
 
@@ -29,9 +30,11 @@ from ..registry import register_node
 
 @dataclass
 class DetectionPlus:
-    """Prediction + 扩展字段（组合式包装，D3）。
+    """Prediction + 扩展字段的组合式包装。
 
-    __getattr__ 委托内部 Prediction：下游按 Prediction 消费的代码
+    需求：在不改动 Prediction 结构的前提下携带额外字段。
+    构建：__getattr__ 委托内部 Prediction。
+    调用：下游按 Prediction 消费的代码
     （过滤节点、apply_flow、result_json）无需感知本类。
     """
 
@@ -83,7 +86,7 @@ class AiModelBase(VisionNode):
     INPUTS = (Port("image", "image", label="图像"),)
     OUTPUTS = (Port("image", "image", label="图像"),
                Port("result", "result", label="结果"))
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "model_path": ParamSpec("model_path", "模型文件", "path", "",
                                 tooltip=".pt / .engine 权重"),
         "conf": ParamSpec("conf", "置信度", "float", 0.25, range=(0.0, 1.0)),
@@ -178,7 +181,7 @@ class RoiBatchClassify(VisionNode):
               Port("result", "result", label="结果"))
     OUTPUTS = (Port("image", "image", label="图像"),
                Port("result", "result", label="结果"))
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "model_path": ParamSpec("model_path", "分类模型", "path", "",
                                 tooltip="分类任务权重（.pt）"),
         "conf": ParamSpec("conf", "置信度", "float", 0.5, range=(0.0, 1.0),
@@ -206,10 +209,10 @@ class RoiBatchClassify(VisionNode):
         for i, box in enumerate(pred.boxes):
             x1, y1, x2, y2 = (float(v) for v in box)
             mx, my = (x2 - x1) * margin, (y2 - y1) * margin
-            cx1 = max(0, int(math.floor(x1 - mx)))
-            cy1 = max(0, int(math.floor(y1 - my)))
-            cx2 = min(w, int(math.ceil(x2 + mx)))
-            cy2 = min(h, int(math.ceil(y2 + my)))
+            cx1 = max(0, math.floor(x1 - mx))
+            cy1 = max(0, math.floor(y1 - my))
+            cx2 = min(w, math.ceil(x2 + mx))
+            cy2 = min(h, math.ceil(y2 + my))
             if cx2 - cx1 < 2 or cy2 - cy1 < 2:
                 ctx.warn(f"roi_batch_classify：第 {i} 个检出框越界/退化，跳过复判")
                 continue
@@ -253,7 +256,7 @@ class DetectionToMeasure(VisionNode):
     OUTPUTS = (Port("image", "image", label="图像"),
                Port("result", "result", label="结果"),
                Port("count", "number", label="数量"))
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "metric": ParamSpec("metric", "几何量", "enum", "area",
                             options=["width", "height", "area", "score"]),
         "tol_min": ParamSpec("tol_min", "容差下限", "float", 0.0,
@@ -315,7 +318,7 @@ class GeometryToAffine(VisionNode):
     OUTPUTS = (Port("image", "image", label="图像"),
                Port("result", "result", label="归正矩阵"),
                Port("angle", "number", label="角度"))
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "mode": ParamSpec("mode", "模式", "enum", "rotate_level",
                           options=["rotate_level", "translate_point"]),
     }
@@ -323,7 +326,7 @@ class GeometryToAffine(VisionNode):
     def run(self, inputs, params, ctx):
         geo = inputs["result"]
         if not isinstance(geo, Geometry):
-            raise ValueError("几何转归正矩阵：结果输入须为几何（定位类节点的结果）")
+            raise ValueError("几何转归正矩阵：结果输入须为几何（定位类节点的结果）")  # noqa: TRY004 - 节点错误统一 ValueError 走流程隔离
         data = np.asarray(geo.data, dtype=float)
         img = inputs.get("image")
         if params["mode"] == "rotate_level":
@@ -408,7 +411,7 @@ class RelabelMap(VisionNode):
               Port("result", "result", label="结果"))
     OUTPUTS = (Port("image", "image", label="图像"),
                Port("result", "result", label="结果"))
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "mapping": ParamSpec("mapping", "映射表", "text", "",
                              tooltip="旧:新，逗号分隔；旧可写类别名或序号，如 scratch:划痕,1:脏污"),
         "default_action": ParamSpec("default_action", "未映射类别", "enum", "keep",
@@ -431,7 +434,8 @@ class RelabelMap(VisionNode):
         key = "flow_class_names" if (not ctx.get("model_classes")
                                      and ctx.get("flow_class_names")) else "model_classes"
         classes = list(ctx.get(key) or [])
-        name_of = (lambda i: classes[i] if 0 <= i < len(classes) else str(i))
+        def name_of(i):
+            return classes[i] if 0 <= i < len(classes) else str(i)
         rename = {}
         for old, new in parse_relabel_mapping(params["mapping"]):
             if old not in classes and old.lstrip("-").isdigit():
@@ -541,7 +545,7 @@ class FilterOverlap(VisionNode):
     OUTPUTS = (Port("image", "image", label="图像"),
                Port("result", "result", label="结果"),
                Port("removed", "result", label="被滤除"))
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "iou": ParamSpec("iou", "IoU 阈值", "float", 0.5, range=(0.0, 1.0),
                          tooltip="重叠度超过该值视为重复"),
         "keep": ParamSpec("keep", "保留", "enum", "score", options=["score", "area"]),
@@ -583,7 +587,7 @@ class FilterTopK(VisionNode):
     OUTPUTS = (Port("image", "image", label="图像"),
                Port("result", "result", label="结果"),
                Port("removed", "result", label="被滤除"))
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "k": ParamSpec("k", "保留个数 K", "int", 5, range=(1, 10000)),
         "by": ParamSpec("by", "排序依据", "enum", "score", options=["score", "area"]),
         "per_class": ParamSpec("per_class", "按类别分别取", "bool", False),

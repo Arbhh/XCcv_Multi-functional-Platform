@@ -15,6 +15,8 @@ if __name__ == "__main__":  # -m 直启先亮加载中界面，再做下方重�
 
 # QtWebEngine 必须在 QApplication 创建前导入/初始化（流程图编辑器的 web 画布）。
 # 注意：必须位于模块 docstring 之后、任何 QApplication 创建之前。
+from typing import ClassVar
+
 from PyQt5.QtCore import Qt as _Qt
 from PyQt5.QtWidgets import QApplication as _QApp
 
@@ -1191,7 +1193,7 @@ class AccelerateToolWindow(_ToolWindow):
 class ModelToolsWindow(QMainWindow):
     """工具卡片墙：点击卡片打开独立工具窗口（可多开，重复打开只激活已有窗口）。"""
 
-    _TOOL_FACTORIES = {
+    _TOOL_FACTORIES: ClassVar[dict] = {
         "prune": PruneToolWindow,
         "accel": AccelerateToolWindow,
     }

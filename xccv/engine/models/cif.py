@@ -42,6 +42,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import cv2
 import numpy as np
@@ -108,7 +109,8 @@ def _kmeans(feats: np.ndarray, k: int) -> tuple[np.ndarray, np.ndarray]:
     except ImportError:
         criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 50, 1e-4)
         cv2.setRNGSeed(0)
-        _compact, labels, centers = cv2.kmeans(
+        kmeans: Any = cv2.kmeans
+        _compact, labels, centers = kmeans(
             data, k, None, criteria, 1, cv2.KMEANS_PP_CENTERS)
         return labels.reshape(-1).astype(np.int64), centers.astype(np.float32)
 
@@ -173,7 +175,7 @@ def _construct_hypergraph(features: torch.Tensor, mask: torch.Tensor | None,
     features (B,C,N)，mask (B,1,side,side)（None=全前景）。
     返回 (adj (B,N,K), X_E (B,K,C))。
     """
-    bs, dim, num_patches = features.shape
+    bs, _dim, num_patches = features.shape
     side = int(num_patches ** 0.5)
     if mask is None:
         mask = torch.ones(bs, 1, side, side, device=features.device)
@@ -186,7 +188,7 @@ def _construct_hypergraph(features: torch.Tensor, mask: torch.Tensor | None,
         if valid_feat.shape[0] == 0:                          # 空图兜底：全图参与
             valid = torch.ones_like(valid)
             valid_feat = feat
-        labels, centers_np = _kmeans(valid_feat.cpu().numpy(), num_clusters)
+        _labels, centers_np = _kmeans(valid_feat.cpu().numpy(), num_clusters)
         k_eff = centers_np.shape[0]
         centers = torch.from_numpy(centers_np).to(features.device)
         norm_feat = F.normalize(feat, p=2, dim=1)
@@ -224,7 +226,7 @@ class _BiTFMP:
 
         上游逐节点 python scatter 循环等价向量化（语义一致：无向二值边）。
         """
-        b, c, n = x.shape
+        b, _c, n = x.shape
         a = mem_x.size(1)
         dev = x.device
         x_n = F.normalize(x, dim=1)                    # (B,C,N)
@@ -251,7 +253,7 @@ class _BiTFMP:
 
     def _tf_mp(self, x: torch.Tensor, h: torch.Tensor) -> torch.Tensor:
         """对称归一 clique 展开 + 幂次和传播（上游 tf_mp 逐式移植）。"""
-        bs, c, n = x.shape
+        bs, _c, n = x.shape
         d_e = h.sum(dim=1) + self.eps
         h_w = torch.bmm(h, torch.diag_embed(1.0 / d_e))
         w = torch.bmm(h_w, h.transpose(1, 2))          # (B,N,N)
@@ -263,9 +265,9 @@ class _BiTFMP:
         # S = α·I + Σ α(1−α)^l·A^l + (1−α)^L·A^L（上游幂次和同式）
         a_power = eye.clone()
         s = self.alpha * a_power.clone()
-        for l in range(1, self.L):
+        for step in range(1, self.L):
             a_power = torch.bmm(a_power, a_sym)
-            s += self.alpha * (1 - self.alpha) ** l * a_power
+            s += self.alpha * (1 - self.alpha) ** step * a_power
         a_power = torch.bmm(a_power, a_sym)
         s += (1 - self.alpha) ** self.L * a_power
         return torch.bmm(s, x.transpose(1, 2)).transpose(1, 2)
@@ -275,7 +277,7 @@ class _BiTFMP:
                 ) -> tuple[torch.Tensor, torch.Tensor]:
         """联合超图传播：features (B,C,N)、adj (B,N,K)、total_feats (A,C)、
         mem_adj (A,K)；返回 (X_hat (B,C,N), X_E (B,K,C))。"""
-        b, c, n = features.shape
+        b, _c, n = features.shape
         mem_x = total_feats.unsqueeze(0).expand(b, -1, -1).to(features.dtype)
         mem_h = mem_adj.unsqueeze(0).expand(b, -1, -1).to(features.dtype)
         h_cross = self._cross_incidence(features, mem_x)
@@ -454,7 +456,7 @@ def _sample_nodes(node_bank: torch.Tensor, num_clusters: int,
         cluster = node_bank[node_bank[:, -1] == float(cid)]
         if cluster.shape[0] == 0:
             continue
-        n_sel = max(1, int(round(cluster.shape[0] / total * target)))
+        n_sel = max(1, round(cluster.shape[0] / total * target))
         if cluster.shape[0] == 1 or n_sel == 1:
             idx = _kcenter_greedy(cluster[:, :-1], 1,
                                   np.random.default_rng(seed))
@@ -593,8 +595,10 @@ class CifModel(BaseModel):
                    ) -> tuple[np.ndarray, float, torch.Tensor, torch.Tensor]:
         """返回 (平滑后异常图 (224,224) float, 图像级原始分, init 分数, locations)。"""
         feats = self._extract(img_bgr)                           # (1,768,N)
-        adj, hyperedge = _construct_hypergraph(feats, None, N_CLUSTERS,
-                                               SAHC_THRESHOLD)
+        adj, _hyperedge = _construct_hypergraph(feats, None, N_CLUSTERS,
+                                                SAHC_THRESHOLD)
+        if self.memory is None:
+            raise RuntimeError("异常检测模型未训练（记忆库为空）")
         bank = self.memory.to(self.device).float()
         _, mem_adj, mem_edges = self._memory_views()
         mem_adj = mem_adj.to(self.device)
@@ -649,7 +653,7 @@ class CifModel(BaseModel):
         rng = np.random.default_rng(cfg.seed)
 
         # 1) 留出标定图（≥3 张才独立标定，否则样本内标定并打点）
-        n_calib = max(0, int(round(len(pool) * _CALIB_RATIO)))
+        n_calib = max(0, round(len(pool) * _CALIB_RATIO))
         if len(pool) >= 8 and n_calib < 3:
             n_calib = min(3, len(pool) // 4)
         order = rng.permutation(len(pool))
@@ -725,9 +729,9 @@ class CifModel(BaseModel):
         auroc = image_auroc(scores, labels)
         ap = image_ap(scores, labels)
         z25 = _z_from_conf(0.25)
-        n_fp = sum(1 for s, l in zip(scores, labels)
-                   if l == 0 and (s - self.score_mu) / self.score_sigma >= z25)
-        n_ok_v = sum(1 for l in labels if l == 0)
+        n_fp = sum(1 for s, lab in zip(scores, labels)
+                   if lab == 0 and (s - self.score_mu) / self.score_sigma >= z25)
+        n_ok_v = sum(1 for lab in labels if lab == 0)
         # 权重落盘：明文 best.pt
         best_pt = Path(cfg.output_dir) / "best.pt"
         self.save_weights(best_pt)

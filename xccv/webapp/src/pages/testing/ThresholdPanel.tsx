@@ -4,6 +4,7 @@ import { reviewApi } from '../../bridge/api'
 import { usePrefs } from '../../app/preferences'
 import type { TestingT } from '../../i18n'
 import { REVIEW_COLORS } from '../../lib/format'
+import { p } from '../../lib/punct'
 import SweepChart from './SweepChart'
 import { enabledThresholds, useReviewStore } from './useReviewStore'
 
@@ -83,7 +84,7 @@ export default function ThresholdPanel() {
     }
     try {
       const r = await reviewApi.generateFlow(dimsEnabled)
-      const dimsText = Object.entries(r.dims).map(([k, v]) => `${k}=${Number(v).toFixed(2)}`).join('、')
+      const dimsText = Object.entries(r.dims).map(([k, v]) => `${k}=${Number(v).toFixed(2)}`).join(p('listSep'))
       setMessage({ kind: 'success', text: t('threshold.generated', { path: r.path, dims: dimsText }) })
     } catch (e) {
       setMessage({ kind: 'error', text: (e as Error).message })

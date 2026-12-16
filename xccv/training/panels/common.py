@@ -45,13 +45,13 @@ from ..project import (
 pg.setConfigOptions(antialias=True, background=token("panel", "#ffffff"),
                     foreground=token("text_2", "#3a4656"))
 
-# 三类模型的专属图标（v0.5.4 任务二；打开项目/项目卡随任务类型切换）
+# 需求：三类模型各有专属图标，打开项目时图标随任务类型切换
 _TASK_MODEL_ICON = {
     TaskType.CLASSIFICATION: "model_classification.png",
     TaskType.DETECTION: "model_detection.png",
     TaskType.SEGMENTATION: "model_segmentation.png",
-    TaskType.ANOMALY: "model_classification.png",  # A1：无监督复用分类图标
-    TaskType.OCR: "model_classification.png",      # A2：OCR 复用分类图标
+        TaskType.ANOMALY: "model_classification.png",  # 无监督异常检测复用分类图标
+        TaskType.OCR: "model_classification.png",      # OCR 复用分类图标
 }
 def _cuda_available() -> bool:
     """torch 延迟导入：本模块在启动闪屏显示之前导入，
@@ -420,7 +420,7 @@ class _ProjectCard(HoverCard):
         lay.addLayout(foot)
 
     def _emit_clicked(self):
-        # Q2：子类把 clicked 重定义为 clicked[str]，经基类钩子带参发射
+        # 需求：子类把 clicked 重定义为 clicked[str]，经基类钩子带参发射
         self.clicked.emit(self.project_name)
 # ============================================================
 # 训练前预检后台线程（数据体检 + 参数建议；大数据集扫描不阻塞界面）

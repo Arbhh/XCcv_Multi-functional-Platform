@@ -90,9 +90,20 @@ class Project:
 def validate_name(name: str) -> str:
     """校验项目名；不合法时抛 ValueError（信息面向用户）。"""
     name = (name or "").strip()
-    if not _NAME_PATTERN.match(name):
+    if not _NAME_PATTERN.match(name) or name in (".", "..") \
+            or name.endswith((".", " ")):
         raise ValueError("项目名称不能为空，且不能包含 \\/:*?\"<>| 等字符（长度≤64）")
     return name
+
+
+def _project_dir(name: str) -> Path:
+    """项目目录（名字经校验且解析后必须落在 PROJECTS_DIR 内）。"""
+    safe = validate_name(name)
+    base = PROJECTS_DIR.resolve()
+    target = (base / safe).resolve()
+    if target.parent != base:
+        raise ValueError("项目名称不合法")
+    return PROJECTS_DIR / safe
 
 
 def _project_touch_time(d: Path) -> float:
@@ -142,7 +153,7 @@ def load_project_file(path) -> Project:
 
 
 def load_project(name: str) -> Project:
-    return load_project_file(PROJECTS_DIR / name / "project.json")
+    return load_project_file(_project_dir(name) / "project.json")
 
 
 def create_project(name: str, dataset_dir: str, model_dir: str, task: str) -> Project:
@@ -173,7 +184,7 @@ def save_project(project: Project, old_name: str | None = None) -> None:
     project.json 内指向旧目录的 model_dir/dataset_dir 同步改写到新目录。
     """
     name = validate_name(project.name)
-    old_dir = PROJECTS_DIR / old_name if old_name and old_name != name else None
+    old_dir = _project_dir(old_name) if old_name and old_name != name else None
     if old_dir is None and name not in list_projects() and old_name is None:
         raise ValueError(f"项目「{name}」不存在")
     new_dir = project.project_dir
@@ -243,7 +254,7 @@ def _rewrite_project_paths(project: Project, old_dir: Path, new_dir: Path) -> No
 
 
 def delete_project(name: str) -> None:
-    shutil.rmtree(PROJECTS_DIR / name, ignore_errors=True)
+    shutil.rmtree(_project_dir(name), ignore_errors=True)
 
 
 def list_pruned_models(project: Project) -> list[Path]:

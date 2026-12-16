@@ -89,12 +89,21 @@ def _ip_in_trusted(ip: str, cidrs: list[str]) -> bool:
     return False
 
 
+def _valid_ip(host: str) -> str | None:
+    """Return the normalized IP text, or None when not a valid IP literal."""
+    try:
+        return str(ipaddress.ip_address((host or "").strip()))
+    except ValueError:
+        return None
+
+
 def actual_client_ip(request: Request) -> str:
     """实际客户端 IP（反代信任链）。
 
     仅当 TCP 对端命中 trusted_proxies 时才采信 X-Forwarded-For（从右往左
     剥离可信代理，取首个不可信跳点）；否则对端即实际客户端——不可信来源
     伪造的 XFF 不会改变判定。测试客户端（无真实对端）按非回环处理。
+    跳点必须是合法 IP 字面量，非 IP 跳点一律视为不可信来源并终止剥离。
     """
     peer = request.client.host if request.client else ""
     cfg = getattr(request.app.state, "config", None)
@@ -104,7 +113,11 @@ def actual_client_ip(request: Request) -> str:
     cur = peer
     for hop in reversed([h.strip() for h in xff.split(",") if h.strip()]):
         if _ip_in_trusted(cur, cfg.trusted_proxies):
-            cur = hop
+            ip = _valid_ip(hop)
+            if ip is None:
+                # 非法跳点（如被改写成主机名）：停止剥离，交由下方判定为不可信
+                return hop
+            cur = ip
         else:
             break
     return cur
@@ -117,8 +130,12 @@ def is_loopback_client(request: Request) -> bool:
     剥离 XFF 后按实际客户端判定，远端流量不再被误判为本机。
     """
     host = actual_client_ip(request)
-    return bool(host) and (host in _LOOPBACK_HOSTS
-                           or _ip_in_trusted(host, ["127.0.0.0/8", "::1/128"]))
+    addr = _valid_ip(host)
+    if addr is not None:
+        return ipaddress.ip_address(addr).is_loopback
+    # 非 IP 文本仅在未经 XFF 改写（即 TCP 对端本身）时按本地主机名兼容
+    peer = request.client.host if request.client else ""
+    return host == peer and host in _LOOPBACK_HOSTS
 
 
 def acquire_gate(request: Request, timeout: float | None = None) -> None:

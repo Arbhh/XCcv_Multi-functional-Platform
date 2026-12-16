@@ -19,6 +19,7 @@ import requests
 
 from ...app_paths import app_root, engine_python
 from ...engine.result_compare import compare_results  # 一致性口径单一实现；本模块再导出
+from ...platform_win import NO_WINDOW_FLAGS, find_csc
 from ...service.config import ServiceConfig, generate_api_key, load_config, save_config
 from ...sessions.infer import InferSession
 from ..catalog import command
@@ -31,11 +32,6 @@ _STOP_GRACE_S = 6.0
 _HEALTH_TIMEOUT_S = 1.2
 _METRICS_LIMIT = 20 * 1024
 _LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
-_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-_CSC_CANDIDATES = (
-    r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe",
-    r"C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe",
-)
 _DEMO_SRC = Path(__file__).resolve().parents[2] / "service" / "csharp"
 
 
@@ -177,10 +173,17 @@ def _status_text(status: str, cfg: ServiceConfig) -> str:
     return "○ 未运行（启动后供 C# 上位机调用）"
 
 
-def _gpu_fields(running: bool, health: dict | None) -> tuple[str, float | None, str]:
-    """gpu_line=nvidia-smi 状态行；gpu_pct=利用率；gpu_text=显存 used/total。"""
-    if not running or not health:
-        return "", None, "—"
+_GPU_LINE_TTL_S = 10.0   # nvidia-smi 状态行低频轮询（对齐 Qt 10s 口径）
+_gpu_cache: tuple[float, str, float | None] | None = None
+
+
+def _nvidia_gpu_status() -> tuple[str, float | None]:
+    """nvidia-smi 状态行 + 利用率（10s 级缓存，避免 1.5s 状态轮询高频起进程）。"""
+    global _gpu_cache
+    now = time.monotonic()
+    cached = _gpu_cache
+    if cached is not None and now - cached[0] < _GPU_LINE_TTL_S:
+        return cached[1], cached[2]
     from ...gpu_monitor import format_gpu_line, query_gpu
 
     try:
@@ -189,6 +192,15 @@ def _gpu_fields(running: bool, health: dict | None) -> tuple[str, float | None, 
         info = None
     gpu_line = format_gpu_line(info) if info else ""
     pct = info.get("util_pct") if info else None
+    _gpu_cache = (now, gpu_line, pct)
+    return gpu_line, pct
+
+
+def _gpu_fields(running: bool, health: dict | None) -> tuple[str, float | None, str]:
+    """gpu_line=nvidia-smi 状态行；gpu_pct=利用率；gpu_text=显存 used/total。"""
+    if not running or not health:
+        return "", None, "—"
+    gpu_line, pct = _nvidia_gpu_status()
     gpu = health.get("gpu") or {}
     total, free = float(gpu.get("total_mb") or 0), float(gpu.get("free_mb") or 0)
     gpu_text = f"{max(0.0, total - free):.0f} / {total:.0f} MB" if total > 0 else "—"
@@ -257,8 +269,13 @@ _poller_wake = threading.Event()
 
 def _poller_loop(be) -> None:
     last: str | None = None
+    last_gpu: tuple | None = None
     quiet = 0
-    while not _poller_wake.wait(_POLL_INTERVAL_S):
+    while True:
+        woken = _poller_wake.wait(_POLL_INTERVAL_S)
+        if woken:
+            _poller_wake.clear()
+            quiet = 0
         try:
             cfg, _ = _load_cfg()
             data = _status_data(be, probe=True, cfg=cfg)
@@ -266,8 +283,11 @@ def _poller_loop(be) -> None:
             log.warning("服务状态轮询周期失败", exc_info=True)
             continue
         status = str(data.get("status") or "stopped")
-        if status != last:
+        gpu_sig = (data.get("gpu_line"), data.get("gpu_pct"),
+                   data.get("gpu_text"))
+        if status != last or gpu_sig != last_gpu:
             last = status
+            last_gpu = gpu_sig
             quiet = 0
             payload = {k: v for k, v in data.items() if k != "message"}
             try:
@@ -277,17 +297,24 @@ def _poller_loop(be) -> None:
         else:
             quiet += 1
         if status == "stopped" and quiet >= _POLLER_STEADY_TICKS:
-            break    # 未运行稳态：停止轮询，下次 start/stop/status 重新拉起
-    with _poller_lock:
-        global _poller_thread
-        if _poller_thread is threading.current_thread():
-            _poller_thread = None
+            with _poller_lock:
+                global _poller_thread
+                if _poller_wake.is_set():
+                    # 稳态退出窗口内又有 start/stop 拉起：继续轮询，不退出
+                    _poller_wake.clear()
+                    quiet = 0
+                    continue
+                if _poller_thread is threading.current_thread():
+                    _poller_thread = None
+                break
 
 
 def _ensure_status_poller(be) -> None:
     global _poller_thread
     with _poller_lock:
         if _poller_thread is not None and _poller_thread.is_alive():
+            # 唤醒在途轮询并阻止稳态退出（消除退出窗口丢失重启的竞态）
+            _poller_wake.set()
             return
         _poller_wake.clear()
         _poller_thread = threading.Thread(
@@ -347,7 +374,7 @@ def _start_flow(be, cfg: ServiceConfig, host: str, port: int) -> dict:
             with open(log_dir / "service.log", "a", encoding="utf-8",
                       errors="replace") as logf:
                 st.proc = subprocess.Popen(
-                    cmd, creationflags=_CREATE_NO_WINDOW, cwd=str(app_root()),
+                    cmd, creationflags=NO_WINDOW_FLAGS, cwd=str(app_root()),
                     stdin=subprocess.DEVNULL, stdout=logf,
                     stderr=subprocess.STDOUT)
         except OSError as e:
@@ -384,11 +411,14 @@ def _stop_flow(be, cfg: ServiceConfig) -> dict:
         except requests.RequestException as e:
             log.warning("优雅停止请求失败：%s", e)
     deadline = time.monotonic() + _STOP_GRACE_S
+    stopped_ok = False
     while time.monotonic() < deadline:
         if proc is not None and proc.poll() is not None:
+            stopped_ok = True
             break
         ok, _ = _probe_health(cfg, timeout=0.4)
         if not ok and (proc is None or proc.poll() is not None):
+            stopped_ok = True
             break
         time.sleep(0.2)
     if proc is not None and proc.poll() is None:
@@ -397,10 +427,27 @@ def _stop_flow(be, cfg: ServiceConfig) -> dict:
             proc.wait(timeout=2)
         except subprocess.TimeoutExpired:
             proc.kill()
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                log.warning("服务进程强杀后仍未退出: pid=%s", proc.pid)
+    if not stopped_ok:
+        ok, _ = _probe_health(cfg, timeout=0.4)
+        stopped_ok = not ok
     with st.lock:
-        st.proc, st.status, st.tip, st.health = None, "stopped", "", None
-        st.stopping_since = 0.0
+        if stopped_ok:
+            st.proc, st.status, st.tip, st.health = None, "stopped", "", None
+            st.stopping_since = 0.0
+        else:
+            # 外部启动/残留服务未响应停止：不得谎报已停止
+            st.proc = proc if (proc is not None and proc.poll() is None) else None
+            st.status = "running" if ok else "stopped"
+            st.stopping_since = 0.0
+            st.tip = ("停止失败：服务仍在响应（可能由外部进程启动或端口被占用），"
+                      "请稍后重试或到任务管理器结束对应进程")
     _publish_status(be, cfg)
+    if not stopped_ok:
+        return {"ok": False, "message": st.tip}
     return {"ok": True, "message": "服务已停止"}
 
 
@@ -456,18 +503,25 @@ def deploy_regen_key(be, args):
     cfg, cfg_error = _load_cfg()
     if cfg_error:
         raise BridgeError("internal", cfg_error)
+    ok, _ = _probe_health(cfg)
+    stopped = None
+    if ok:
+        # 先用旧 Key 优雅停服，再换 Key 启动；顺序反了 shutdown 必 401
+        stopped = _stop_flow(be, cfg)
+        if not stopped.get("ok"):
+            return {"ok": False, "api_key": cfg.api_key,
+                    "message": "旧服务未能停止，未更换 API Key："
+                               + str(stopped.get("message") or "")}
     cfg.api_key = generate_api_key()
     try:
         save_config(cfg)
     except (OSError, ValueError) as e:
         raise BridgeError("internal", f"服务配置保存失败：{e}") from e
-    ok, _ = _probe_health(cfg)
     if not ok:
         return {"ok": True, "api_key": cfg.api_key,
                 "message": "已重新生成 API Key；下次启动服务生效"}
-    stopped = _stop_flow(be, cfg)
     started = _start_flow(be, cfg, cfg.host, cfg.port)
-    message = ("已重新生成 API Key 并重启服务生效" if stopped["ok"] and started["ok"]
+    message = ("已重新生成 API Key 并重启服务生效" if started["ok"]
                else "已重新生成 API Key，但服务自动重启未完成，请手动重启服务")
     return {"ok": True, "api_key": cfg.api_key, "message": message}
 
@@ -728,7 +782,7 @@ def _demo_stale(exe: Path) -> bool:
 
 
 def _csc_path() -> Path | None:
-    return next((Path(p) for p in _CSC_CANDIDATES if Path(p).is_file()), None)
+    return find_csc()
 
 
 def _build_demo(exe: Path) -> str | None:
@@ -746,7 +800,7 @@ def _build_demo(exe: Path) -> str | None:
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, encoding="gbk",
                               errors="replace", cwd=str(exe.parent), check=False,
-                              timeout=180, creationflags=_CREATE_NO_WINDOW)
+                              timeout=180, creationflags=NO_WINDOW_FLAGS)
     except (OSError, subprocess.TimeoutExpired) as e:
         return f"C# Demo 编译失败：{e}"
     if proc.returncode != 0:

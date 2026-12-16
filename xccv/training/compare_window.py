@@ -403,7 +403,7 @@ class CompareWindow(QMainWindow):
             arr = np.array(matrix, dtype=float)
             sums = arr.sum(axis=1, keepdims=True)
             norm = np.divide(arr, sums, out=np.zeros_like(arr), where=sums > 0)
-            im = ax.imshow(norm, cmap="Blues", vmin=0, vmax=1)
+            ax.imshow(norm, cmap="Blues", vmin=0, vmax=1)
             step = max(1, len(classes) // 12)
             ticks = list(range(0, len(classes), step))
             ax.set_xticks(ticks)

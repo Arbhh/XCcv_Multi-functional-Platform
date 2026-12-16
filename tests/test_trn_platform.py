@@ -17,6 +17,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -715,7 +716,7 @@ class YoloEpochMetricsTest(unittest.TestCase):
         t.epoch = epoch
         model._on_epoch_end(t)
 
-    SEG_METRICS = {
+    SEG_METRICS: ClassVar[dict] = {
         "train/box_loss": 0.5, "train/seg_loss": 0.4,
         "metrics/precision(B)": 0.8, "metrics/recall(B)": 0.7,
         "metrics/mAP50(B)": 0.6, "metrics/mAP50-95(B)": 0.4,
@@ -777,7 +778,7 @@ from xccv.qt_slots import apply_auto_slot, apply_auto_slot_module
 
 
 class _Dummy(QObject):
-    clicked_log = []
+    clicked_log: ClassVar[list] = []
 
     text_changed = pyqtSignal(str)
 
@@ -980,7 +981,7 @@ class TrainingWaitDialogTest(unittest.TestCase):
         from xccv.training.training_window import TrainingWindow
 
         host = QWidget()
-        banner, t0 = TrainingWindow._show_busy_banner(host, "正在打开项目…")
+        banner, _t0 = TrainingWindow._show_busy_banner(host, "正在打开项目…")
         TrainingWindow._finish_busy_banner(host, banner, time.monotonic(),
                                            min_ms=50)
         self.assertFalse(self._banner_gone(banner, host))  # 未到最小可见时长仍显示

@@ -43,7 +43,7 @@ def build_window(dataset=None):
     except Exception:
         log.warning("标注偏好读取失败，走默认设置", exc_info=True)
     window.setWindowIcon(window_icon("annotation.png"))
-    # v0.5.4 状态栏分层：标注平台徽章（labelme 子目录，从外部挂）
+    # 需求：标注平台徽章挂到分层状态栏（labelme 子目录，从外部挂）
     from ..status_bus import attach_platform_status
 
     attach_platform_status(window, "标注平台", "annotation")
@@ -93,7 +93,7 @@ def _open_auto_annotate(parent):
 
 
 def _open_stats_dialog(parent):
-    # 批注F8：数量统计面板（当前图/文件夹每类计数）
+    # 需求：数量统计面板（当前图/文件夹每类计数）
     from .stats_dialog import StatsDialog
 
     dlg = StatsDialog(parent)

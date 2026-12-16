@@ -6,6 +6,116 @@ Notable changes to the XCcv Multi-functional Platform. The format follows
 
 Chinese changelog: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.8.9] - 2026-12-16
+
+> Theme: platform extension (platform capability layer / ONNX backend / detection
+> plugins / unified tiled inference) + baseline cleanup and security hardening.
+
+### Added
+
+- **ONNX Runtime CPU backend (classification first)**: new
+  `xccv/engine/onnx_runtime.py` (torch-free) runs `.onnx` classifiers on
+  `onnxruntime` CPUExecutionProvider; preprocessing matches
+  `ClassifierModel.predict` exactly (PIL bilinear resize + RGB + /255 + ImageNet
+  normalization + softmax) with a ≤1e-4 per-class probability parity assertion
+  against torch; supports embedded `xccv.*` metadata or `<model>.onnx.json`
+  sidecar, color/gray, NCHW/NHWC; ships `export_onnx_classifier` and the CLI
+  `python -m xccv.engine.onnx_runtime --export-classifier best.pt --dst best.onnx`;
+  `models.load_model` routes `.onnx` to the torch-free backend and
+  `registry.load_model` follows; the testing UI shows the ONNX inference form
+  (`form='onnx'` contract + zh/en strings + mock).
+- **ONNX export in Accelerated Export UI + YOLO detection support**:
+  Model Acceleration now offers an "ONNX model (.onnx, CPU universal)" target
+  (precision applies to TensorRT only); new unified `export_onnx_model` supports
+  classifiers and YOLO detectors, with self-describing detection metadata
+  embedded for YOLO (input size read from the ONNX graph; loads without sidecar
+  or plugin manifest); export worker and `tools.export` accept `onnx`; spec doc
+  updated with UI/CLI/YOLO metadata sections.
+- **Tiled inference unified in the engine layer**: `tiled_infer` reuses the
+  same tile window starts as tiled training and exposes `supports_tiled` /
+  `run_inference` (detection tiled, non-detection fallback to whole image,
+  unified two-stage downscale/restore); testing and deploy service share the
+  same path, fixing non-detection tiling in the service.
+- **Generic ONNX detection plugins**: new
+  `xccv/engine/models/onnx_plugins.py` (manifest validation / registry /
+  directory scan / path matching / sidecar) and `OnnxDetectionModel`: drop a
+  model `.onnx` plus a manifest JSON into `platform_data/onnx_plugins/` to add a
+  custom detector without touching source; preprocessing supports RGB/BGR/gray,
+  letterbox/stretch, scale/mean/std, NCHW/NHWC; decoding supports `yolov8` /
+  `yolov5` / `end2end` (`box_scale` input/normalized/image), class-wise NMS and
+  coordinate mapping back to the original image; runtime `conf`/`iou` override
+  manifest defaults.
+- **Docs/examples**: `docs/ONNX模型后端与插件规范.md` and
+  `docs/examples/onnx_plugin/` (`plugin.json` + README).
+
+### Fixed
+
+- **Lifecycle/concurrency and frontend contract fixes**:
+  - Lifecycle/concurrency: InferSession ignores stale handle exits/events;
+    training/review/A-B compare/model-tools register jobs before spawn with
+    rollback and identity-checked cleanup (cancel no longer emits failure);
+    model/flow unload uses a `retired` recheck with LRU `last_used` and
+    `_loading` cleanup; train lock atomic writes and corrupt-lock recovery, and
+    training child stops on stdin EOF; deploy poller steady-state restart
+    window, truthful failure for external service stop, regen_key stops with
+    old key first; watchdog generation and no false self-heal on startup
+    failure, terminate escalates to kill; status bus cleaner identity check;
+    job runner queue-based pump (grandchild-held pipes no longer block the
+    gate), async stdin writes, async pipe close, watchdog exits on
+    `NoSuchProcess`, POSIX process groups.
+  - Frontend/contracts: per-command timeouts (model load/unload, deploy
+    load/consistency, C# build, apply threshold); `useBridgeReadyEffect`
+    re-initializes after reconnect; review project switch clears stale state,
+    batch start failure resets running, info-page start error handling,
+    training history request sequence guard, data grid syncs dataset prop;
+    model-tools cancel/backup dir/estimate rows contract fixes.
+  - Data/security: video frame extraction honors duration limit when frame
+    count is unknown; tiling export keeps point/line shapes; result JSON
+    finite-value cleanup with strict `allow_nan=False`; ASGI streaming request
+    body limit (chunked included); C# SDK `ParseBatch` accepts both top-level
+    arrays and `{"results":[]}`; web scanner covers full-width punctuation and
+    36 sites moved to localized punctuation helper `lib/punct.ts`.
+- **Path traversal and trust-chain fixes**: (1) Flow
+  alias sanitization + contained package directory + failure cleanup in the
+  service, and `.json` flow model refs validated via `flow_package.model_refs`
+  across `model_file/model_path` and all suffixes (`PathNotAllowed` → 403);
+  (2) project name validation rejects `.`/`..`/trailing dots and wraps
+  `load/delete/save(old_name)` plus bridge entry points; (3) official weight
+  hosts use exact-or-subdomain matching (blocks `evilgithub.com` style suffix
+  spoofing); (4) XFF hops must be valid IP literals and loopback detection only
+  accepts numeric IPs, dev bridge Origin check matches exact local hostnames;
+  (5) custom operator `op_id` validated before `.op.json` access.
+- **Missing GPU status line and frozen GPU memory on the deployment service
+  page**: render the GPU status line (P-state / temperature / power / utilization /
+  SM clock); the bridge status poller now pushes when GPU/memory fields change
+  (nvidia-smi query cached for 10s), so memory updates in real time.
+- **Duplicate training stealing GPU memory**: the web bridge `training.start` now
+  uses the cross-process `train_lock`, with the lock bound to the training child
+  PID (a running training keeps the lock even after the main window exits) and
+  released on done/failed/cancelled/crash.
+- **InferSession writer thread / handle leak**: unified `_retire_writer` sentinel
+  (exit and rebuild paths) plus exit self-check in the writer loop.
+
+### Changed
+
+- **Platform capability layer**: new `xccv/platform_win.py` centralizes all
+  Windows-only calls (icacls / taskkill / csc / nvidia-smi / default-app open /
+  explorer reveal / hidden-window flags) with safe POSIX fallbacks (chmod 0600 /
+  process-group kill / xdg-open).
+- **Baseline cleanup**: ruff 416→344 (BLE001/S110/RUF059/E741/F841/TRY004 cleared);
+  mypy 125→56 (registry/ocr/pruning/subspacead/ov_runtime/trt_runtime cleared);
+  silent exceptions logged at 26 sites.
+- **Baseline cleanup completed**: mypy engine baseline 56→0; ruff repo baseline
+  344→0 (RUF012/RUF046/UP031/G201/PLW1510/SIM117/B008 etc. cleared; lint/mypy
+  baseline files reset to empty); i18n unwrapped strings disclosed at a
+  4199-entry baseline (`i18n_baseline.json`, A-class 0);
+  runs reviewed under the three-way retention rule with temporary artifacts removed.
+- **Regression**: new `tests/test_platform_win.py` (21 cases),
+  `tests/test_session_lifecycle_regress.py` (12 cases),
+  `tests/test_safety_regress.py` (8 cases),
+  `tests/test_onnx_backend.py` (14 cases),
+  `tests/test_stability_regress.py` (20 cases).
+
 ## [0.8.8] - 2026-12-14
 
 > Theme: the main window becomes the distribution hub as training /

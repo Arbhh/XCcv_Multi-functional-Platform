@@ -59,6 +59,8 @@ def project_get(be, args):
     name = str(args.get("name") or "")
     try:
         p = load_project(name)
+    except ValueError as e:
+        raise BridgeError("bad_args", str(e)) from e
     except Exception as e:
         raise BridgeError("not_found", f"项目读取失败：{e}") from e
     from dataclasses import asdict

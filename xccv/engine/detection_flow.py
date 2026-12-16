@@ -111,7 +111,7 @@ def _parse_regions(value, w: int, h: int) -> list:
     - 字符串 "x1,y1,x2,y2;x1,y1,x2,y2"（编辑器文本输入）。
     坐标 >1 视为像素坐标，按图像尺寸归一化。
     """
-    out = []
+    out: list = []
     if isinstance(value, str):
         entries = [s for s in value.split(";") if s.strip()]
     elif isinstance(value, (list, tuple)):
@@ -226,15 +226,16 @@ def apply_flow(pred: "Prediction", image_size: tuple[int, int], flow: dict,
         steps.append({"op": op, "before": before, "after": int(keep.sum())})
 
     labels, scores, boxes = [], [], []
-    masks: list | None = None if pred.masks is None else []
+    pred_masks = pred.masks
+    masks: list | None = None if pred_masks is None else []
     texts: Any = getattr(pred, "texts", None)
     out_texts: list | None = [] if texts is not None else None
     for i in np.where(keep)[0]:
         labels.append(int(pred.labels[i]))
         scores.append(float(pred.scores[i]))
         boxes.append([float(v) for v in pred.boxes[i]])
-        if pred.masks is not None:
-            masks.append(pred.masks[i])
+        if pred_masks is not None and masks is not None:
+            masks.append(pred_masks[i])
         if out_texts is not None:
             out_texts.append(str(texts[i]) if i < len(texts) else "")
     # 图像级附加字段随检出透传：异常检测 probs=[图像 z]（图像级，与框无关，
@@ -364,8 +365,8 @@ def graph_to_chain(flow_graph: dict) -> dict:
         # LiteGraph serialize 的 6 元 [id, src, slot, dst, slot, type]
         src, dst = lk[1], lk[3]
         outgoing.setdefault(src, []).append(dst)
-    # 模型起点：旧画布模型节点（v0.4.2 起新流程用 xccv2/ 模型节点走新引擎，
-    # 旧链仅服务旧流程文件，不再为新节点做旧链兼容——）
+    # 需求：模型起点取旧画布模型节点；新流程已改用 xccv2/ 模型节点走新引擎，
+    # 旧链仅服务旧流程文件，不再为新节点做旧链兼容
     start = next((nid for nid, n in nodes.items()
                   if str(n["type"]).startswith(("model/", "xccv/model"))), None)
     chain: list[dict] = []

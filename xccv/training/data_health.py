@@ -72,7 +72,7 @@ def _dhash(img_bgr) -> int:
 
 
 def _hamming(a: int, b: int) -> int:
-    return bin(a ^ b).count("1")
+    return (a ^ b).bit_count()
 
 
 def _duplicate_groups(hashes: dict, threshold: int) -> list[list]:
@@ -322,7 +322,7 @@ def run_health_check(task, dataset_dir, options: DevOptions | None = None,
     dataset_dir = Path(dataset_dir)
     issues: list = []
     is_anomaly = task in (TaskType.ANOMALY, TaskType.OCR)
-    # A1/A2：无监督异常检测与 OCR 无实例级标注语义——不均衡/单类数量/
+    # 需求：无监督异常检测与 OCR 无实例级标注语义——不均衡/单类数量/
     # 验证覆盖/未标注四项跳过（见下方分支守卫）
 
     if task is TaskType.CLASSIFICATION or is_anomaly:

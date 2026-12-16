@@ -173,7 +173,7 @@ def _det_dim_values(det: dict) -> dict:
         return {}
     x1, y1, x2, y2 = (float(v) for v in box)
     w, h = max(0.0, x2 - x1), max(0.0, y2 - y1)
-    values = {"area": w * h, "short": min(w, h), "long": max(w, h)}
+    values: dict = {"area": w * h, "short": min(w, h), "long": max(w, h)}
     pre = det.get("_dims") or {}
     values["fg_ratio"] = pre.get("fg_ratio")
     values["gray_diff"] = pre.get("gray_diff")
@@ -520,7 +520,7 @@ def _det_record_value(rec: list, dim: str):
     return rec[col]
 
 
-def _passes_fixed(rec: list, fixed: dict, dim: str) -> bool:
+def _passes_fixed(rec: list, fixed: dict | None, dim: str) -> bool:
     """除当前维外，检出是否通过全部固定维度阈值（联合过滤口径）。"""
     for d, thr in (fixed or {}).items():
         if d == dim:

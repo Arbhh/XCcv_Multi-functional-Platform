@@ -121,13 +121,25 @@ def _clip_shape(shape: dict, w, h, x, y, min_vis: float):
     if bbox is None:
         return None
     x1, y1, x2, y2 = bbox
+    st = shape.get("shape_type", "rectangle")
+    # 点/线/线束等退化外接框：不能走面积交叠判据（零宽/零高必被判空），
+    # 按点集是否有落窗内者决定保留并整段平移
+    if st not in ("rectangle", "polygon", "circle"):
+        pts = [(p[0], p[1]) for p in shape.get("points", []) if len(p) >= 2]
+        inside_pts = [p for p in pts if x <= p[0] < x + w and y <= p[1] < y + h]
+        if not inside_pts:
+            return None
+        out = dict(shape)
+        out["points"] = [[round(p[0] - x, 2), round(p[1] - y, 2)]
+                         for p in pts]
+        out["flags"] = dict(shape.get("flags") or {})
+        return out
     # 可见面积比：裁剪外接框面积 / 原外接框面积（多边形按裁剪多边形面积）
     ix1, iy1 = max(x1, x), max(y1, y)
     ix2, iy2 = min(x2, x + w), min(y2, y + h)
     if ix2 <= ix1 or iy2 <= iy1:
         return None
     full_area = max((x2 - x1) * (y2 - y1), 1e-6)
-    st = shape.get("shape_type", "rectangle")
     clipped = None
     if st == "polygon":
         poly = _clip_polygon(shape.get("points", []), w, h, x, y)
@@ -150,15 +162,7 @@ def _clip_shape(shape: dict, w, h, x, y, min_vis: float):
         vis = ((ix2 - ix1) * (iy2 - iy1)) / full_area
         if vis < min_vis:
             return None
-        if st == "rectangle":
-            clipped = [[ix1 - x, iy1 - y], [ix2 - x, iy2 - y]]
-        else:
-            # 点/线/线束等：点在窗口内则平移坐标整段保留，否则丢弃
-            pts = [(p[0], p[1]) for p in shape.get("points", []) if len(p) >= 2]
-            inside_pts = [p for p in pts if x <= p[0] < x + w and y <= p[1] < y + h]
-            if not inside_pts:
-                return None
-            clipped = [[round(p[0] - x, 2), round(p[1] - y, 2)] for p in pts]
+        clipped = [[ix1 - x, iy1 - y], [ix2 - x, iy2 - y]]
 
     out = dict(shape)
     out["points"] = clipped

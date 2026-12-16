@@ -144,7 +144,8 @@ def annotate_folder(model_path: str, folder: str, conf: float = 0.25,
             annotated += 1
             per_image.append({"image": img_path.name, "shapes": len(shapes),
                               "error": ""})
-        except Exception as e:  # noqa: BLE001  单图失败不拖垮整批
+        except Exception as e:  # 单图失败不拖垮整批
+            log.debug("auto annotate failed on %s", img_path, exc_info=True)
             per_image.append({"image": img_path.name, "shapes": 0,
                               "error": str(e)})
         done += 1

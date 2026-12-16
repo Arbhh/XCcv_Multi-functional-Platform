@@ -81,7 +81,7 @@ def scan_pairs(root: Path) -> list:
 
 def iter_labels(pair: SamplePair) -> set:
     """一个样本对的标签集合（形状 label + 图片级 flags 键）。"""
-    if not pair.labeled:
+    if pair.json is None:
         return set()
     try:
         data = _load_json(pair.json)

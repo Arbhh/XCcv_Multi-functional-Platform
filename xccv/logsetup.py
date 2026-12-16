@@ -83,7 +83,7 @@ def setup_logging(platform: str, console_level: int = logging.WARNING) -> Path:
         try:
             import faulthandler
 
-            _fault_file = open(crash_log_path(), "a", encoding="utf-8",
+            _fault_file = open(crash_log_path(), "a", encoding="utf-8",  # noqa: SIM115 - faulthandler 持有崩溃日志句柄
                                errors="replace")
             faulthandler.enable(file=_fault_file)  # native 级崩溃也留 Python 调用栈
         except Exception:  # faulthandler 不可用不影响正常日志

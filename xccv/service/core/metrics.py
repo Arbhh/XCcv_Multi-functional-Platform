@@ -118,7 +118,7 @@ class Registry:
                 out.append(f"# TYPE {name} gauge")
             try:
                 v = fn()
-            except Exception:
+            except Exception:  # noqa: BLE001 - 单个 gauge 采集失败按无数据跳过
                 v = None
             if v is not None:
                 out.append(f"{name} {v:g}")

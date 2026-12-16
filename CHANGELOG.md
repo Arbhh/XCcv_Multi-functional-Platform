@@ -5,6 +5,93 @@
 
 English changelog: [CHANGELOG_EN.md](CHANGELOG_EN.md)
 
+## [0.8.9] - 2026-12-16
+
+> 主题：功能拓展（平台能力层 / ONNX 后端 / 检测插件 / 分块推理统一）+ 静态检查基线归零与安全加固。
+
+### 新增
+
+- **ONNX Runtime CPU 后端（分类先行）**：新增 `xccv/engine/onnx_runtime.py`
+  （torch-free）：`.onnx` 分类模型经 onnxruntime CPUExecutionProvider 推理，
+  预处理与 `ClassifierModel.predict` 同口径（PIL 双线性拉伸 + RGB + /255 +
+  ImageNet 归一化 + softmax），与 torch 逐类概率最大偏差 ≤1e-4（回归断言）；
+  支持内嵌 `xccv.*` 元数据或 `<模型>.onnx.json` sidecar、彩色/灰度、NCHW/NHWC；
+  提供 `export_onnx_classifier` 与 CLI
+  `python -m xccv.engine.onnx_runtime --export-classifier best.pt --dst best.onnx`；
+  `models.load_model` 对 `.onnx` 走 torch-free 后端、`registry.load_model` 同步路由；
+  测试平台/服务推理形态展示 ONNX（前端 `form='onnx'` 契约 + 中英词表 + mock）。
+- **ONNX 导出接入加速导出 UI 并扩展至 YOLO 检测**：模型加速页新增
+  「ONNX 模型（.onnx，CPU 通用）」导出目标（精度仅 TensorRT 可选）；新增统一入口
+  `export_onnx_model`，支持分类与 YOLO 检测模型，YOLO 导出内嵌自描述检测元数据
+  （输入尺寸从 ONNX 图读取，加载端无需 sidecar/插件清单即可识别）；导出 worker 与
+  `tools.export` 支持 `onnx` 后端；规范文档更新 UI/CLI/YOLO 章节。
+- **分块推理下沉引擎层统一**：`tiled_infer` 复用切图训练同一窗口起点算法，
+  提供 `supports_tiled`/`run_inference` 统一入口（检测分块、非检测回退整图、两段式
+  降采样与坐标/掩码还原）；测试平台与部署服务共用同一实现，部署服务非检测任务
+  误走分块的问题同步修复。
+- **通用 ONNX 检测模型插件**：新增 `xccv/engine/models/onnx_plugins.py`
+  （清单校验/注册表/目录扫描/路径匹配/sidecar）与 `OnnxDetectionModel`：
+  将 `模型.onnx` + 清单 JSON 放入 `platform_data/onnx_plugins/` 即可免改源码接入
+  自定义检测模型；预处理支持 RGB/BGR/gray、letterbox/stretch、scale/mean/std、
+  NCHW/NHWC；解码支持 `yolov8` / `yolov5` / `end2end`（含 `box_scale`
+  input/normalized/image）、类内 NMS 与坐标逆变换回原图；默认阈值可由运行时
+  `conf`/`iou` 覆盖。
+- **文档/示例**：`docs/ONNX模型后端与插件规范.md` 与
+  `docs/examples/onnx_plugin/`（`plugin.json` + README）。
+
+### 修复
+
+- **生命周期/并发与前端契约修复**：
+  - 生命周期/并发：InferSession 旧句柄退出与事件按身份校验（不误清新会话）；
+    训练/复盘/A-B 比对/模型工具「先登记后启动 + 失败回滚」，退出按身份清理，
+    取消不再误报失败；模型/流程卸载 `retired` 重检与 LRU `last_used`/`_loading`
+    回收；训练锁原子写与损坏锁回收，训练子进程管道断开置停止；部署状态轮询
+    稳态退出窗口、外部残留服务停止如实返回失败、regen_key 先旧 Key 停服；看门狗
+    代次与启动失败不误自愈、terminate 升级 kill；状态栏清理器身份校验；任务运行器
+    读线程队列泵（孙进程占管道不拖住并发闸）、异步 stdin 写入、异步关管道、看门狗
+    `NoSuchProcess` 退出、POSIX 独立进程组。
+  - 前端/契约：调用超时分级（模型加载/卸载、部署加载/自检、C# 编译、应用阈值）；
+    `useBridgeReadyEffect` 重连后重新初始化；复盘切项目清空旧状态、测试批量失败
+    复位、信息页开始训练异常提示、训练记录异步取数序号守卫、数据网格同步目录 prop；
+    模型工具取消/备份目录/预估 rows 契约修复。
+  - 数据/安全：视频抽帧帧数未知时按时长上限限帧与估算；滑窗裁图保留点/线标注；
+    结果 JSON 有限值清洗与严格 `allow_nan=False`；服务请求体 ASGI 流式限额
+    （chunked 同样受限）；C# SDK `ParseBatch` 兼容顶层数组与 `{"results":[]}`；
+    Web 硬编码中文扫描补全全角标点并清零 36 站点（本地化标点助手 `lib/punct.ts`）。
+- **路径穿越与信任链安全修复**：①服务层 Flow 别名白名单净化
+  + 落点目录包含校验 + 失败清理，`.json` 流程模型路径校验改用
+  `flow_package.model_refs` 覆盖 `model_file/model_path` 与 `.ovir/.onnx`
+  （`PathNotAllowed` 返回 403）；②项目名校验拒绝 `.`/`..`/尾随点并收口
+  `load/delete/save(old_name)` 与桥入口（防越界读写/删除项目目录）；③权重
+  官方下载域改为精确主机或真子域匹配（防 `evilgithub.com` 类后缀伪造）；
+  ④XFF 信任链跳点须为合法 IP、回环仅按数值 IP 判定，开发桥 Origin 改为精确
+  主机匹配；⑤自定义算子 `op_id` 统一白名单校验（防越界 `.op.json` 访问）。
+- **部署服务页 GPU 状态行缺失与显存不实时刷新**：新增 GPU 状态行（性能状态/温度/
+  功耗/利用率/SM 频率），桥状态轮询在 GPU/显存字段变化时也向前端推送（nvidia-smi
+  查询 10s 低频缓存），显存占用随健康检查实时更新。
+- **训练双开抢显存**：Web 桥 `training.start` 接入跨进程 `train_lock`，锁跟随训练
+  子进程 pid（主界面退出后训练继续仍持锁），训练结束/停止/失败统一释放。
+- **InferSession 写线程/句柄泄露**：统一 `_retire_writer` 哨兵（退出与重建两处）+
+  写线程退出自检，杜绝每次 worker 重启泄漏一个线程与写句柄。
+
+### 变更
+
+- **平台能力集中层**：新增 `xccv/platform_win.py` 统一收口全仓 Windows 专有
+  调用（icacls / taskkill / csc / nvidia-smi / 默认程序打开 / 资源管理器定位 /
+  隐藏窗口旗标），非 Windows 提供安全降级（chmod 0600 / 进程组终止 / xdg-open）。
+- **静态检查基线收缩**：ruff 基线 416→344 条（BLE001/S110/RUF059/E741/F841/TRY004 清零 +
+  service 层首批）；mypy 基线 125→56 条（registry/ocr/pruning/subspacead/
+  ov_runtime/trt_runtime 语义安全清零）；静默异常补日志 26 处。
+- **静态检查基线归零**：mypy engine 基线 **56→0 条**（语义安全逐文件清零）；
+  ruff 全仓基线 **344→0 条**（RUF012/RUF046/UP031/G201/PLW1510/SIM117/B008 等
+  全规则清零，`lint_baseline.json` 与 `mypy_baseline.json` 归零）；i18n 未包裹中文
+  以 **4199 条**设披露基线（`i18n_baseline.json`，A 类 0）；runs 复核三重保留并
+  清理本轮临时产物。
+- **回归**：新增 `tests/test_platform_win.py`（21 例）、
+  `tests/test_session_lifecycle_regress.py`（12 例）、
+  `tests/test_safety_regress.py`（8 例）、`tests/test_onnx_backend.py`（14 例）、
+  `tests/test_stability_regress.py`（20 例）。
+
 ## [0.8.8] - 2026-12-14
 
 > 主题：主界面成为分发枢纽，训练 / 部署 / 模型工具 / 流程图 / 工作台全面

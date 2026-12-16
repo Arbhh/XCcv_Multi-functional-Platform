@@ -36,7 +36,7 @@ if _QApp.instance() is None:
 try:
     import PyQt5.QtWebEngineWidgets  # noqa: F401
 except Exception:
-    log.debug("QtWebEngine 不可用（Web 功能降级）")
+    log.debug("QtWebEngine 不可用（Web 功能降级）", exc_info=True)
 
 
 import json
@@ -71,6 +71,7 @@ from PyQt5.QtWidgets import (
 
 from . import __version__, launcher
 from .app_paths import app_root
+from .platform_win import open_path
 from .ui_style import C, apply_app_theme, bind_style, token
 from .ui_widgets import (
     PlatformCard,
@@ -207,7 +208,7 @@ _PlatformCard = PlatformCard   # 平台卡片统一由 ui_widgets 提供（部�
 
 class HomeWindow(ChromeMainWindow):
     def __init__(self):
-        # 品牌由侧栏上移至顶栏（去除顶栏重复字样，见 v0.5.5 批注）
+        # 需求：品牌名只保留在顶栏，避免侧栏与顶栏重复显示
         super().__init__(show_title=False)
         self.setWindowTitle("XC视觉多功能平台")
         self.setWindowIcon(window_icon("app.png"))
@@ -637,9 +638,10 @@ class HomeWindow(ChromeMainWindow):
             launcher.launch_platform(key)
         except Exception as e:
             log.warning("平台启动失败（已弹窗提示）: %s", e, exc_info=True)
+            platform_name = {p[0]: p[1] for p in _PLATFORMS}.get(key, key)
             QMessageBox.critical(
                 self, "无法启动平台",
-                f"「{dict((p[0], p[1]) for p in _PLATFORMS).get(key, key)}」启动失败：\n"
+                f"「{platform_name}」启动失败：\n"
                 f"{type(e).__name__}: {e}")
 
     def _open_recent_project(self, name: str):
@@ -759,12 +761,8 @@ class HomeWindow(ChromeMainWindow):
         en_order = ("使用文档_EN.md", "使用文档.md", "result_schema.md")
         for name in (en_order if lang() == "en" else zh_order):
             doc = docs_dir / name
-            if doc.is_file():
-                try:
-                    os.startfile(str(doc))
-                    return
-                except OSError:
-                    pass
+            if doc.is_file() and open_path(str(doc)):
+                return
         QMessageBox.information(self, tr("使用文档"),
                                 tr("未找到本地文档（docs/使用文档.md）。")
                                 + "\n" + tr("接口契约见部署平台页提示。"))

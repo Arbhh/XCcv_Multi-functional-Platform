@@ -150,7 +150,7 @@ def make_thumbnail(path: str, size: int = _THUMB_SIZE):
         return None
     h, w = img.shape[:2]
     scale = min(size / max(w, 1), size / max(h, 1))
-    nw, nh = max(1, int(round(w * scale))), max(1, int(round(h * scale)))
+    nw, nh = max(1, round(w * scale)), max(1, round(h * scale))
     im = cv2.resize(img, (nw, nh), interpolation=cv2.INTER_AREA)
     canvas = np.full((size, size, 3), 235, dtype=np.uint8)
     y0, x0 = (size - nh) // 2, (size - nw) // 2

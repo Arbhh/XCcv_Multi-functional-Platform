@@ -174,7 +174,10 @@ class ClassifierModel(BaseModel):
                 for p in self.net.parameters():
                     p.requires_grad_(False)
                 head = getattr(self.net, "fc", None)
-                head = head if head is not None else self.net.classifier
+                if not isinstance(head, nn.Module):
+                    head = getattr(self.net, "classifier", None)
+                if not isinstance(head, nn.Module):
+                    raise RuntimeError("classifier model has no fc/classifier head")
                 for p in head.parameters():
                     p.requires_grad_(True)
         elif cfg.industrial_opt != self.industrial or cfg.freeze_backbone != self._frozen:
@@ -222,6 +225,7 @@ class ClassifierModel(BaseModel):
                                       minlength=self.num_classes)
         imbalance = (class_counts.max().float() /
                      class_counts.min().float().clamp(min=1)).item()
+        loss_fn: nn.Module
         if cfg.industrial_opt and imbalance >= 5:
             weights = (class_counts.sum() / class_counts.float()).to(self.device)
             weights = weights / weights.mean()
@@ -292,9 +296,10 @@ class ClassifierModel(BaseModel):
                     early_stopped = True
             history.append({"epoch": epoch, **logs})
             reporter.on_epoch(epoch, logs)
-            if getattr(self, "epoch_store", None) is not None:
+            store = getattr(self, "epoch_store", None)
+            if store is not None:
                 # 逐轮存档（序列化 → epoch_weights/ 明文 .pt）
-                self.epoch_store.save(epoch, {
+                store.save(epoch, {
                     "format": "xccv-classifier", "arch": self.arch,
                     "classes": data.classes, "image_size": self._input_size,
                     "state_dict": {k: v.detach().cpu()
@@ -320,7 +325,7 @@ class ClassifierModel(BaseModel):
             best_ckpt["pruned_v2"] = {"scheme": "shape-transplant"}
         torch.save(best_ckpt, best_pt)
 
-        top1, top5, vloss, cm, n_eval = self._evaluate(vloader, loss_fn, with_cm=True)
+        top1, top5, vloss, cm, _n_eval = self._evaluate(vloader, loss_fn, with_cm=True)
         log.info("分类训练完成: arch=%s 最优 Top-1=%.4f 最终 Top-1=%.4f",
                  self.arch, best_acc, top1)
         return {

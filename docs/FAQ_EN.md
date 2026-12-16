@@ -1,9 +1,9 @@
 # XCcv Multi-functional Platform · FAQ (English)
 
-> Applies to: V0.8.3 (fully open source). Troubleshooting order: check this FAQ
-> first; if unresolved, collect the last lines of `platform_data/logs/<platform>.log`
-> and `crash.log` when reporting. For a quick start see
-> [quickstart_EN.md](quickstart_EN.md); for terms and architecture see
+> If something goes wrong, start here. If it is still unresolved, collect the last
+> lines of `platform_data/logs/<platform>.log` and `crash.log` and send them along
+> with your report. For a quick start see [quickstart_EN.md](quickstart_EN.md); for
+> terms and architecture see
 > [XC视觉多功能平台_项目简介_EN.docx](XC视觉多功能平台_项目简介_EN.docx).
 > Chinese version: [FAQ.md](FAQ.md).
 
@@ -14,7 +14,7 @@
 3. [Data annotation](#3-data-annotation)
 4. [Model training](#4-model-training)
 5. [Testing and project review](#5-testing-and-project-review)
-6. [Model tools (pruning / TensorRT)](#6-model-tools-pruning--tensorrt)
+6. [Model tools (pruning / accelerated export)](#6-model-tools-pruning--accelerated-export)
 7. [Deployment and inference service](#7-deployment-and-inference-service)
 8. [Flow chart and classical operators](#8-flow-chart-and-classical-operators)
 9. [Open source and licensing](#9-open-source-and-licensing)
@@ -24,10 +24,10 @@
 ## 1. Installation and environment
 
 **Q1.1  What are the requirements?**
-Windows 10 / 11 (x64) and Python 3.11. GPU is optional: with an NVIDIA GPU, training and inference are significantly faster; CPU also works (prefer small models and small input sizes). Dependencies occupy roughly 6–8 GB.
+Windows 10 / 11 (x64) and Python 3.11. GPU is optional: with an NVIDIA GPU, training and inference are much faster; CPU also works (prefer small models and small input sizes). Dependencies occupy roughly 6–8 GB of disk.
 
 **Q1.2  `pip install -r requirements.txt` reports a torch version conflict?**
-torch is not part of requirements and must be installed separately first (version matrix: torch==2.7.1 + torchvision==0.22.1, same as CI and the README), then the rest:
+torch is not part of requirements and must be installed separately first (torch==2.7.1 with torchvision==0.22.1, same as CI and the README), then the rest:
 
 ```bat
 python -m venv venv && venv\Scripts\activate
@@ -35,48 +35,48 @@ pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorc
 pip install -r requirements.txt
 ```
 
-Pick the index by GPU: recent drivers / RTX 50 series use `cu128`, older drivers may use `cu126`; CPU-only machines and CI use the `cpu` index. ultralytics 8.4.7 requires torch<2.10 — do not install torch 2.10 or newer. Alternatively double-click `install.bat` in the repo root for a one-click install (GPU detection, index selection, venv, dependencies, python_path.txt, env check).
+Pick the index by GPU: recent drivers or the RTX 50 series use `cu128`, older drivers may use `cu126`; CPU-only machines and CI use the `cpu` index. ultralytics 8.4.7 requires torch below 2.10 — do not install 2.10 or newer. Alternatively double-click `install.bat` in the repo root: it detects the GPU, picks the index, creates the environment, installs dependencies and runs an environment check.
 
-**Q1.3  Double-clicking `run_main.bat` (the root main entry) does nothing / flashes and exits?**
+**Q1.3  Double-clicking `run_main.bat` (the root entry) does nothing or flashes and exits?**
 The launcher probes interpreters in this order, testing whether `PyQt5.QtWebEngineWidgets` imports:
 `XCCV_PY` → `python_path.txt` in the repo root → `python` on PATH → `py -3` → local `venv` / `.venv`.
-Writing one line with the full python.exe path into `python_path.txt` (gitignored) is recommended. When nothing works the script calls `tools\env_check.py`, which prints why each candidate failed. Note: the `python` on PATH may be shadowed by another project's environment — if the install still fails, first check the interpreter path echoed by `install.bat`; the platform entries under `scripts\` locate the repo root relative to their own location and work from anywhere.
+Writing one line with the full python.exe path into `python_path.txt` (gitignored) is recommended. When nothing works, the script calls `tools\env_check.py`, which prints why each candidate failed. Note that the `python` on PATH may be shadowed by another project's environment — if the install still fails, first check the interpreter path echoed by `install.bat`. The entries under `scripts\` locate the repo root relative to their own location and work from anywhere.
 
-**Q1.4  Error `Could not find QtWebEngineProcess` / blank pages?**
-PyQtWebEngine and PyQt5 versions must match (requirements pins 5.15.7 / 5.15.9). If other versions were installed manually, `pip uninstall PyQt5 PyQtWebEngine` first and reinstall per requirements. Corporate environments should also make sure security software is not blocking `QtWebEngineProcess.exe`.
+**Q1.4  Error `Could not find QtWebEngineProcess` or blank pages?**
+PyQtWebEngine and PyQt5 versions must match (requirements pins 5.15.7 / 5.15.9). If other versions were installed manually, `pip uninstall PyQt5 PyQtWebEngine` first and reinstall per requirements. Corporate machines should also make sure security software is not blocking `QtWebEngineProcess.exe`.
 
 **Q1.5  Are non-ASCII (Chinese) paths supported?**
-Yes. Datasets, weights, and output directories may contain Chinese characters; the platform uses Unicode-safe I/O everywhere. A few third-party components (certain OpenCV builds) are sensitive to non-ASCII paths; the platform ships compatibility wrappers.
+Yes. Datasets, weights and output directories may contain Chinese characters; the platform uses Unicode-safe I/O throughout. A few third-party components (certain OpenCV builds) are sensitive to such paths; the platform ships compatibility wrappers.
 
 **Q1.6  Startup hangs on the splash card for over 30 seconds?**
-Usually antivirus scanning QtWebEngine or extraction caches on first run. Whitelist the repository folder in your antivirus; if still slow, check in Task Manager whether the python process is alive and inspect `platform_data/logs/`.
+Usually antivirus scanning QtWebEngine or extraction caches on first run. Whitelist the repository folder in your antivirus; if it is still slow, check in Task Manager whether the python process is alive and inspect `platform_data/logs/`.
 
-**Q1.7  GPU present but training is slow / clocks drop?**
-First confirm `torch.cuda.is_available()` is true and the device resolves to the GPU. Laptops with hybrid graphics may throttle; see the device and service-VRAM panels in Settings; disable system power saving if needed.
+**Q1.7  GPU present but training is slow or clocks drop?**
+First confirm `torch.cuda.is_available()` is true and the device resolves to the GPU. Laptops with hybrid graphics may throttle; see the device and VRAM panels in Settings, and disable system power saving if needed.
 
 **Q1.8  Can I skip the virtual environment?**
-Possible but not recommended. The launchers (`run_main.bat` / `install.bat` at the repo root, and the platform entries plus Chinese developer shortcuts under `scripts\`) do not require a venv in the folder — `XCCV_PY` can point to any Python 3.11 environment. Mixing multiple torch versions is error-prone; prefer one environment per project.
+You can, but it is not recommended. The launchers (`run_main.bat` / `install.bat` at the repo root, and the entries plus developer shortcuts under `scripts\`) do not require a venv in the folder — `XCCV_PY` can point to any Python 3.11 environment. Mixing multiple torch versions is error-prone; prefer one environment per project.
 
 ---
 
 ## 2. Weights and sample data
 
 **Q2.1  Why are there no `.pt` / `.pth` weights in the repository?**
-This project **does not distribute any model weights**: weight licenses differ (Apache-2.0 / AGPL-3.0 / vendor-specific) and redistribution risks license contamination. The platform provides download/build scripts; users obtain weights under each publisher's terms.
+This project does not distribute any model weights. Weight licenses differ (Apache-2.0 / AGPL-3.0 / vendor-specific) and redistribution risks license contamination. The platform provides download and build scripts; users obtain weights under each publisher's terms.
 
 **Q2.2  AI-assisted annotation says weights are missing?**
-SAM-family weights are required (e.g. `sam2.1_t.pt`, `mobile_sam.pt`), placed in the engine weights folder `xccv/engine/weights/sam/`. Fetch them with the one-shot downloader:
+SAM-family weights are required (e.g. `sam2.1_t.pt`, `mobile_sam.pt`), placed in the engine weights folder `xccv/engine/weights/sam/`. Fetch them with the downloader:
 
 ```bat
 python tools\download_weights.py --family sam
 ```
 
-When missing, the smart polygon, brush, and batch pre-annotation buttons show guidance; all other annotation features are unaffected.
+When missing, the smart polygon, brush and batch pre-annotation buttons show guidance; all other annotation features are unaffected.
 
 **Q2.3  CIF / SubspaceAD reports a missing backbone?**
 CIF needs the DINO ViT-B/8 weights (`xccv/engine/weights/dino/dino_vitbase8_pretrain.pth`, or env `XCCV_DINO_CKPT`). SubspaceAD prefers a local `xccv/engine/weights/dinov2/` directory (or `XCCV_DINOV2_CKPT`); when absent locally it may download standard DINOv2 weights via transformers from Hugging Face. On restricted networks set `HF_ENDPOINT=https://hf-mirror.com`. Both can be fetched with `python tools\download_weights.py --family dino`.
 
-**Q2.4  How to prepare baseline pretrained weights (YOLO COCO / ImageNet / SAM / DINO) in one shot?**
+**Q2.4  How to prepare baseline pretrained weights (YOLO COCO / ImageNet / SAM / DINO) all at once?**
 
 ```bat
 python tools\download_weights.py --list      # list weights and readiness
@@ -84,10 +84,10 @@ python tools\download_weights.py             # download as needed (--family per 
 ```
 
 All weights land under the engine weights folder `xccv/engine/weights/` in per-family
-subfolders (YOLO/torchvision into `ultralytics/` and `torch/hub/checkpoints/`;
+subfolders (YOLO / torchvision into `ultralytics/` and `torch/hub/checkpoints/`;
 SAM / DINO / DINOv2 into `sam/`, `dino/`, `dinov2/` — all gitignored). For offline
-machines, download on a connected machine and copy the folders, or see the offline
-guide: `python tools\setup_env.py --offline`.
+machines, download on a connected machine and copy the folders over, or see the
+offline guide: `python tools\setup_env.py --offline`.
 
 **Q2.5  Where does the maskrcnn18 slim init weight come from?**
 
@@ -100,51 +100,51 @@ Both outputs are plaintext `.pt`. The training panel's "slim head FPN64" + pretr
 The sample backgrounds and defect cutouts (~33 MB) are distributed separately: download `XCcv-Platform-testdata-0.8.0.zip` and extract into `xccv/defectgen/` (yielding `testdata/`). Without it the synthesis UI still works — point it at your own background and cutout folders.
 
 **Q2.7  Can weights be committed to git?**
-Not recommended and not necessary. `.gitignore` excludes the engine weights folder `xccv/engine/weights/` (including the runtime-downloaded sam/ dino/ dinov2/ subfolders) and `*.pt/.pth/.onnx/.engine/.xva/.xcs`; for team sharing use object storage or release-page attachments.
+Not recommended and not necessary. `.gitignore` excludes the engine weights folder `xccv/engine/weights/` (including the runtime-downloaded sam/ dino/ dinov2/ subfolders) and `*.pt/.pth/.onnx/.engine/.xva/.xcs`. For team sharing use object storage or release-page attachments.
 
 ---
 
 ## 3. Data annotation
 
 **Q3.1  Which annotation forms are supported?**
-Rectangles and polygons. For classification use rectangle annotations with `label` set to the class (or organize by folder); for OCR use rectangle annotations with `label` set to the text. Results are auto-saved as labelme-compatible `.json` files named after the image.
+Rectangles and polygons. For classification use a rectangle annotation with `label` set to the class (or organize by folder); for OCR use a rectangle with `label` set to the text. Results are saved automatically as labelme-compatible `.json` files named after the image.
 
 **Q3.2  What are "OK / good / normal / qualified / negative / background" folders for?**
-Unannotated images under such folders are treated as pure background samples in training and validation (the training panel enables "negative-sample training" by default). The model learns that nothing should be detected there, directly reducing false positives. Aim for OK : defect ≈ 1:1–1:2.
+Unannotated images under such folders are treated as pure background samples in training and validation (the training panel enables "negative-sample training" by default). The model learns that nothing should be detected there, reducing false positives. Aim for OK : defect ≈ 1:1–1:2.
 
 **Q3.3  How do I use the three AI annotation modes?**
 
 - `S` smart polygon: left-click the target, preview the contour live, right-click to undo an anchor, Enter to confirm;
 - `B` brush: left stroke unions into the shape, right stroke subtracts;
-- `L` single-image smart annotation: generates annotations for the current image; "Tools → AI batch pre-annotation" pre-generates for a whole folder.
+- `L` single-image smart annotation: generates annotations for the current image; "Tools → AI batch pre-annotation" handles a whole folder.
 
 **Q3.4  Is the annotation format labelme-compatible?**
-Yes. `shapes/label/points/shape_type/imagePath` are standard fields; the platform adds a few additive fields (e.g. provenance markers) that do not affect opening files in labelme.
+Yes. `shapes/label/points/shape_type/imagePath` are standard fields; the platform adds a few extra fields (e.g. provenance markers) that do not affect opening files in labelme.
 
 **Q3.5  How do I maintain the class list?**
-First annotation prompts to create `labels.txt`; the annotation page's class merge/rename tools unify class names; export and training validate against both `labels.txt` and the JSONs to avoid class mismatch.
+The first annotation prompts you to create `labels.txt`; the annotation page's merge / rename tools unify class names; export and training validate against both `labels.txt` and the JSONs to avoid mismatches.
 
 **Q3.6  How do I fix a wrong annotation quickly?**
-Select a shape in the list to edit its vertices; `Ctrl+Z` undoes; "AI review this image (suspected misses)" lists detections without annotations for one-click confirmation and completion.
+Select a shape in the list to edit its vertices; `Ctrl+Z` undoes; "AI review this image (suspected misses)" lists detections without annotations for one-click completion.
 
 ---
 
 ## 4. Model training
 
 **Q4.1  `CUDA out of memory` — what now?**
-From cheapest to most involved: ① reduce batch size (4→2→1); ② reduce training input size (augmentation "resize"); ③ enable "freeze pretrained backbone" and AMP; ④ for R-CNN enable the "lightweight mask head"; ⑤ the P2 small-object head costs about 2x memory — start from batch size 2.
+From cheapest to most involved: ① reduce batch size (4→2→1); ② reduce training input size (augmentation "resize"); ③ enable "freeze pretrained backbone" and AMP; ④ for R-CNN enable the "lightweight mask head"; ⑤ the P2 small-object head costs about 2x the memory — start from batch size 2.
 
-**Q4.2  Loss flat / NaN?**
-Check the **loss auto-diagnosis** on the training-completion page: underfit → more epochs; overfit → use best weights or fewer epochs; NaN → lower LR and inspect empty/corrupt annotations; enable "deterministic training" when you need reproducibility.
+**Q4.2  Loss flat or NaN?**
+Check the **loss auto-diagnosis** on the training-completion page: underfit → more epochs; overfit → use best weights or fewer epochs; NaN → lower the learning rate and inspect empty or corrupt annotations; enable "deterministic training" when you need reproducibility.
 
-**Q4.3  Validation metrics look great, but the line leaks/over-flags?**
-Five checks: ① are lighting/fixture consistent with training data; ② overfitting (see diagnosis); ③ same parameters locally and in deployment (use the deployment "consistency self-check"); ④ data imbalance (OK share); ⑤ **a threshold tuned on the test set is not a production guarantee** — re-validate on a fresh batch of line images.
+**Q4.3  Validation metrics look great, but the line leaks or over-flags?**
+Check five things: ① are lighting and fixture consistent with the training data; ② overfitting (see diagnosis); ③ are platform and deployment parameters the same (use the deployment "consistency self-check"); ④ data imbalance (OK share); ⑤ **a threshold tuned on the test set is not a production guarantee** — re-validate on a fresh batch of line images.
 
 **Q4.4  Two runs on the same project differ?**
-Deep learning is nondeterministic by default (cuDNN autotuning, parallel sampling). With "deterministic training" enabled, same machine + seed + dependencies yields identical metrics (slightly slower), and `run_manifest.json` marks `deterministic=true`.
+Deep learning is nondeterministic by default (cuDNN autotuning, parallel sampling). With "deterministic training" enabled, the same machine + seed + dependencies yields identical metrics (slightly slower), and `run_manifest.json` marks `deterministic=true`.
 
 **Q4.5  Which model is fastest?**
-Classification < detection < segmentation; within a task, n/s variants < R-CNN50. Speed first: `yolo11n` (detection), `yolo11n-seg` (segmentation), `resnet18` (classification); TensorRT FP16 export speeds things up further.
+Classification < detection < segmentation; within a task, n/s variants < R-CNN50. For speed pick `yolo11n` (detection), `yolo11n-seg` (segmentation), `resnet18` (classification); a TensorRT FP16 export is faster still.
 
 **Q4.6  How to choose among the three anomaly-detection backends?**
 
@@ -157,76 +157,79 @@ Classification < detection < segmentation; within a task, n/s variants < R-CNN50
 All three hide epoch-like parameters automatically and show stage-based progress.
 
 **Q4.7  How to configure tile-based training?**
-Enable "tile-based training" in the training panel (R-CNN family) and set the tile side (multiples of 32 are best); background tiles keep 15%, 10% full images are mixed in, and validation always evaluates full images. **Inference must tile as well** (testing platform "4K tiled inference" or service `tiled=true`), otherwise the scales disagree.
+Enable "tile-based training" in the training panel (R-CNN family) and set the tile side (multiples of 32 are best). Background tiles keep 15%, 10% full images are mixed in, and validation always evaluates full images. **Inference must tile as well** (testing platform "4K tiled inference" or service `tiled=true`), otherwise the two sides are treated differently.
 
 **Q4.8  What does training produce?**
-`best.pt` (plaintext weights) + `metrics.json` + `run_manifest.json` (environment fingerprint and configuration snapshot); with "save per-epoch weights" also `epoch_weights/epoch_NNN.pt` — a new run clears old epochs.
+`best.pt` (plaintext weights) plus `metrics.json` and `run_manifest.json` (environment fingerprint and configuration snapshot); with "save per-epoch weights" also `epoch_weights/epoch_NNN.pt` — a new run clears old epochs.
 
 **Q4.9  Transfer-learning weights have a class mismatch?**
-The platform validates the class table and rejects mismatches with a "regenerate" hint. For cross-class transfer, first generate pruned/init weights on a dataset with the same classes, or use "pre-training pruning" to rebuild for the current dataset.
+The platform validates the class table and rejects mismatches with a "regenerate" hint. For cross-class transfer, first generate pruned or init weights on a dataset with the same classes, or use "pre-training pruning" to rebuild for the current dataset.
 
 ---
 
 ## 5. Testing and project review
 
 **Q5.1  How do I tune thresholds?**
-Sliders on the Standard page act in real time; on the Project review page, dragging dimension thresholds (confidence / area / short side / long side / grayscale delta) only re-groups already-computed results — zero repeated inference.
+Sliders on the Standard page act in real time; on the Project review page, dragging dimension thresholds (confidence / area / short side / long side / gray difference) only re-groups already-computed results — no repeated inference.
 
 **Q5.2  What do "evaluated / not evaluated" mean on the review page?**
-Evaluated = images with GT or an OK mark (grouped into correct / miss / over-flag); not evaluated = unlabeled production images (grouped into OK / NG by whether detections pass the threshold). The two are decoupled; curves switch semantics with the current scope.
+Evaluated = images with GT or an OK mark (grouped into correct / miss / over-flag); not evaluated = unlabeled production images (grouped into OK / NG by whether detections pass the threshold). The two are counted separately; curves switch with the current scope.
 
 **Q5.3  Why aren't anomaly scores 0–1?**
-Anomaly models use z scores (`1/conf−1`, unbounded); sliders and curves render with a dynamic axis bound. Classification uses probabilities, detection uses confidence — semantics are declared by the model and the UI adapts.
+Anomaly models use z scores (`1/conf−1`, unbounded); sliders and curves render with a dynamic bound. Classification uses probabilities, detection uses confidence — the score semantics are declared by the model and the UI adapts.
 
 **Q5.4  Does A/B comparison re-run inference?**
 No. Comparisons with identical weights and parameters are cached and reused; closing and reopening the window does not re-run.
 
 **Q5.5  How to handle 4K images?**
-Enable "4K tiled inference" on the testing platform: sliding-window tiling with overlap-aware merge; pair with "tile-based training" for consistent scales.
+Tick "4K tiled inference" on the testing platform: sliding-window tiling with overlap-aware merge; pair it with "tile-based training" so both sides are treated the same way.
 
 **Q5.6  What export formats are available?**
-Unified JSON (`schema_version=1`), labelme, and COCO; batch runs also emit rendered images and summaries (per-class counts, timings, GT-matching statistics).
+Unified JSON, labelme and COCO; batch runs also emit rendered images and summaries (per-class counts, timings, GT-matching statistics).
 
 ---
 
-## 6. Model tools (pruning / TensorRT)
+## 6. Model tools (pruning / accelerated export)
 
 **Q6.1  Accuracy dropped after pruning — how to recover?**
-Pruning cuts channels by L1 norm, aligned to multiples of 8, always skipping the classifier head, detection heads, RPN, and industrial modules. Prune 20–40% then fine-tune a few epochs on the original dataset; A/B the pruned model against the original directly on the testing platform.
+Pruning cuts channels by L1 norm, aligned to multiples of 8, always skipping the classifier head, detection heads, RPN and industrial modules. Prune 20–40% then fine-tune a few epochs on the original dataset; you can A/B the pruned model against the original directly on the testing platform.
 
 **Q6.2  Why can't YOLO be pruned?**
-Torch-Pruning's grouping on the ultralytics graph explodes memory exponentially, so the platform disables it deliberately with an explanation. Expert mode `XCCV_YOLO_PRUNE=1` force-enables it (run in a separate process; the memory watchdog kills runaway jobs).
+Torch-Pruning's grouping on the ultralytics graph explodes memory exponentially, so the platform disables it deliberately with an explanation. Expert mode `XCCV_YOLO_PRUNE=1` force-enables it (run in a separate process; the memory watchdog will stop a runaway job).
 
-**Q6.3  Can pruning/acceleration be stopped midway?**
+**Q6.3  Can pruning or acceleration be stopped midway?**
 Yes. "Emergency stop" terminates the subprocess immediately; atomic writes leave no half files, and source weights are untouched.
 
 **Q6.4  TensorRT export says "TensorRT runtime not found"?**
 Install it into the **engine environment**, matching your local CUDA major version: `venv-engine\Scripts\pip install tensorrt`; or set `TENSORRT_DIR` to a folder containing `nvinfer_10.dll`. Export runs in the engine environment (NVIDIA GPU required) — installing into the UI environment has no effect; the path in parentheses at the end of the error is the current environment.
 
 **Q6.5  The engine fails to load on another machine?**
-TensorRT engines are bound to the GPU compute capability and TensorRT version at build time. Across GPUs you get an explicit "please regenerate on this machine" message instead of a misleading corruption error. Re-export from the source weights on the target machine.
+TensorRT engines are bound to the GPU compute capability and TensorRT version at build time. Across GPUs you get an explicit "please regenerate on this machine" message rather than a misleading corruption error. Re-export from the source weights on the target machine.
 
 **Q6.6  Is the exported `.engine` plaintext?**
-Yes. The container header (XCVE) records classes, input size, build compute capability, and TensorRT version, unencrypted; the loader pre-checks compatibility before deserialization.
+Yes. The container header (XCVE) records classes, input size, build compute capability and TensorRT version, unencrypted; the loader checks compatibility before deserialization.
+
+**Q6.7  Which export targets are available?**
+The acceleration panel offers a TensorRT engine (`.engine`), an OpenVINO model (`.ovir`) and an ONNX model (`.onnx`). TensorRT needs an NVIDIA GPU; OpenVINO and ONNX export on CPU, and loading needs the respective runtime. Input size accepts `640` or `HxW` (e.g. `586x1920`; rectangular works best when it matches training). Exported models load directly in the testing platform.
 
 ---
 
 ## 7. Deployment and inference service
 
-**Q7.1  The service won't start / port is taken?**
+**Q7.1  The service won't start or the port is taken?**
 Check the tail of `platform_data/logs/service.log` in the deployment platform; change the port (editable in the panel) or stop the old service first. The service is single-worker (multiple workers would double-occupy VRAM).
 
 **Q7.2  Where is the API key, and how do I rotate it?**
-Generated on first start, stored in `platform_data/service/config.json`; the deployment panel can copy / regenerate it (the service restarts automatically after the port is released). Header: `X-XCcv-Key`.
+Generated on first start and stored in `platform_data/service/config.json`; the deployment panel can copy or regenerate it (the service restarts automatically after the port is released). Header: `X-XCcv-Key`.
 
 **Q7.3  Can other machines access it?**
-By default it listens on `127.0.0.1` only. Before switching to `0.0.0.0`: configure the model-path whitelist (enforced for non-loopback), safeguard the API key, and review network isolation policy.
+By default it listens on `127.0.0.1` only. Before switching to `0.0.0.0`: configure the model-path whitelist (enforced for non-loopback), safeguard the API key, and review the network isolation policy.
 
 **Q7.4  The C# test card fails to compile?**
-The system .NET Framework `csc.exe` is required (present by default on Windows 10/11). You can also run `xccv\service\csharp\build_demo.bat` manually to see the compiler errors; the demo is WinForms and needs a desktop session.
+The system .NET Framework `csc.exe` is required (present by default on Windows 10/11). You can also run `xccv\service\csharp\build_demo.bat` manually to see the compiler errors. The demo is WinForms and needs a desktop session.
 
 **Q7.5  "Consistency self-check" reports a mismatch?**
-The self-check runs one image through both local inference and the HTTP service, comparing boxes by IoU (≥0.98) and score deltas (<0.02). Mismatches usually mean different weights/parameters/preprocessing on the two sides: check loaded model paths, conf/iou, and whether tiling is enabled.
+The self-check runs one image through both local inference and the HTTP service, comparing boxes by IoU (≥0.98) and score deltas (<0.02). Mismatches usually mean different weights, parameters or preprocessing on the two sides: check loaded model paths, conf/iou, and whether tiling is enabled.
 
 **Q7.6  Does the service ever return weights?**
 Never. No endpoint returns weight bytes; models load only inside the service process, and endpoints return unified JSON or overlay images.
@@ -239,38 +242,38 @@ Never. No endpoint returns weight bytes; models load only inside the service pro
 ## 8. Flow chart and classical operators
 
 **Q8.1  How many operators are there?**
-57 built-in (preprocessing 18, locating 7, measurement 2, logic 5, detection filter 3, crop/per-image 6, AI inference 5, output 4, external 1), plus 9 legacy-chain delegate nodes — 66 on the canvas; 9 official templates. `python tools\doc_reconcile.py` audits these numbers any time.
+59 built-in operators, 68 nodes on the canvas once container and output nodes are counted, plus 9 official templates. `python tools\doc_reconcile.py` audits these numbers to keep docs and code in sync.
 
 **Q8.2  Workbench ("classical platform") vs flow chart — what's the difference?**
-The workbench is for **single-operator trials and chain validation** (quick visual checks and parameter tuning); the flow chart is for **production-grade orchestration** (multi-branch, per-image execution, result merging, packaging). Both share the same operators and port contracts.
+The workbench is for single-operator trials and chain validation (quick visual checks and parameter tuning); the flow chart is for production-grade orchestration (multi-branch, per-image execution, result merging, packaging). Both share the same operators and port definitions.
 
 **Q8.3  Are custom operators safe?**
-Custom operators run your script locally via `exec` with an AST whitelist (only numpy/cv2/math/statistics imports, no double-underscore attributes, restricted builtins) — **a controlled environment against mistakes, not a sandbox against malicious code**. Do not run flow JSON files or operator packages from unknown sources.
+Custom operators run your script locally via `exec`, guarded by an AST whitelist (only numpy / cv2 / math / statistics imports, no double-underscore attributes, restricted builtins). This is a controlled environment against mistakes, **not a sandbox against malicious code**. Do not run flow JSON files or operator packages from unknown sources.
 
 **Q8.4  Do external operators (HALCON / VisionMaster) still work?**
-V0.8.0 turns external operators into **plugin backends**: the repository ships an OpenCV demo backend (common operator names run out of the box); real vendor SDKs are implemented by users against the `ExternalEngine` interface and registered — nodes and flows unchanged. No vendor adapters or SDK files are distributed.
+External operators use a plugin backend: the repository ships an OpenCV demo backend (common operator names run out of the box); real vendor SDKs are implemented by users against the `ExternalEngine` interface and registered — nodes and flows need no changes. No vendor adapters or SDK files are distributed.
 
 **Q8.5  How do I use `.xvap`?**
-"Pack flow" seals the flow JSON and the selected models into a single `.xvap` (plaintext container); "unpack flow" on another machine restores the flow and a `flow models/` folder, rewriting model references to local paths; the inference service can also load `.xvap` as a resident flow.
+"Pack flow" seals the flow JSON and selected models into a single `.xvap` (plaintext container); "unpack flow" on another machine restores the flow and a `flow models/` folder, rewriting model references to local paths. The inference service can also load `.xvap` as a resident flow.
 
 **Q8.6  A node fails when the flow runs?**
-Node errors are isolated: the node turns red, downstream is marked skipped, and independent branches continue. Check the node-level error in the run log (bottom-right of the workbench/flow page) and trial-run nodes one by one.
+Node errors are isolated: the node turns red, downstream is marked skipped, and independent branches continue. Check the node-level error in the run log at the bottom-right of the workbench or flow page, and trial-run nodes one by one to locate the parameter problem.
 
 ---
 
 ## 9. Open source and licensing
 
 **Q9.1  What is the license? Can I use it commercially?**
-This project is AGPL-3.0; `labelme/` is a GPLv3 vendored copy; the training stack depends on ultralytics (AGPL-3.0). AGPL allows commercial use, but **offering it over a network triggers the source-disclosure obligation**; for closed-source integration, evaluate ultralytics' enterprise licensing and replacing PyQt5 with an LGPL stack.
+This project is AGPL-3.0; `labelme/` is a GPLv3 vendored copy; the training stack depends on ultralytics (AGPL-3.0). AGPL allows commercial use, but **offering it over a network triggers the source-disclosure obligation**. For closed-source integration, evaluate ultralytics' enterprise licensing and replacing PyQt5 with an LGPL stack.
 
 **Q9.2  Where are third-party components and paper citations recorded?**
 `THIRD_PARTY_NOTICES.md` (components, licenses, usage) and `CITATIONS.md` (papers); full license texts in `licenses/`.
 
 **Q9.3  Can I submit PRs?**
-Yes, welcome. Contributions are accepted under DCO 1.1 (`git commit -s`); the PR template requires declaring third-party code provenance. See `CONTRIBUTING.md` for the third-party admission matrix and contamination protocol.
+Yes, welcome. Contributions are accepted under DCO 1.1 (`git commit -s`); the PR template requires declaring third-party code provenance. See `CONTRIBUTING.md` for the third-party admission rules and contamination protocol.
 
 **Q9.4  How do I report a security issue?**
 Do not open a public issue. Use the private channel in `SECURITY.md` (GitHub Security Advisories or email) with reproduction steps and environment details.
 
 **Q9.5  Where is the documentation, and how does it stay current?**
-`README*` → `docs/quickstart*` → this FAQ → `CHANGELOG*`. Operator/model counts and supported versions are audited by `python tools\doc_reconcile.py` — any drift fails the build; UI English strings are guarded by a coverage check (currently 909 sites / 1892 entries, 100% coverage).
+Read in this order: `README*` → `docs/quickstart*` → this FAQ → `CHANGELOG*`. Operator and model counts are audited by `python tools\doc_reconcile.py` to keep docs and code in sync.

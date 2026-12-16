@@ -246,7 +246,7 @@ class DataHealthBucketTest(unittest.TestCase):
             paths = list(hashes)
             parent = {p: p for p in paths}
 
-            def find(x):
+            def find(x, parent=parent):
                 while parent[x] != x:
                     parent[x] = parent[parent[x]]
                     x = parent[x]
@@ -254,7 +254,7 @@ class DataHealthBucketTest(unittest.TestCase):
 
             for i in range(len(paths)):
                 for j in range(i + 1, len(paths)):
-                    if bin(hashes[paths[i]] ^ hashes[paths[j]]).count("1") <= threshold:
+                    if (hashes[paths[i]] ^ hashes[paths[j]]).bit_count() <= threshold:
                         parent[find(paths[i])] = find(paths[j])
             ref = {}
             for p in paths:
@@ -315,7 +315,7 @@ class FlowTreeAsyncTest(unittest.TestCase):
     def test_preview_cache_hit(self):
         from unittest import mock
 
-        page, root = self._make_page(3)
+        page, _root = self._make_page(3)
         # 找第一张图片项（可能直接在隐形根下，也可能在目录项下）
         img_item = None
         roots = [page.tree.topLevelItem(i)

@@ -1,7 +1,7 @@
 {
   "home": {
     "title": "XCcv 模型工具",
-    "subtitle": "结构化剪枝 / 加速导出（TensorRT·OpenVINO）/ 缺陷生成 / 数据工具",
+    "subtitle": "结构化剪枝 / 加速导出（TensorRT·OpenVINO·ONNX）/ 缺陷生成 / 数据工具",
     "open": "点击打开窗口 →",
     "defectgenHint": "缺陷生成将在独立窗口打开；浏览器开发态不可用。",
     "cards": {
@@ -10,8 +10,8 @@
         "desc": "结构化通道剪枝：压缩参数量、提升推理速度；剪后副本可在测试平台与原模型直接对比。"
       },
       "accel": {
-        "title": "模型加速（TensorRT / OpenVINO）",
-        "desc": "导出 TensorRT / OpenVINO 加速模型，产线提速；支持分类 / YOLO / Mask R-CNN。"
+        "title": "模型加速（TensorRT / OpenVINO / ONNX）",
+        "desc": "导出 TensorRT / OpenVINO / ONNX 加速模型，产线提速；ONNX 支持分类与 YOLO 检测模型。"
       },
       "defectgen": {
         "title": "缺陷生成",
@@ -68,13 +68,14 @@
     "epochs": "{{done}}/{{total}} 轮"
   },
   "accel": {
-    "title": "模型加速（TensorRT / OpenVINO）",
-    "subtitle": "将权重导出为 TensorRT 引擎或 OpenVINO 模型，提升推理吞吐。",
+    "title": "模型加速（TensorRT / OpenVINO / ONNX）",
+    "subtitle": "将权重导出为 TensorRT 引擎、OpenVINO 模型或 ONNX 模型，提升推理吞吐与跨平台部署能力。",
     "fileMode": "文件模式：无需选择项目，直接指定源权重文件。",
-    "group": "加速导出（TensorRT / OpenVINO）",
+    "group": "加速导出（TensorRT / OpenVINO / ONNX）",
     "target": "导出目标",
     "targetEngine": "TensorRT 引擎（.engine，需 NVIDIA GPU）",
     "targetOvir": "OpenVINO 模型（.ovir）",
+    "targetOnnx": "ONNX 模型（.onnx，CPU 通用，需 onnxruntime）",
     "src": "源权重",
     "imgsz": "输入尺寸",
     "precision": "精度",
@@ -82,19 +83,21 @@
     "fp32": "FP32 全精度",
     "exportEngine": "▶ 导出 TensorRT 引擎",
     "exportOvir": "▶ 导出 OpenVINO 模型",
+    "exportOnnx": "▶ 导出 ONNX 模型",
     "progress": "导出进度",
     "building": "构建中…",
     "resultLabel": "导出结果",
-    "note1": "加速模型输出为源权重同目录的同名 .engine / .ovir 文件；",
+    "note1": "加速模型输出为源权重同目录的同名 .engine / .ovir / .onnx 文件；",
     "note2": "TensorRT 构建需要 NVIDIA GPU 与 TensorRT 运行环境（建议在目标部署机执行）；",
     "note3": "OpenVINO 导出 CPU 即可，目标机加载需安装 openvino 运行库；",
-    "note4": "测试平台可直接加载 .engine / .ovir 进行预测（需对应运行环境）。",
+    "note4": "测试平台可直接加载 .engine / .ovir / .onnx 进行预测（需对应运行环境）。",
     "needSrc": "请选择源权重文件",
     "started": "导出任务已启动：{{msg}}",
     "done": "导出完成：{{msg}}",
     "kill": "■ 紧急终止",
     "cancelled": "已请求终止导出任务",
-    "note5": "支持异常检测 / OCR 的模型仅以 .pt 部署（记忆库与 RNN 结构不参与加速导出）。"
+    "note5": "支持异常检测 / OCR 的模型仅以 .pt 部署（记忆库与 RNN 结构不参与加速导出）。",
+    "note6": "ONNX 导出支持分类模型与 YOLO 检测模型（内嵌元数据，可直接加载）；分割模型请使用 TensorRT / OpenVINO。"
   },
   "toolbox": {
     "title": "百宝箱",

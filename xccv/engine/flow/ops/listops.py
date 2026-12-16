@@ -27,6 +27,7 @@ image_list 端口类型）。
 """
 
 import json
+from typing import ClassVar
 
 import numpy as np
 
@@ -84,7 +85,7 @@ class CropByDetectionAll(VisionNode):
     INPUTS = (Port("image", "image", label="图像"),
               Port("result", "result", label="结果"))
     OUTPUTS = (Port("images", "image", label="图像"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "margin_pct": ParamSpec("margin_pct", "外扩边距%", "float", 0.0,
                                 range=(0.0, 200.0), tooltip="每侧按框宽/高的百分比外扩"),
         "margin_px": _MARGIN_PX,
@@ -152,7 +153,7 @@ class GridTileAll(VisionNode):
     INPUTS = (Port("image", "image", label="图像"),
               Port("result", "result", required=False, label="结果"))
     OUTPUTS = (Port("images", "image", label="图像"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "rows": ParamSpec("rows", "行数", "int", 2, range=(1, 32)),
         "cols": ParamSpec("cols", "列数", "int", 2, range=(1, 32)),
         "overlap_px": ParamSpec("overlap_px", "重叠像素", "int", 0, range=(0, 4096),
@@ -213,7 +214,7 @@ class ModelOnList(VisionNode):
     HANDLES_LIST = True   # 原生消费多张集合（关闭执行器自动映射）
     INPUTS = (Port("images", "image", label="图像"),)
     OUTPUTS = (Port("result", "result", label="结果"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "model_path": ParamSpec("model_path", "模型文件", "path", "",
                                 tooltip=".pt / .engine 权重（检测/分割/分类均可）"),
         "conf": ParamSpec("conf", "置信度", "float", 0.25, range=(0.0, 1.0)),
@@ -263,7 +264,7 @@ class OpOnList(VisionNode):
     HANDLES_LIST = True   # 原生消费多张集合（关闭执行器自动映射）
     INPUTS = (Port("images", "image", label="图像"),)
     OUTPUTS = (Port("result", "result", label="结果"),)
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "op": ParamSpec("op", "算子名", "text", "find_circle",
                         tooltip="注册名，如 find_circle / blob_analysis / find_line / "
                                 "fit_rectangle（算子库列表里的英文名）"),
@@ -290,7 +291,7 @@ class OpOnList(VisionNode):
         except ValueError as e:
             raise ValueError(f"逐图执行算子：参数 JSON 格式错误（{e}）") from None
         if not isinstance(user, dict):
-            raise ValueError("逐图执行算子：参数须为 JSON 对象，如 {\"num_rays\": 72}")
+            raise ValueError("逐图执行算子：参数须为 JSON 对象，如 {\"num_rays\": 72}")  # noqa: TRY004 - 节点错误统一 ValueError 走流程隔离
         full = {k: s.default for k, s in cls.PARAMS.items()}
         full.update(user)
         errs = cls().validate(full)
@@ -337,7 +338,7 @@ class MaskToBox(VisionNode):
               Port("result", "result", label="结果"))
     OUTPUTS = (Port("image", "image", label="图像"),
                Port("result", "result", label="结果"))
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "no_mask": ParamSpec("no_mask", "无掩码目标", "enum", "keep",
                              options=["keep", "drop"],
                              tooltip="keep=保留原框；drop=丢弃"),
@@ -442,7 +443,7 @@ def geometry_box_mask(geo: Geometry, W: int, H: int, want_mask: bool):
         box = [cx - r, cy - r, cx + r, cy + r]
         if want_mask and W and H:
             mask = np.zeros((H, W), np.uint8)
-            cv2.circle(mask, (int(round(cx)), int(round(cy))), int(round(r)), 1, -1)
+            cv2.circle(mask, (round(cx), round(cy)), round(r), 1, -1)
     elif geo.kind in ("rotated_rect", "polygon"):
         if geo.kind == "rotated_rect":
             pts = cv2.boxPoints(((d[0], d[1]), (max(d[2], 1.0), max(d[3], 1.0)), d[4]))
@@ -482,7 +483,7 @@ class MergeResults(VisionNode):
     INPUTS = _merge_inputs()
     OUTPUTS = (Port("image", "image", label="图像"),
                Port("result", "result", label="结果"))
-    PARAMS = {
+    PARAMS: ClassVar[dict] = {
         "nms_iou": ParamSpec("nms_iou", "去重 IOU", "float", 0.5, range=(0.0, 1.0),
                              tooltip="0 = 不去重；分块重叠推理建议 0.5"),
         "class_aware": ParamSpec("class_aware", "按类别去重", "bool", True,
@@ -572,8 +573,8 @@ class MergeResults(VisionNode):
                     m = p_masks[j] if j < len(p_masks) else None
                     if m is not None and W and H:
                         any_mask = True
-                        masks.append(_paste_mask(np.asarray(m), int(round(ox)),
-                                                 int(round(oy)), W, H))
+                        masks.append(_paste_mask(np.asarray(m), round(ox),
+                                                 round(oy), W, H))
                     else:
                         masks.append(None)
                 continue

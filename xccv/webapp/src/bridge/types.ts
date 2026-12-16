@@ -32,7 +32,7 @@ export interface Bridge {
   readonly status: BridgeStatus
   /** 握手完成（unavailable/error 时立即 resolve，调用 invoke 会得到明确错误） */
   readonly ready: Promise<void>
-  invoke<T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T>
+  invoke<T = unknown>(cmd: string, args?: Record<string, unknown>, timeoutMs?: number): Promise<T>
   /** 订阅推送事件；返回退订函数 */
   on<T = unknown>(event: string, handler: EventHandler<T>): Unsubscribe
   /** 订阅桥状态变化（订阅即回放当前状态）；返回退订函数 */

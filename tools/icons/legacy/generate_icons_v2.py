@@ -7,6 +7,7 @@
 运行：python xccv/assets/generate_icons_v2.py
 """
 
+import itertools
 import math
 from pathlib import Path
 
@@ -83,7 +84,7 @@ def _dot(d, cx, cy, r, fill=WHITE):
 
 def _poly_pts(pts, w, d, fill=WHITE, close=True):
     seq = list(pts) + ([pts[0]] if close else [])
-    for a, b in zip(seq, seq[1:]):
+    for a, b in itertools.pairwise(seq):
         _line(d, a, b, w, fill)
 
 
@@ -130,7 +131,7 @@ def draw_training(d, s):
     pts = [(s * 0.22, s * 0.68), (s * 0.40, s * 0.52),
            (s * 0.56, s * 0.60), (s * 0.78, s * 0.30)]
     seq = pts
-    for a, b in zip(seq, seq[1:]):
+    for a, b in itertools.pairwise(seq):
         _line(d, a, b, w)
     for i, (x, y) in enumerate(pts):
         _dot(d, x, y, w * (1.0 if i in (0, len(pts) - 1) else 0.8))

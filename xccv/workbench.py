@@ -103,6 +103,7 @@ class _RunWorker(QThread):
             summary["preview"] = flow_web.build_preview(
                 self._session.executor, self._focus, tr=tr)
         except Exception as e:  # 预览失败不影响运行结果
+            log.debug("preview build failed", exc_info=True)
             summary["preview"] = (None, f"{tr('预览生成失败：')}{e}")
         self.done.emit(summary)
 
@@ -411,7 +412,7 @@ class OperatorWorkbench(QWidget):
         info = self._lib[cur.data(Qt.UserRole)]
         lines = [f"{tr(info['name'])}（{tr(info['category'])}）", tr(info.get("desc") or ""),
                  "", tr("参数：")]
-        for key, spec in info["params"].items():
+        for spec in info["params"].values():
             lines.append(f"  · {tr(spec['label'])}（{spec['type']}）：{tr(spec['tooltip']) or '—'}")
         self.detail_box.setPlainText("\n".join(lines))
         self._build_param_form(info)

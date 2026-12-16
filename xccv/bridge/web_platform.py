@@ -7,8 +7,6 @@
 """
 
 import logging
-import os
-import sys
 import urllib.parse
 from pathlib import Path
 
@@ -16,6 +14,9 @@ from PyQt5.QtCore import QUrl
 from PyQt5.QtWidgets import QFileDialog, QMainWindow
 
 from ..i18n import tr
+from ..platform_win import IS_WINDOWS
+from ..platform_win import open_path as _open_os_path
+from ..platform_win import reveal_path as _reveal_os_path
 from ..ui_widgets import window_icon
 from .backend import BridgeBackend
 from .web_shell import WebShellMixin
@@ -77,7 +78,7 @@ def activate_or_open(registry: dict, key: str, factory):
 
 
 def launch_annotation_hook(args: dict) -> dict:
-    """数据体检「去标注平台处理」闭环：拉起标注平台并定位数据集目录。
+    """数据体检「去标注平台处理」：拉起标注平台并定位到数据集目录。
 
     不依赖宿主窗口（launcher 单实例转发），任何壳/子窗通用；
     对齐 Qt InfoPage._goto_annotation 的 launcher 透传。
@@ -130,28 +131,22 @@ def install_common_gui(backend: BridgeBackend, owner) -> None:
         raw = str(args.get("path") or "")
         if not raw:
             return {"opened": False, "error": "空路径"}
-        if sys.platform.startswith("win"):
-            try:
-                os.startfile(raw)
-                return {"opened": True}
-            except OSError as exc:
-                log.warning("startfile 打开失败：%s (%s)", raw, exc)
-                return {"opened": False, "error": type(exc).__name__}
-        from PyQt5.QtGui import QDesktopServices
+        if _open_os_path(raw):
+            return {"opened": True}
+        if not IS_WINDOWS:
+            from PyQt5.QtGui import QDesktopServices
 
-        ok = QDesktopServices.openUrl(QUrl.fromLocalFile(raw))
-        return {"opened": bool(ok)}
+            if QDesktopServices.openUrl(QUrl.fromLocalFile(raw)):
+                return {"opened": True}
+        return {"opened": False, "error": "OSError"}
 
     def reveal_path(args: dict) -> dict:
         raw = str(args.get("path") or "")
         if not raw:
             return {"opened": False}
         target = Path(raw)
-        if sys.platform.startswith("win"):
-            import subprocess
-
-            subprocess.Popen(["explorer", "/select,", str(target)])
-            return {"opened": True}
+        if IS_WINDOWS:
+            return {"opened": bool(_reveal_os_path(target))}
         from PyQt5.QtGui import QDesktopServices
 
         parent = target.parent if target.is_file() else target

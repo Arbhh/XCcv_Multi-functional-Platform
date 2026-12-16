@@ -57,6 +57,11 @@ export function DataGridPanel({ datasetDir, project, task, title }: DataGridPane
   const [onlyIgnore, setOnlyIgnore] = useState(false)
   const [result, setResult] = useState<GridResult | null>(null)
 
+  // 父组件切换数据集目录时同步内部目录状态
+  useEffect(() => {
+    if (datasetDir !== undefined) setDir(datasetDir)
+  }, [datasetDir])
+
   useEffect(() => {
     if (!dir && project) {
       void projectApi.get(project).then((d) => setDir(d.project.dataset_dir)).catch(() => undefined)

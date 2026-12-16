@@ -109,10 +109,15 @@ class DCNv2(nn.Module):
         assert kh == kw == 3, "DCNv2 仅替换 3×3 卷积"
         self.with_bias = conv.bias is not None
         # offset 卷积与主卷积同 stride/padding，保证 offset 图与输出特征图同尺寸
-        self.conv_offset = nn.Conv2d(conv.in_channels, 2 * kh * kw, 3,
-                                     stride=conv.stride, padding=conv.padding)
+        conv_stride, conv_padding = conv.stride, conv.padding
+        pad_arg = (conv_padding if isinstance(conv_padding, str)
+                   else (int(conv_padding[0]), int(conv_padding[1])))
+        self.conv_offset = nn.Conv2d(
+            conv.in_channels, 2 * kh * kw, 3,
+            stride=(int(conv_stride[0]), int(conv_stride[1])), padding=pad_arg)
         nn.init.zeros_(self.conv_offset.weight)
-        nn.init.zeros_(self.conv_offset.bias)
+        if self.conv_offset.bias is not None:
+            nn.init.zeros_(self.conv_offset.bias)
         self.deform = DeformConv2d(
             conv.in_channels, conv.out_channels, (kh, kw),
             stride=conv.stride, padding=conv.padding,
@@ -120,7 +125,8 @@ class DCNv2(nn.Module):
             bias=self.with_bias,
         )
         self.deform.weight.data = conv.weight.data.clone()
-        if self.with_bias:
+        if (self.with_bias and conv.bias is not None
+                and self.deform.bias is not None):
             self.deform.bias.data = conv.bias.data.clone()
 
     def forward(self, x):
@@ -146,7 +152,7 @@ class DCNv2(nn.Module):
 
         if self.deform.groups != 1:
             raise RuntimeError("DCN GridSample 导出路径仅支持 groups=1 的卷积")
-        B, C, H, W = x.shape
+        _B, C, H, W = x.shape
         Cout, _, kh, kw = self.deform.weight.shape
         stride = self.deform.stride[0]
         pad = self.deform.padding[0]

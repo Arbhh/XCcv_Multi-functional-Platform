@@ -346,9 +346,9 @@ class EarlySplashTest(unittest.TestCase):
         _app()
         with mock.patch("sys.argv", ["x"]), \
                 mock.patch("xccv.single_instance.already_running", return_value=True), \
-                mock.patch("xccv.taskbar.set_process_app_user_model_id"):
-            with self.assertRaises(SystemExit):
-                platform_entry.early_splash("training", "训练平台")
+                mock.patch("xccv.taskbar.set_process_app_user_model_id"), \
+                self.assertRaises(SystemExit):
+            platform_entry.early_splash("training", "训练平台")
         self.assertIsNone(sp._EARLY, "已有实例时不应闪加载卡")
 
     def test_early_splash_shows_card(self):
@@ -378,7 +378,7 @@ class EarlySplashTest(unittest.TestCase):
 
         root = Path(__file__).resolve().parents[1]
         code = (
-            "import sys, gc; sys.path.insert(0, r'%s')\n"
+            f"import sys, gc; sys.path.insert(0, r'{str(root)}')\n"
             "from unittest import mock\n"
             "import xccv.platform_entry as pe\n"
             "from PyQt5.QtWidgets import QApplication\n"
@@ -389,10 +389,10 @@ class EarlySplashTest(unittest.TestCase):
             "gc.collect()\n"
             "import xccv.splash as sp\n"
             "print('APP', QApplication.instance() is not None, 'ALIVE', sp._alive(sp._EARLY))\n"
-        ) % str(root)
+        )
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
         proc = subprocess.run([sys.executable, "-c", code], capture_output=True,
-                              text=True, env=env, cwd=str(root), timeout=120)
+                              text=True, env=env, cwd=str(root), timeout=120, check=False)
         self.assertEqual(proc.returncode, 0, proc.stderr[-1500:])
         self.assertIn("APP True ALIVE True", proc.stdout)
 

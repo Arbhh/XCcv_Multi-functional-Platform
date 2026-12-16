@@ -8,6 +8,7 @@
 import itertools
 import json
 import logging
+import re
 import shutil
 import threading
 import time
@@ -28,6 +29,16 @@ def _data_dir() -> Path:
     return _FLOW_DATA_DIR
 
 
+_ALIAS_BAD_CHARS = re.compile(r"[^0-9A-Za-z_\-\u4e00-\u9fff.]+")
+
+
+def _safe_alias(alias: str, fallback: str) -> str:
+    """Sanitize an alias into a single safe path segment."""
+    raw = str(alias or fallback or "flow")
+    safe = _ALIAS_BAD_CHARS.sub("_", raw).strip(" ._-")
+    return safe[:32] or "flow"
+
+
 class FlowNotFound(Exception):
     """flow_id 不存在（→ 404）。"""
 
@@ -46,6 +57,7 @@ class FlowEntry:
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     last_used: float = 0.0
     loaded_at: float = 0.0
+    retired: bool = False
 
 
 class FlowManager:
@@ -69,7 +81,7 @@ class FlowManager:
     def get(self, flow_id: str) -> FlowEntry:
         with self._lock:
             entry = self._entries.get(flow_id)
-        if entry is None:
+        if entry is None or entry.retired:
             raise FlowNotFound(f"流程未加载或已卸载: {flow_id}")
         return entry
 
@@ -90,45 +102,59 @@ class FlowManager:
                     e.last_used = time.time()
                     return e
             path_gate = self._loading.setdefault(key, threading.Lock())
-        with path_gate:
+        try:
+            with path_gate:
+                with self._lock:
+                    # 等锁期间他人可能已完成加载——单飞复用出口
+                    for e in self._entries.values():
+                        if e.path == key:
+                            e.last_used = time.time()
+                            return e
+                safe = _safe_alias(alias, path.stem)
+                flow_id = f"flow-{next(self._seq)}-{safe}"[:64]
+                # 持久化到服务数据目录（解包出的模型在服务生命周期内保持有效）
+                base_dir = _data_dir().resolve()
+                pkg_dir = (base_dir / flow_id).resolve()
+                if pkg_dir.parent != base_dir:
+                    raise ValueError("流程别名不合法")
+                pkg_dir.mkdir(parents=True, exist_ok=True)
+                try:
+                    if path.suffix.lower() == ".xvap":
+                        local_pkg = pkg_dir / path.name
+                        shutil.copyfile(path, local_pkg)
+                        flow, _model_dir = fp.unpack_to_dir(local_pkg)
+                    elif path.suffix.lower() == ".json":
+                        flow = json.loads(path.read_text(encoding="utf-8"))
+                        _check_flow_model_paths(flow, cfg)
+                    else:
+                        raise ValueError("流程文件仅支持 .json / .xvap")
+                except Exception:
+                    shutil.rmtree(pkg_dir, ignore_errors=True)
+                    raise
+                with self._lock:
+                    # LRU：超上限先摘最久未用的注册（锁内只摘表）——
+                    # rmtree 重 IO 清理移到锁外
+                    evicted = []
+                    while len(self._entries) >= self._max:
+                        oldest = min(self._entries.values(), key=lambda e: e.last_used)
+                        log.info("LRU 卸载流程 %s：超过驻留上限 %d",
+                                 oldest.flow_id, self._max)
+                        evicted.append(self._pop(oldest.flow_id))
+                    now = time.time()
+                    entry = FlowEntry(flow_id=flow_id, alias=alias or path.stem,
+                                      path=key, flow=flow,
+                                      session=FlowSession(), loaded_at=now,
+                                      last_used=now)
+                    self._entries[flow_id] = entry
+                for old in evicted:
+                    self._release_entry(old)
+                log.info("流程已加载: %s（%s，%d 节点）", flow_id, path.name,
+                         len(flow.get("nodes") or []))
+                return entry
+        finally:
             with self._lock:
-                # 等锁期间他人可能已完成加载——单飞复用出口
-                for e in self._entries.values():
-                    if e.path == key:
-                        e.last_used = time.time()
-                        return e
-            safe = (alias or path.stem)
-            flow_id = f"flow-{next(self._seq)}-{safe}"[:64]
-            # 持久化到服务数据目录（解包出的模型在服务生命周期内保持有效）
-            pkg_dir = _data_dir() / flow_id
-            pkg_dir.mkdir(parents=True, exist_ok=True)
-            if path.suffix.lower() == ".xvap":
-                local_pkg = pkg_dir / path.name
-                shutil.copyfile(path, local_pkg)
-                flow, _model_dir = fp.unpack_to_dir(local_pkg)
-            elif path.suffix.lower() == ".json":
-                flow = json.loads(path.read_text(encoding="utf-8"))
-                _check_flow_model_paths(flow, cfg)
-            else:
-                raise ValueError("流程文件仅支持 .json / .xvap")
-            with self._lock:
-                # LRU：超上限先摘最久未用的注册（锁内只摘表）——
-                # rmtree 重 IO 清理移到锁外
-                evicted = []
-                while len(self._entries) >= self._max:
-                    oldest = min(self._entries.values(), key=lambda e: e.last_used)
-                    log.info("LRU 卸载流程 %s：超过驻留上限 %d",
-                             oldest.flow_id, self._max)
-                    evicted.append(self._entries.pop(oldest.flow_id, None))
-                entry = FlowEntry(flow_id=flow_id, alias=alias or path.stem,
-                                  path=key, flow=flow,
-                                  session=FlowSession(), loaded_at=time.time())
-                self._entries[flow_id] = entry
-            for old in evicted:
-                self._release_entry(old)
-            log.info("流程已加载: %s（%s，%d 节点）", flow_id, path.name,
-                     len(flow.get("nodes") or []))
-            return entry
+                if self._loading.get(key) is path_gate:
+                    self._loading.pop(key, None)
 
     def run(self, flow_id: str, image_path: Path, source_name: str,
             flow_name: str = "", show_paths: bool = False):
@@ -143,6 +169,9 @@ class FlowManager:
         if not entry.lock.acquire(timeout=self._lock_wait):
             raise FlowBusy(f"流程 {flow_id} 正在运行，请稍后重试")
         try:
+            with self._lock:
+                if entry.retired or self._entries.get(flow_id) is not entry:
+                    raise FlowNotFound(f"流程未加载或已卸载: {flow_id}")
             payload, session, base = run_flow_payload(
                 entry.flow, flow_name or entry.alias, image_path, source_name,
                 session=entry.session, show_paths=show_paths)
@@ -151,9 +180,15 @@ class FlowManager:
             entry.lock.release()
         return payload, session, base
 
+    def _pop(self, flow_id: str):
+        entry = self._entries.pop(flow_id, None)
+        if entry is not None:
+            entry.retired = True
+        return entry
+
     def unload(self, flow_id: str) -> bool:
         with self._lock:
-            entry = self._entries.pop(flow_id, None)   # 锁内只摘表
+            entry = self._pop(flow_id)   # 锁内只摘表
         if entry is None:
             return False
         self._release_entry(entry)                     # IO 清理移到锁外
@@ -172,11 +207,10 @@ class FlowManager:
 
 def _check_flow_model_paths(flow: dict, cfg) -> None:
     """.json 流程直接引用的本机模型路径白名单校验（防绕过模型白名单）。"""
+    from ...engine import flow_package as fp
     from ..security import ensure_path_allowed
 
     for n in flow.get("nodes") or []:
-        props = n.get("properties") or n.get("params") or {}
-        mp = str(props.get("model_path") or "").strip()
-        if mp and Path(mp).suffix.lower() in (".pt", ".engine"):
-            ensure_path_allowed(mp, cfg)
+        for _key, ref in fp.model_refs(n):
+            ensure_path_allowed(ref, cfg)
 

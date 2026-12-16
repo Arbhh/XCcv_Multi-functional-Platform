@@ -85,7 +85,7 @@ def to_bgra(img) -> np.ndarray:
         return cv2.cvtColor(img, cv2.COLOR_BGR2BGRA)
     if img.shape[2] == 4:
         return img
-    raise ValueError("不支持的通道数: %s" % img.shape[2])
+    raise ValueError(f"不支持的通道数: {img.shape[2]}")
 
 
 # ---------------------------------------------------------------- 几何
@@ -181,10 +181,10 @@ def render_instance_layer(tw: int, th: int, inst: dict, rgba: np.ndarray):
                     for j in range(mr + 1) for i in range(mc + 1)]
     ts = np.array([forward(c) for c in samples])
     eb_pad = 3.0 * max(0.0, float(inst.get("edge_blur", 0) or 0))
-    x0 = max(0, int(math.floor(ts[:, 0].min())) - 4 - int(math.ceil(eb_pad)))
-    y0 = max(0, int(math.floor(ts[:, 1].min())) - 4 - int(math.ceil(eb_pad)))
-    x1 = min(tw, int(math.ceil(ts[:, 0].max())) + 4 + int(math.ceil(eb_pad)))
-    y1 = min(th, int(math.ceil(ts[:, 1].max())) + 4 + int(math.ceil(eb_pad)))
+    x0 = max(0, math.floor(ts[:, 0].min()) - 4 - math.ceil(eb_pad))
+    y0 = max(0, math.floor(ts[:, 1].min()) - 4 - math.ceil(eb_pad))
+    x1 = min(tw, math.ceil(ts[:, 0].max()) + 4 + math.ceil(eb_pad))
+    y1 = min(th, math.ceil(ts[:, 1].max()) + 4 + math.ceil(eb_pad))
     if x1 <= x0 or y1 <= y0:
         return None, None
 
@@ -353,7 +353,7 @@ def blend_poisson(canvas_u8: np.ndarray, layer: np.ndarray, inst: dict, notes: l
         return True
     except cv2.error as e:
         log.warning("seamlessClone 失败，回退 Feather: %s", e, exc_info=True)
-        notes.append("Poisson→Feather：seamlessClone 失败(%s)" % type(e).__name__)
+        notes.append(f"Poisson→Feather：seamlessClone 失败({type(e).__name__})")
         return False
 
 
@@ -389,8 +389,10 @@ def _dent_crater_warp(base: np.ndarray, mask: np.ndarray, kind: str,
         r_i = float(cv2.distanceTransform(comp.astype(np.uint8), cv2.DIST_L2, 5).max())
         pad = int(max(24, r_i * (1.6 * rad + 1.4) + 12))
         ys0, xs0 = np.nonzero(comp)
-        y0 = max(0, int(ys0.min()) - pad); y1 = min(mask.shape[0], int(ys0.max()) + pad + 1)
-        x0 = max(0, int(xs0.min()) - pad); x1 = min(mask.shape[1], int(xs0.max()) + pad + 1)
+        y0 = max(0, int(ys0.min()) - pad)
+        y1 = min(mask.shape[0], int(ys0.max()) + pad + 1)
+        x0 = max(0, int(xs0.min()) - pad)
+        x1 = min(mask.shape[1], int(xs0.max()) + pad + 1)
         o_c, a_c = _dent_one(base[y0:y1, x0:x1], m_i[y0:y1, x0:x1], kind, warp,
                              tint_bgr, strength, seed + 7919 * i)
         w = (a_c.astype(np.float32) / 255.0)[..., None]
@@ -736,12 +738,12 @@ def render_scene(target_bgr: np.ndarray, assets: dict, instances: list,
         inst["position"] = _norm_position(inst.get("position"))
         asset = assets.get(inst.get("asset_id"))
         if asset is None:
-            notes.append("实例 %d：资产缺失，已跳过" % idx)
+            notes.append("实例 {}：资产缺失，已跳过".format(idx))  # noqa: UP032 - 单字面量保持 i18n 统计
             continue
         layer, origin = render_instance_layer(target_bgr.shape[1], target_bgr.shape[0],
                                               inst, asset)
         if layer is None:
-            notes.append("实例 %d：完全位于画布外，已跳过" % idx)
+            notes.append("实例 {}：完全位于画布外，已跳过".format(idx))  # noqa: UP032 - 单字面量保持 i18n 统计
             continue
         inst = dict(inst)
         inst["_origin"] = origin
@@ -765,12 +767,12 @@ def encode_image(bgr: np.ndarray, fmt: str, quality: int = 95) -> tuple[bytes, s
     """返回 (bytes, ext, media_type)。fmt: png | jpeg | tiff"""
     fmt = (fmt or "png").lower()
     if fmt in ("jpg", "jpeg"):
-        ok, buf = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, int(quality)])
+        _ok, buf = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, int(quality)])
         return buf.tobytes(), ".jpg", "image/jpeg"
     if fmt in ("tif", "tiff"):
-        ok, buf = cv2.imencode(".tiff", bgr)
+        _ok, buf = cv2.imencode(".tiff", bgr)
         return buf.tobytes(), ".tiff", "image/tiff"
-    ok, buf = cv2.imencode(".png", bgr)
+    _ok, buf = cv2.imencode(".png", bgr)
     return buf.tobytes(), ".png", "image/png"
 
 

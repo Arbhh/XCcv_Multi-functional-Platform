@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import ClassVar
 
 from PyQt5.QtCore import Qt, QThread, QTimer, QUrl, pyqtSignal
 from PyQt5.QtGui import QIcon
@@ -59,6 +60,7 @@ from . import launcher
 from .app_paths import app_root, engine_python
 from .gui_utils import auto_cleanup_thread, ensure_console_streams
 from .i18n import tr  # i18n 动态状态文案
+from .platform_win import NO_WINDOW_FLAGS, find_csc, open_path
 from .win_chrome import ChromeMainWindow
 
 
@@ -78,22 +80,17 @@ _DEMO_EXE = _DEMO_DIR / "XCcvCSharpDemo.exe"
 # 不存在，csc 报错 → C# 测试无法启动；开发态两路径等价
 _DEMO_ICON = Path(__file__).resolve().parent / "assets" / "csharp_demo.ico"
 _ASSETS_DIR = Path(__file__).resolve().parent / "assets"
-# .NET Framework 自带编译器（Win10/11 标配，4.x 基线）
-_CSC_CANDIDATES = (
-    r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe",
-    r"C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe",
-)
-_CREATE_NO_WINDOW = 0x08000000  # Windows CREATE_NO_WINDOW
 
 
 class _HttpMixin:
-    """QNetworkAccessManager 回调的安全封装（A8 闪退根治）。
+    """QNetworkAccessManager 回调的安全封装。
 
-    禁止 `reply.finished.connect(lambda: cb(reply))` 这类持引用写法——
-    连接失败/超时时 C++ 侧会立即回收 reply，lambda 访问悬空包装即
-    access violation 原生崩溃。改为 sender() 模式：
-    连接 self 方法，回调内经 self.sender() 取 reply（Qt 保证 slot 执行
-    期间有效），cb 用 {reply: cb} 表传递，处理后 deleteLater。
+    需求：reply 在连接失败或超时后会被 C++ 侧回收，持引用的回调随后访问
+    会触发原生崩溃。
+    构建：改用 sender() 模式——connect 到本类方法，回调内经 self.sender()
+    取 reply（Qt 保证 slot 执行期间有效），cb 存于 {reply: cb} 表，处理后
+    deleteLater。
+    调用：_init_http 建表，_track 登记请求与回调，_on_finished 取表回调并回收。
     """
 
     def _init_http(self) -> None:
@@ -113,7 +110,8 @@ class _HttpMixin:
 
             deleted = sip.isdeleted(reply)
         except Exception:
-            log.debug("网络回复回收竞态（跳过手动删除，交由 Qt 回收）")
+            log.debug("网络回复回收竞态（跳过手动删除，交由 Qt 回收）",
+                      exc_info=True)
             deleted = False
         if deleted:      # C++ 侧已回收（超时/错误竞态）：只清表，不访问
             return
@@ -133,7 +131,7 @@ class _HttpMixin:
         try:
             cb(status, body)
         except Exception:
-            log.error("服务响应处理失败", exc_info=True)
+            log.exception("服务响应处理失败")
 
 
 def _load_service_cfg():
@@ -169,10 +167,7 @@ def _service_exe_frozen() -> Path | None:
 
 
 def _csc_path() -> Path | None:
-    for p in _CSC_CANDIDATES:
-        if Path(p).is_file():
-            return Path(p)
-    return None
+    return find_csc()
 
 
 def _service_log_tail(lines: int = 3) -> str:
@@ -215,7 +210,8 @@ class _DemoBuildThread(QThread):
             #（UTF-8 模式进程曾解码崩溃）；stdout/stderr 兜底空串防 None 相加
             proc = subprocess.run(cmd, capture_output=True, text=True,
                                   encoding="gbk", errors="replace",
-                                  cwd=str(_DEMO_DIR))
+                                  cwd=str(_DEMO_DIR), check=False,
+                                  creationflags=NO_WINDOW_FLAGS)
             if proc.returncode != 0:
                 self.finished_build.emit(
                     False, (proc.stdout or "") + (proc.stderr or ""))
@@ -227,7 +223,7 @@ class _DemoBuildThread(QThread):
                     pass   # 图标复制失败只影响观感，不阻断
                 self.finished_build.emit(True, str(_DEMO_EXE))
         except Exception as e:
-            log.error("C# Demo 编译失败", exc_info=True)
+            log.exception("C# Demo 编译失败")
             self.finished_build.emit(False, f"{type(e).__name__}: {e}")
 
 
@@ -264,7 +260,7 @@ def _demo_env(api_key: str) -> dict:
 
 
 class ModelServiceWindow(ChromeMainWindow, _HttpMixin):
-    """「模型加载」大平台窗口（v0.5.4 起可独立进程启动：
+    """「模型加载」大平台窗口，可作为独立进程启动：
     `pythonw -m xccv.deploy_platform models`）。
 
     page=None 时按 platform_data/service/config.json 自持地址与 Key
@@ -542,8 +538,12 @@ class ModelServiceWindow(ChromeMainWindow, _HttpMixin):
 
 
 class ServicePanel(QWidget, _HttpMixin):
-    """推理服务控制面板（嵌入 ServiceWindow；v0.5.2 前身为主界面内嵌页
-    DeployPage，v0.5.4 部署页改卡片化后本类专职服务控制）。"""
+    """推理服务控制面板，聚合服务启停、状态轮询与看门狗。
+
+    需求：服务控制逻辑原先与主界面部署页混在一起，页面卡片化后需要独立承载。
+    构建：嵌入 ServiceWindow，含状态轮询、GPU/接口拓展与灵动岛控制。
+    调用：由 ServiceWindow 作为主体装载，对外转发「打开部署平台」请求。
+    """
 
     _WATCHDOG_TICKS = 20     # 启动看门狗：1s×20，超时仍不健康按失败提示
     _RUNTIME_RESTART_LIMIT = 3   # 运行期崩溃自动重启上限（连发防循环）
@@ -562,6 +562,7 @@ class ServicePanel(QWidget, _HttpMixin):
         self._cfg, self._cfg_error = _load_service_cfg_safe()
         self._nam = QNetworkAccessManager(self)
         self._watchdog_left = 0
+        self._watchdog_gen = 0
         self._crash_count = 0   # 运行期崩溃计数（连发自愈，稳定清零）
         self._crash_note = None   # 崩溃告警暂存（重启"启动中"文案不覆盖告警）
         self._wait_restarts = 0
@@ -613,12 +614,11 @@ class ServicePanel(QWidget, _HttpMixin):
     def _forward_open_deploy(self) -> None:
         self.open_deploy_requested.emit()
 
-    # ---- 拓展区（v0.5.4）：GPU 显存 / 接口清单 / 在线文档 ----
-    _GPU_INFO = {}
+    # ---- 拓展区：GPU 显存 / 接口清单 / 在线文档 ----
+    _GPU_INFO: ClassVar[dict] = {}
 
     def _open_docs(self) -> None:
         """浏览器打开 /docs 在线接口文档（服务运行时；Key 随查询串回环下发）。"""
-        import os as _os
         import urllib.parse as _up
 
         if not self._service_ok:
@@ -629,9 +629,7 @@ class ServicePanel(QWidget, _HttpMixin):
         # docs 族已挂鉴权：同机浏览器走 ?api_key= 回环通道
         url = (f"{self.base_url()}/docs-lite?api_key="
                + _up.quote(self.api_key()))   # 自包含页（无 JS 依赖，必非空白）
-        try:
-            _os.startfile(url)
-        except OSError:
+        if not open_path(url):
             QMessageBox.information(self, tr("接口文档"), url)
 
     def _refresh_api_list(self) -> None:
@@ -664,7 +662,7 @@ class ServicePanel(QWidget, _HttpMixin):
             self.gpu_text.setText("—")
             return
         used = max(0.0, float(total) - float(free))
-        pct = int(round(used / float(total) * 100))
+        pct = round(used / float(total) * 100)
         self.gpu_bar.setValue(pct)
         self.gpu_bar.setFormat(f"{pct}%")
         self.gpu_text.setText(f"{used:.0f} / {total:.0f} MB")
@@ -763,7 +761,7 @@ class ServicePanel(QWidget, _HttpMixin):
         lay.addWidget(hint)
         root.addWidget(box)
 
-        # ---- 拓展区：GPU 显存 + 接口清单 + 文档入口（v0.5.4，页面不空泛）----
+        # ---- 拓展区：GPU 显存 + 接口清单 + 文档入口 ----
         ext = QGroupBox("运行洞察")
         ext_lay = QVBoxLayout(ext)
         ext_lay.setSpacing(8)
@@ -855,8 +853,8 @@ class ServicePanel(QWidget, _HttpMixin):
         self._track(reply, self._on_health)
 
     def _on_health(self, status, body):
-        # 无条件刷新（A7：此前只在状态翻转时刷新，失败→失败会永久停在
-        # 「检测中」）；status 为 None = 连接失败
+        # 需求：每次轮询都刷新（早期只在状态翻转时刷新，连续失败会让界面
+        # 永久停在「检测中」）；status 为 None 表示连接失败
         self._apply_poll(status == 200, status is None)
 
     def _on_poll_state(self, state: str, info: dict):
@@ -864,7 +862,7 @@ class ServicePanel(QWidget, _HttpMixin):
         self._apply_poll(state == "running", state == "stopped", info)
 
     def _apply_poll(self, running: bool, stopped: bool, info: dict | None = None):
-        """轮询结果 → 状态机（running/starting/stopping/stopped + Q1 提示闭环）。"""
+        """轮询结果 → 状态机（running/starting/stopping/stopped 与停止中提示）。"""
         info = info or {}
         self._service_ok = running
         self._service_starting = (not running and not stopped
@@ -942,7 +940,7 @@ class ServicePanel(QWidget, _HttpMixin):
         from .i18n import tr
 
         if self._service_stopping:
-            # Q1：点击停止后保持「正在停止」显示，由轮询确认后再切换
+            # 需求：停止中先保持「正在停止」，待健康轮询确认退出后再切换
             self.status_label.setText(tr("● 正在停止服务…"))
             self.status_label.setStyleSheet("color:#b45309; border:none;")
             self.btn_toggle.setText(tr("停止服务"))
@@ -1038,14 +1036,14 @@ class ServicePanel(QWidget, _HttpMixin):
             cmd = [engine_python(), "-c", code,
                    "--host", host, "--port", str(self._cfg.port)]
         try:
-            flags = _CREATE_NO_WINDOW if os.name == "nt" else 0
+            flags = NO_WINDOW_FLAGS
             # 显式重定向 stdio 到 service.log：主界面是 GUI 进程（无控制台），
-            # 子进程继承到的 stdio 句柄无效，写即异常退出（A2 根因）——
-            # 文件句柄同样解决，且启动早期（导入期）崩溃也一定留痕
-            #（此前 DEVNULL 吞掉全部输出，服务秒死无任何日志）
+            # 需求：GUI 进程无控制台，子进程继承的 stdio 句柄无效，写入即
+            # 异常退出；重定向到文件可让启动早期崩溃也留痕
+            # 此前用 DEVNULL 吞掉全部输出，服务秒退且无任何日志
             log_dir = app_root() / "platform_data" / "logs"
             log_dir.mkdir(parents=True, exist_ok=True)
-            logf = open(log_dir / "service.log", "a", encoding="utf-8",
+            logf = open(log_dir / "service.log", "a", encoding="utf-8",  # noqa: SIM115 - 句柄随 Popen 继承后即关闭
                         errors="replace")
             try:
                 self._proc = subprocess.Popen(
@@ -1077,9 +1075,10 @@ class ServicePanel(QWidget, _HttpMixin):
         # GPU 状态条随服务运行启动（10s 低频轮询）
         self._refresh_gpu_line()
         self._gpu_timer.start()
-        # 启动看门狗（A2：进程退出/端口占用时给出可见失败原因，不再"无反应"）
+        # 需求：启动看门狗，进程退出或端口占用时给出可见失败原因，避免界面无反应
+        self._watchdog_gen += 1
         self._watchdog_left = self._WATCHDOG_TICKS
-        self._watchdog()
+        self._watchdog(self._watchdog_gen)
 
     def _refresh_gpu_line(self):
         """单次 nvidia-smi 查询刷新 GPU 状态行（不可用即隐藏并停表）。"""
@@ -1098,7 +1097,9 @@ class ServicePanel(QWidget, _HttpMixin):
             self.gpu_label.setVisible(False)
             self._gpu_timer.stop()
 
-    def _watchdog(self):
+    def _watchdog(self, gen: int | None = None):
+        if gen is not None and gen != self._watchdog_gen:
+            return
         if not self._watchdog_left:
             return
         self._watchdog_left -= 1
@@ -1109,6 +1110,8 @@ class ServicePanel(QWidget, _HttpMixin):
         if proc is not None and proc.poll() is not None:
             # 子进程已退出：失败原因在 service.log（uvicorn 错误已接入落盘）
             self._watchdog_left = 0
+            self._watchdog_gen += 1     # 作废旧链，且不落入运行期崩溃自愈
+            self._proc = None
             self.tip_label.setStyleSheet(
                 f"color:{_tok('danger_deep')}; font-size:13px; border:none;")
             tail = _service_log_tail()
@@ -1123,10 +1126,12 @@ class ServicePanel(QWidget, _HttpMixin):
                 tr("等待健康检查超时：服务进程仍在运行但未就绪（首次加载较慢可"
                    "稍候；持续不就绪请查看 platform_data/logs/service.log）"))
             return
-        QTimer.singleShot(1000, self._watchdog)
+        QTimer.singleShot(1000, lambda: self._watchdog(gen))
 
     def _stop_service(self):
-        # Q1：进入「停止中」状态显示；进程退出由健康轮询确认后闭环提示
+        # 需求：进入「停止中」状态显示；进程退出由健康轮询确认后再提示
+        self._watchdog_gen += 1
+        self._watchdog_left = 0
         self._service_stopping = True
         self._gpu_timer.stop()          # 服务停止即停 GPU 轮询
         self.gpu_label.setVisible(False)
@@ -1151,6 +1156,16 @@ class ServicePanel(QWidget, _HttpMixin):
     def _terminate_if_alive(proc: subprocess.Popen) -> None:
         if proc.poll() is None:
             proc.terminate()
+            try:
+                proc.wait(timeout=2)
+            except Exception:
+                log.debug("服务进程 terminate 后未及时退出，升级 kill",
+                          exc_info=True)
+                try:
+                    proc.kill()
+                except Exception:
+                    log.debug("服务进程 kill 失败（进程可能已退出）",
+                              exc_info=True)
 
     def stop_service_blocking(self, max_ms: int = 4000) -> None:
         """部署平台真正退出时的同步停服。
@@ -1180,7 +1195,7 @@ class ServicePanel(QWidget, _HttpMixin):
             try:
                 proc.wait(2000)
             except Exception:
-                log.debug("服务进程收尾 kill 失败（进程可能已退出）")
+                log.debug("服务进程收尾 kill 失败（进程可能已退出）", exc_info=True)
                 proc.kill()
 
     def _copy_key(self):
@@ -1332,7 +1347,7 @@ class ServicePanel(QWidget, _HttpMixin):
 
 
 class ServiceWindow(ChromeMainWindow):
-    """推理服务窗口（独立进程；v0.5.4 起由主界面「部署平台」页卡片拉起，
+    """推理服务窗口（独立进程，由主界面「部署平台」页卡片拉起，
     也可 `pythonw -m xccv.deploy_platform serve` 独立启动）。
 
     - 窗口内容 = ServicePanel（服务控制 + GPU/接口拓展 + 灵动岛开关）；
@@ -1411,7 +1426,7 @@ class ServiceWindow(ChromeMainWindow):
             tr("隐藏灵动岛") if checked else tr("显示灵动岛"))
 
     def _real_quit(self):
-        """真正退出：先同步停止推理服务（批注四：部署平台结束=服务同步结束）。"""
+        """真正退出：先同步停止推理服务，保证部署平台关闭时服务一并结束。"""
         try:
             self._page.stop_service_blocking()
         except Exception:
@@ -1424,7 +1439,7 @@ class ServiceWindow(ChromeMainWindow):
 
         tray_ok = self._tray is not None and QSystemTrayIcon.isSystemTrayAvailable()
         if self._force_quit or not tray_ok:
-            # 批注四：真正结束部署平台前同步停服；_real_quit 已停过则不重复
+            # 需求：部署平台真正结束前同步停服；_real_quit 已停过则不重复
             if not self._force_quit:   # 无托盘环境的直接关闭：此处补停服
                 try:
                     self._page.stop_service_blocking()
@@ -1443,7 +1458,7 @@ class ServiceWindow(ChromeMainWindow):
 
 
 class DeployPage(QWidget):
-    """主界面「部署平台」页（v0.5.4 恢复内嵌，卡片化）。
+    """主界面「部署平台」页（内嵌卡片式）。
 
     三张平台卡片（与 AI 平台一致）：推理服务 / 模型加载 / C# 测试；
     每张卡片以**独立进程**打开对应窗口（launcher + 单实例守卫）。
@@ -1504,7 +1519,7 @@ class DeployPage(QWidget):
 
     def _open_module(self, key: str, arg: str | None) -> None:
         if key == "csharp_test":
-            # v0.5.5 起恢复此前效果：服务运行中直接进入
+            # 需求：服务运行中直接进入测试界面，未运行则提示
             # 测试界面（编译/启动 Demo），未运行则弹窗提示，不打开窗口
             self._launch_csharp_flow()
             return
