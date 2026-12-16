@@ -49,7 +49,7 @@ psutil==7.2.2
 
 # 部署平台推理服务（opt-in 常驻 FastAPI——引擎侧交付物）
 fastapi==0.168.0
-uvicorn==0.55.0
+uvicorn==0.56.0
 pydantic==2.13.5
 python-multipart==0.0.34
 
