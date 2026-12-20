@@ -154,10 +154,7 @@ class AiAssistContractTest(unittest.TestCase):
 
         注：不用合成黑底图——SAM2 对无纹理合成图会把整张"照片"当对象（固有
         行为），真实照片（ultralytics 自带 bus.jpg）才是几何正确性的基准。
-
-        起默认开「小目标放大重解」（场景：小目标完全无法标注）——单击
-        优先给首锚附近的局部结构；整车用经典模式（zoom 关）或两击（远处
-        第二正锚跳过窗内重解）选中。三种语义分别锁定。
+        解码不再强制裁剪窗（负点由用户交互排除多余区域）。
         """
         import cv2
         import ultralytics
@@ -173,9 +170,6 @@ class AiAssistContractTest(unittest.TestCase):
         def frac(a):
             return float(a.mask.sum()) / (H * W)
 
-        old = ai_assist.get_params()
-        self.addCleanup(ai_assist.set_params, zoom=old["zoom"])
-        ai_assist.set_params(zoom=False)                 # 经典：单击 = 整车
         ann = ai_assist.decode_points(
             "Sam2 (balanced)", img, [[500.0, 380.0]], [1], multimask=True)
         self.assertIsNotNone(ann)
@@ -184,11 +178,6 @@ class AiAssistContractTest(unittest.TestCase):
         self.assertLess(frac(ann), 0.80)
         self.assertGreater(ann.score, 0.5)
 
-        ai_assist.set_params(zoom=True)                  # 默认：单击 = 局部
-        one = ai_assist.decode_points(
-            "Sam2 (balanced)", img, [[500.0, 380.0]], [1], multimask=True)
-        self.assertTrue(one.mask[380, 500], "掩码须覆盖点击点")
-        self.assertLess(frac(one), frac(ann))
         two = ai_assist.decode_points(                   # 两击（远处第二正锚）
             "Sam2 (balanced)", img, [[500.0, 380.0], [140.0, 260.0]], [1, 1],
             multimask=True)

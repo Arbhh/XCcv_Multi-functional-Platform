@@ -171,6 +171,17 @@ def main(argv=None) -> int:
             ("flow.unpack", {"path": str(xvap)}, None),
             ("flow.batch_state", {}, None),
             ("flow.batch_stop", {}, None),
+            ("annot.list", {"root": str(ds)}, None),
+            ("annot.open", {"root": str(ds), "path": str(img)}, None),
+            ("annot.save", {"root": str(ds), "path": str(img), "shapes": [
+                {"label": "defect", "points": [[4, 4], [20, 20]],
+                 "shape_type": "rectangle"}]}, None),
+            ("annot.classes", {"root": str(ds)}, None),
+            ("annot.prefs_get", {}, None),
+            ("sam.params", {}, None),
+            ("annot.open", {"root": str(ds), "path": str(ds / "missing.png")}, "bad_args"),
+            ("sam.models", {}, None),
+            ("anno.batch_cancel", {}, None),
             ("project.delete", {"name": "电池项目"}, None),
         ]
         try:

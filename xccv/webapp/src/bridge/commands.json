@@ -1,5 +1,124 @@
 [
   {
+    "name": "anno.batch_cancel",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "Cancel the running batch pre-annotation job"
+  },
+  {
+    "name": "anno.batch_start",
+    "required": [
+      "folder",
+      "weights"
+    ],
+    "optional": [
+      "conf",
+      "iou",
+      "device",
+      "skip_existing",
+      "eps_ratio"
+    ],
+    "gui": false,
+    "desc": "Start background batch pre-annotation job"
+  },
+  {
+    "name": "annot.archive",
+    "required": [
+      "root",
+      "path",
+      "label"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "Move image and sidecar JSON into a class subfolder"
+  },
+  {
+    "name": "annot.classes",
+    "required": [
+      "root"
+    ],
+    "optional": [
+      "classes"
+    ],
+    "gui": false,
+    "desc": "Read or replace dataset classes.txt / label.txt"
+  },
+  {
+    "name": "annot.list",
+    "required": [
+      "root"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "List dataset images with labeled/OK badges"
+  },
+  {
+    "name": "annot.ok_dir",
+    "required": [
+      "root",
+      "path"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "Rename the image folder to an OK/negative folder"
+  },
+  {
+    "name": "annot.open",
+    "required": [
+      "root",
+      "path"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "Open one image with sidecar JSON shapes and classes"
+  },
+  {
+    "name": "annot.prefs_get",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "Read annotator preferences (key bindings and AI parameters)"
+  },
+  {
+    "name": "annot.prefs_set",
+    "required": [
+      "prefs"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "Merge annotator preferences and persist them"
+  },
+  {
+    "name": "annot.save",
+    "required": [
+      "root",
+      "path",
+      "shapes"
+    ],
+    "optional": [
+      "classes",
+      "flags",
+      "other_data"
+    ],
+    "gui": false,
+    "desc": "Atomically write labelme-compatible JSON and sync classes.txt"
+  },
+  {
+    "name": "annot.smart_single",
+    "required": [
+      "path",
+      "weights"
+    ],
+    "optional": [
+      "conf",
+      "iou",
+      "device"
+    ],
+    "gui": false,
+    "desc": "Smart-annotate the current image with a detection/segmentation model"
+  },
+  {
     "name": "augment.preview",
     "required": [
       "name"
@@ -576,6 +695,53 @@
     "optional": [],
     "gui": false,
     "desc": "全部复判状态与四状态统计（复判.json 与分组徽章）"
+  },
+  {
+    "name": "sam.decode",
+    "required": [
+      "token",
+      "points",
+      "labels"
+    ],
+    "optional": [
+      "multimask",
+      "eps_ratio",
+      "max_points",
+      "tolerance",
+      "largest_only"
+    ],
+    "gui": false,
+    "desc": "Decode SAM mask from a cached token and point prompts"
+  },
+  {
+    "name": "sam.encode",
+    "required": [
+      "path"
+    ],
+    "optional": [
+      "model"
+    ],
+    "gui": false,
+    "desc": "Encode one image to a cached SAM embedding token"
+  },
+  {
+    "name": "sam.models",
+    "required": [],
+    "optional": [],
+    "gui": false,
+    "desc": "List SAM models and inference backend mode"
+  },
+  {
+    "name": "sam.params",
+    "required": [],
+    "optional": [
+      "mask_threshold",
+      "pick",
+      "device",
+      "half"
+    ],
+    "gui": false,
+    "desc": "Get or update SAM inference parameters (device/mask/pick/half)"
   },
   {
     "name": "system.bootstrap",

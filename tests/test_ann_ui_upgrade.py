@@ -59,12 +59,12 @@ class ThemeTokenTest(unittest.TestCase):
     def test_version_bumped(self):
         import xccv
 
-        self.assertEqual(xccv.__version__, "0.8.9")
+        self.assertEqual(xccv.__version__, "0.8.10")
 
     def test_launcher_has_deploy_family(self):
         from xccv.launcher import PLATFORMS
 
-        # 十九轮起部署族主键并入 Web 主界面（部署页内嵌主窗，不再单独
+        # 部署族主键已并入 Web 主界面（部署页内嵌主窗，不再单独
         # 开部署 Web 窗）；*_qt 为 Qt 降级回退键；C# 独立键暂仍指 Qt 窗
         self.assertEqual(PLATFORMS["deploy"][1], "xccv.main_web_window")
         self.assertEqual(PLATFORMS["model_load"][1], "xccv.main_web_window")

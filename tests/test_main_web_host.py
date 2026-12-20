@@ -259,7 +259,7 @@ class WebLanguageLiveTest(unittest.TestCase):
     def test_web_shells_opt_out_of_rebuild(self):
         src = (REPO / "xccv" / "platform_entry.py").read_text(encoding="utf-8")
         self.assertIn(
-            '_WEB_SHELL_KEYS = ("main", "training", "testing", "tools")', src)
+            '_WEB_SHELL_KEYS = ("main", "training", "testing", "tools", "annotation")', src)
         self.assertIn("_apply_web_language", src)
         self.assertIn("window.__xccvSetLang", src)
         self.assertIn("view.page().runJavaScript", src)

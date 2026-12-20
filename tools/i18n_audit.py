@@ -182,6 +182,7 @@ def webapp_audit() -> dict | None:
         ("/pages/modeltools/", "modeltools"),
         ("/pages/workbench/", "workbench"),
         ("/pages/flow/", "flow"),
+        ("/pages/annotate/", "annotate"),
     )
     for dp, dn, fn in os.walk(src_dir):
         dn[:] = [d for d in dn if d not in SKIP_DIRS and d != "node_modules"]

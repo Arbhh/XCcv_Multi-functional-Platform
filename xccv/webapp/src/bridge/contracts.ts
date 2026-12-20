@@ -647,3 +647,155 @@ export interface FlowBatchDone {
   out_dir: string
   summary: { total: number; stopped: boolean; failed: number }
 }
+
+// ---- 标注平台（annot.* / sam.* / anno.* 命令族）----
+
+/** 单个标注形状 DTO（与 labelme JSON shapes 字段一一对应） */
+export interface AnnotShape {
+  label: string
+  points: number[][]
+  shape_type: string
+  group_id?: number | null
+  flags?: Record<string, unknown>
+  description?: string | null
+  mask?: string | null
+  score?: number
+}
+
+/** 数据集清单条目（annot.list） */
+export interface AnnotFileEntry {
+  path: string
+  name: string
+  rel: string
+  labeled: boolean
+  ok: boolean
+}
+
+/** 数据集清单（annot.list） */
+export interface AnnotListResult {
+  root: string
+  files: AnnotFileEntry[]
+  classes: string[]
+}
+
+/** 打开单图结果（annot.open） */
+export interface AnnotOpenResult {
+  path: string
+  width: number
+  height: number
+  data_url: string
+  shapes: AnnotShape[]
+  /** 图片级 flags（labelme JSON 顶层，round-trip 保留） */
+  flags?: Record<string, unknown>
+  /** 其余未知顶层字段（round-trip 保留） */
+  other_data?: Record<string, unknown>
+  classes: string[]
+  /** sidecar 是否有内容（shapes 非空或 flags 任一为真） */
+  labeled?: boolean
+  corrupt?: boolean
+}
+
+/** 保存结果（annot.save） */
+export interface AnnotSaveResult {
+  ok: boolean
+  bytes: number
+  mtime: number
+  classes: string[]
+  /** 空标注保存：sidecar 已删除 */
+  deleted?: boolean
+  /** 保存后该图是否已标注 */
+  labeled?: boolean
+}
+
+/** 类别表命令结果（annot.classes） */
+export interface AnnotClassesResult {
+  ok?: boolean
+  classes: string[]
+}
+
+/** 归类归档结果（annot.archive） */
+export interface AnnotArchiveResult {
+  ok: boolean
+  moved: boolean
+  path: string
+}
+
+/** 设为 OK 目录结果（annot.ok_dir） */
+export interface AnnotOkDirResult {
+  ok: boolean
+  renamed: boolean
+  dir: string
+}
+
+/** SAM 模型条目（sam.models） */
+export interface SamModelEntry {
+  name: string
+  title: string
+  available: boolean
+  message: string
+}
+
+/** SAM 模型清单与推理承载（sam.models） */
+export interface SamModelsResult {
+  models: SamModelEntry[]
+  backend: string
+}
+
+/** 图像编码结果（sam.encode） */
+export interface SamEncodeResult {
+  token: string
+  model: string
+  width: number
+  height: number
+}
+
+/** 点提示解码结果（sam.decode） */
+export interface SamDecodeResult {
+  mask_png_b64: string | null
+  bbox: number[] | null
+  score: number
+  polygon: number[][]
+  /** 全部外部轮廓（最大连通域优先；largest_only=false 时含多个） */
+  polygons?: number[][][]
+}
+
+/** SAM 推理参数（sam.params） */
+export interface SamParams {
+  mask_threshold: number | null
+  pick: 'auto' | 'anchor' | 'score'
+  device: 'auto' | 'cpu' | 'cuda'
+  half: boolean
+}
+
+/** SAM 参数读取/更新结果 */
+export interface SamParamsResult {
+  params: SamParams
+}
+
+/** 标注平台偏好（annot.prefs_get / annot.prefs_set） */
+export interface AnnotPrefsResult {
+  prefs: Record<string, unknown>
+}
+
+/** 单张智能标注结果（annot.smart_single） */
+export interface AnnotSmartSingleResult {
+  shapes: AnnotShape[]
+  count: number
+  task: string
+}
+
+/** 批量预标注启动结果（anno.batch_start） */
+export interface AnnoBatchStartResult {
+  job_id: string
+}
+
+/** 批量预标注作业结果（anno.done） */
+export interface AnnoBatchResult {
+  total?: number
+  annotated?: number
+  skipped?: number
+  cancelled?: boolean
+  failed?: number
+  /** 逐图摘要（后端 annotate 透传；前端判断当前图是否被批量更新） */
+  images?: { image: string; shapes: number; error: string }[]
+}

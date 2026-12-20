@@ -14,6 +14,7 @@ import SegTabs from './app/SegTabs'
 import NavIcon from './app/NavIcon'
 import { applyBootstrap, applyRemoteLang, applyRemoteTheme, setLang, setTheme, usePrefs } from './app/preferences'
 import type { Lang } from './i18n'
+import AnnotatePage from './pages/annotate/AnnotatePage'
 import DeployPage from './pages/deploy/DeployPage'
 import FlowPage from './pages/flow/FlowPage'
 import ToolsPage from './pages/modeltools/ToolsPage'
@@ -74,14 +75,14 @@ export default function App() {
   // 桌面壳承载：壳层窗口自带标题与任务栏图标，页面不再重复应用壳标题栏
   const inShell = typeof window !== 'undefined' && window.location.protocol === 'file:'
   // 主窗路由集：主界面（AI 平台分发页）+ 传统平台/流程图/部署平台页内嵌
-  // （二十轮起主界面形态 1:1 对齐 Qt HomeWindow：左侧导航 + 页面栈，
-  //  历史上的批次徽章卡片墙已整体删除——用户裁决"删干净"）
+  // （主界面形态 1:1 对齐 Qt HomeWindow：左侧导航 + 页面栈，
+  //  历史上的批次徽章卡片墙已整体移除，不再保留）
   const mainRoutes = ['', 'deploy', 'workbench', 'flow']
   // 平台壳路由锁：training/testing/tools 壳内历史导航退到
   // 非本壳域时原地校正回本壳主域，主界面页在本壳不可达；
   // 浏览器开发态保留自由导航。
   const isMainShell = inShell && mainRoutes.includes(initialRoute ?? '')
-  const allowedRoutes = isMainShell ? mainRoutes : inShell ? [initialRoute ?? ''] : [...mainRoutes, 'testing', 'training', 'tools']
+  const allowedRoutes = isMainShell ? mainRoutes : inShell ? [initialRoute ?? ''] : [...mainRoutes, 'testing', 'training', 'tools', 'annotate']
   const homeRoute = initialRoute ?? ''
   const routeForRender = inShell && !allowedRoutes.includes(route) ? homeRoute : route
   useEffect(() => {
@@ -139,6 +140,8 @@ export default function App() {
             <main className="shell-body">
               {standaloneDeployView ? (
                 <DeployPage />
+              ) : routeForRender === 'annotate' ? (
+                <AnnotatePage />
               ) : routeForRender === 'tools' ? (
                 <ToolsPage />
               ) : routeForRender === 'testing' ? (

@@ -22,6 +22,7 @@ sys.path.insert(0, str(REPO))
 
 _SHELLS = ("testing/testing_web_window.py",
            "training/training_web_window.py",
+           "annotation/annotator_web_window.py",
            "main_web_window.py",
            "modeltools/modeltools_web_window.py")
 

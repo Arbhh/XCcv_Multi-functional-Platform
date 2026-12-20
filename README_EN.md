@@ -23,7 +23,7 @@ The UI supports **Chinese / English switching**, applied across the whole platfo
 
 | Module | Capabilities |
 |---|---|
-| Annotation | Integrated labelme annotator: rectangles / polygons, autosave, class management; **AI-assisted annotation** (S smart polygon, B brush shaping, L single-image smart annotation, folder batch pre-annotation, based on SAM / EfficientSAM); OK/good-part folder badges, annotation quality tips, AI review of suspected missed labels |
+| Annotation | **Standalone web annotation workbench** (collapsible dataset tree / center Canvas / right card console): rectangle / polygon / circle / line / point drawing and vertex editing, undo stack ≥100, class management, autosave (labelme JSON compatible); **AI-assisted annotation** (S SAM positive/negative-point smart polygon, B brush shaping, L single-image smart annotation, folder batch pre-annotation); OK/good-part folder badges, annotation quality tips, AI review of suspected missed labels |
 | Training | Project-based management; **5 task types, 14 built-in models** (classification / detection / segmentation / unsupervised and few-shot anomaly detection PatchCore, CIF, SubspaceAD / OCR CRNN, incl. ResNet / MobileNetV3 / YOLO11 / Faster R-CNN / Mask R-CNN); quick-config and expert-mode dual-track parameters; industrial optimizations (CBAM/ECA, DCNv2, Focal-family losses); training accelerations (frozen backbone, AMP, TF32, early stop, grayscale, deterministic runs); P2 small-object head, negative-sample training, tiled training; per-class metrics table, data grid, split donut chart redrawn live with parameters, real-time preview of all augmentation operators, loss diagnosis, run manifest, data health check, multi-run comparison |
 | Testing | Single-image / batch inference; live confidence and IOU threshold tuning; class filtering; 4K tiled inference; unified JSON / labelme / COCO export; **Standard / Project Review dual pages** (evaluated images group into Correct / Missed / Over-kill, unevaluated production images group into OK / NG; dimension-threshold dragging with sweep curves in the same semantics); review reflow; model A/B comparison (cached results + overall verdict bar); latency / VRAM statistics; score semantics follow the model declaration (confidence / probability / image score z) |
 | Deployment | **HTTP inference service** (FastAPI): load models/flows as resident APIs, single-frame & batch inference, overlay rendering, WebSocket binary-frame streaming, per-stage timing (`X-XCcv-Timing` header); API-key auth, concurrency gating, model path whitelist, self-hosted offline Swagger docs; a **Model Loading** window and a **C# Test** demo (`service/csharp` single-file SDK + WinForms demo, compiled with the system csc); one-click consistency check (local inference vs service inference, box-by-box) |
@@ -232,7 +232,7 @@ keeps working. All model weights live in the engine weights folder
 ```
 XCcv-Multi-functional-Platform/
 ├── xccv/                  # Main package
-│   ├── annotation/        #   Annotation platform (labelme host + AI-assisted annotation)
+│   ├── annotation/        #   Annotation platform (standalone web window + AI assistance + labelme JSON compatible file layer)
 │   ├── training/          #   Training platform
 │   ├── testing/           #   Testing platform (Standard + Project Review pages)
 │   ├── deploy_platform.py #   Deployment platform (service window / model loading / C# test)
@@ -246,8 +246,8 @@ XCcv-Multi-functional-Platform/
 │   │   └── flow/          #     Flow engine (typed-port IR / executor / 59 operators)
 │   ├── webapp/            #   Frontend source (React + TS + Vite; dist/ hosted by the shell)
 │   └── assets/            #   Icons
-├── labelme/               # vendored labelme 5.8.1 (GPLv3; modifications in MODIFICATIONS.md)
-├── tests/                 # 58 domain test modules + tests/modules behavior locks
+├── labelme/               # vendored labelme 5.8.1 (GPLv3; retained in this release as format-compat layer / test reference, removed in V0.8.11)
+├── tests/                 # 59 domain test modules + tests/modules behavior locks
 ├── scripts/               # Per-platform launch scripts (repo-root auto-backtracking) + run_tools.py
 ├── tools/                 # Installer / weight downloader / env check / doc reconcile / test runner
 ├── docs/                  # Quick start / FAQ / user guide / images
@@ -271,14 +271,17 @@ family folders sam/ dino/ dinov2/) live in `xccv/engine/weights/`
   (protocol v1) in the engine environment; the shell and the engine talk over
   JSON-line protocol (`docs/job_protocol_v1.md`).
 - **Dual-stack discipline**: frozen Qt pages (registered in
-  `tools/frozen_pages.json`, currently `testing_window.py`) are fix-only —
-  new features go to the Web carrier (xccv/webapp/); `tools/policy_lint.py`
-  reconciles top-level class/function names of frozen pages (removals only).
+  `tools/frozen_pages.json`; seven pages: testing / training / deploy /
+  modeltools / data_grid / compare / annotation) are fix-only — new features
+  go to the Web carrier (xccv/webapp/); `tools/policy_lint.py` reconciles
+  top-level class/function names of frozen pages (removals only). The
+  annotation platform's user entry is a standalone web platform window; the
+  legacy Qt entry remains only as the hidden fallback key `annotation_qt`
+  (not exposed in UI, removed in V0.8.11).
 - **Frontend gates**: webapp four gates (typecheck/lint/build) + Playwright
   E2E (mock bridge, no Python/Qt needed) run together in the CI `web` job;
-  the Web testing platform is embedded via QtWebEngine (bridge host
-  `xccvBridge`), while the Qt version stays as a frozen fallback under the
-  `testing_qt` launcher key.
+  platform Web pages are hosted via QtWebEngine (bridge host `xccvBridge`),
+  while the Qt versions stay as hidden fallback entries under `*_qt` keys.
 
 ## License
 

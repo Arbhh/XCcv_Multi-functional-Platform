@@ -1,0 +1,304 @@
+{
+  "tree": {
+    "title": "数据集",
+    "count": "{{labeled}}/{{total}}",
+    "searchPlaceholder": "搜索文件名…",
+    "filterAll": "全部",
+    "filterLabeled": "已标注",
+    "filterUnlabeled": "未标注",
+    "okBadge": "OK",
+    "collapse": "收起文件树",
+    "expand": "展开文件树",
+    "pickDir": "选择数据集目录",
+    "refresh": "刷新",
+    "emptyRoot": "请选择数据集目录后开始标注",
+    "emptyList": "没有匹配的图片",
+    "labeled": "已标注",
+    "unlabeled": "未标注",
+    "totalInfo": "共 {{total}} 张 · 已标注 {{labeled}} 张",
+    "ctxExpand": "展开全部目录",
+    "ctxCollapse": "全部收起"
+  },
+  "toolbar": {
+    "group": "标注工具栏",
+    "select": "选择",
+    "rect": "矩形",
+    "polygon": "多边形",
+    "point": "点",
+    "circle": "圆",
+    "line": "直线",
+    "brush": "画笔",
+    "ai": "智能多边形",
+    "fit": "适应窗口",
+    "fitWidth": "适应宽度",
+    "actual": "原始比例"
+  },
+  "status": {
+    "resolution": "分辨率",
+    "zoom": "缩放",
+    "coords": "坐标",
+    "rgb": "RGB",
+    "tool": "工具",
+    "noImage": "未打开图片",
+    "ready": "就绪",
+    "unsaved": "未保存",
+    "saved": "已保存"
+  },
+  "canvas": {
+    "emptyTitle": "选择左侧图片开始标注"
+  },
+  "console": {
+    "title": "分析与控制台",
+    "addCard": "添加组件",
+    "addTitle": "添加卡片",
+    "noMore": "所有组件均已显示",
+    "fold": "折叠",
+    "unfold": "展开",
+    "remove": "关闭卡片",
+    "empty": "暂无卡片"
+  },
+  "picker": {
+    "title": "选择标签",
+    "searchPlaceholder": "搜索或新建标签…",
+    "create": "新建“{{name}}”",
+    "empty": "输入名称新建标签"
+  },
+  "guard": {
+    "title": "未保存的标注",
+    "text": "当前图片有未保存的修改，切换后将丢失。",
+    "save": "保存并切换",
+    "discard": "不保存切换",
+    "cancel": "取消"
+  },
+  "settings": {
+    "title": "标注平台设置",
+    "open": "设置",
+    "tabBindings": "控件绑定",
+    "tabAi": "AI 标注",
+    "pressKey": "按下新按键…",
+    "unbound": "未绑定",
+    "bindingConflict": "按键 {{key}} 已被「{{action}}」占用",
+    "resetBindings": "恢复默认绑定",
+    "bindingsHint": "点击按键后按下新组合键完成绑定，Esc 取消",
+    "group": {
+      "tool": "工具",
+      "file": "文件与切图",
+      "edit": "编辑",
+      "view": "视图",
+      "ai": "智能标注"
+    },
+    "ai": {
+      "modelSection": "模型与推理",
+      "model": "SAM 模型",
+      "autoModel": "自动（默认）",
+      "notDownloaded": "未下载，首次使用时自动下载",
+      "backend": "推理承载：{{backend}}",
+      "device": "推理设备",
+      "deviceAuto": "自动（GPU 优先）",
+      "deviceCuda": "GPU",
+      "deviceCpu": "CPU",
+      "half": "GPU 半精度（更快）",
+      "pick": "候选选择",
+      "pickAuto": "自动",
+      "pickAnchor": "小目标优先",
+      "pickScore": "置信度优先",
+      "threshold": "掩膜阈值",
+      "thresholdHint": "调高边界更紧，调低更松（默认 0）",
+      "contourSection": "轮廓与预览",
+      "maxPoints": "多边形顶点上限",
+      "tolerance": "轮廓简化容差",
+      "largestOnly": "仅保留最大连通域",
+      "hover": "悬停实时预览",
+      "hoverMs": "悬停刷新间隔",
+      "weightsSection": "单张智能标注",
+      "weightsNone": "未选择权重",
+      "pickWeights": "选择权重…",
+      "reviewSection": "AI 复核",
+      "reviewConf": "复核置信度",
+      "resetAi": "恢复默认参数",
+      "save": "保存并应用"
+    }
+  },
+  "bindings": {
+    "tool": {
+      "select": "选择工具",
+      "rect": "矩形工具",
+      "polygon": "多边形工具",
+      "circle": "圆工具",
+      "line": "直线工具",
+      "point": "点工具",
+      "brush": "画笔工具",
+      "ai": "智能多边形工具"
+    },
+    "file": {
+      "prev": "上一张",
+      "next": "下一张",
+      "copyPrev": "复制标注到上一张",
+      "copyNext": "复制标注到下一张",
+      "pickRoot": "选择数据集目录"
+    },
+    "edit": {
+      "undo": "撤销",
+      "redo": "重做",
+      "save": "保存标注",
+      "delete": "删除所选",
+      "copy": "复制形状",
+      "paste": "粘贴形状",
+      "duplicate": "重复所选",
+      "label": "编辑标签"
+    },
+    "canvas": {
+      "removePoint": "删除顶点",
+      "insertEdgePoint": "边上插入顶点"
+    },
+    "view": {
+      "fit": "适应窗口",
+      "fitWidth": "适应宽度",
+      "actual": "原始比例",
+      "zoomIn": "放大",
+      "zoomOut": "缩小",
+      "toggleVisibility": "切换标注显隐",
+      "toggleZoomMode": "切换保持缩放"
+    },
+    "ai": {
+      "single": "智能标注当前图",
+      "finish": "完成智能多边形"
+    }
+  },
+  "ai": {
+    "hint": "左键正点 · Alt+左键负点 · 右键撤销 · 双击/Ctrl+左键/Enter 完成",
+    "anchors": "提示点 {{n}}",
+    "confirm": "确认",
+    "cancel": "放弃",
+    "banner": {
+      "encoding": "AI 模型加载中（{{model}}）…",
+      "downloading": "正在下载 AI 模型权重（{{model}}）{{pct}}",
+      "extracting": "正在完成提取…",
+      "failed": "AI 模型初始化失败：{{err}}",
+      "decodeFailed": "AI 提取失败：{{err}}",
+      "empty": "未提取到目标：请调整锚点后重试"
+    }
+  },
+  "notice": {
+    "smartNoImage": "智能标注：请先打开图片",
+    "smartRunning": "智能标注推理中…",
+    "smartDone": "智能标注完成：新增 {{count}} 个目标",
+    "smartNone": "智能标注未检出目标",
+    "smartFailed": "智能标注失败：{{err}}",
+    "settingsSaved": "设置已应用",
+    "corrupt": "标注文件已损坏，原文件已备份为 .corrupt，可重新标注"
+  },
+  "batch": {
+    "title": "批量预标注",
+    "weightsNone": "未选择权重",
+    "pickWeights": "选择权重…",
+    "skipExisting": "跳过已标注图片",
+    "scopeHint": "对数据集根目录第一层的图片执行批量推理并写入标注（不含子目录）；进行中可随时取消。",
+    "start": "开始",
+    "cancel": "取消",
+    "running": "批量预标注中 {{done}}/{{total}}：{{name}}",
+    "done": "批量预标注完成：共 {{total}} 张，新增 {{annotated}}，跳过 {{skipped}}，失败 {{failed}}",
+    "cancelled": "批量预标注已取消",
+    "failed": "批量预标注失败：{{err}}",
+    "noRoot": "请先选择数据集目录",
+    "noWeights": "请先选择权重文件"
+  },
+  "review": {
+    "title": "AI 复核 · 疑似漏标",
+    "intro": "模型检出但与当前标注不重叠（IoU 阈值内）的区域即疑似漏标。勾选确属漏标的项接受为标注，误检不勾选即可。",
+    "class": "类别",
+    "conf": "置信度",
+    "pos": "位置",
+    "accept": "接受勾选为标注",
+    "discard": "放弃",
+    "none": "未发现疑似漏标：模型检出均与已有标注重叠，或当前权重无检出。",
+    "noImage": "AI 复核：请先打开图片",
+    "failed": "AI 复核失败：{{err}}",
+    "accepted": "已接受 {{n}} 处疑似漏标为标注（保存前请复核）"
+  },
+  "card": {
+    "display": {
+      "title": "显示设置",
+      "labels": "显示标签",
+      "fill": "填充形状",
+      "grayscale": "灰度显示",
+      "brightness": "亮度",
+      "contrast": "对比度",
+      "zoomMode": "打开图片时",
+      "zoomFit": "适应窗口",
+      "zoomActual": "原始比例",
+      "zoomKeepPrev": "保持当前缩放"
+    },
+    "fileops": {
+      "title": "文件操作",
+      "save": "保存标注",
+      "pickDir": "选择数据集目录",
+      "refresh": "刷新列表",
+      "saved": "已保存 {{bytes}} 字节",
+      "saveFailed": "保存失败：{{err}}",
+      "saveEmpty": "没有可保存的图片",
+      "batch": "批量预标注",
+      "review": "AI 复核"
+    },
+    "labels": {
+      "title": "标签列表",
+      "addPlaceholder": "新增类别…",
+      "add": "添加",
+      "empty": "尚未定义类别",
+      "active": "当前类别",
+      "rename": "重命名",
+      "remove": "删除",
+      "renamePlaceholder": "输入新名称",
+      "removeConfirm": "删除类别「{{name}}」将同时移除当前图中该类别的图形，可用撤销恢复。确认删除？"
+    },
+    "stats": {
+      "title": "统计信息",
+      "images": "图片总数",
+      "labeled": "已标注",
+      "shapes": "当前图形",
+      "classCount": "类别数",
+      "byClass": "各类别图形数",
+      "none": "暂无"
+    },
+    "annotations": {
+      "title": "标注列表",
+      "empty": "当前图片没有标注",
+      "delete": "删除",
+      "show": "显示该标注",
+      "hide": "隐藏该标注",
+      "moveUp": "上移一位",
+      "moveDown": "下移一位",
+      "typeRect": "矩形",
+      "typePolygon": "多边形",
+      "typeCircle": "圆",
+      "typeLine": "直线",
+      "typeLinestrip": "折线",
+      "typePoint": "点",
+      "typeMask": "掩码",
+      "typeOther": "形状"
+    },
+    "classfilter": {
+      "title": "类别筛选",
+      "all": "全部类别"
+    },
+    "settings": {
+      "title": "标注设置",
+      "defaultLabel": "默认类别",
+      "noLabel": "无",
+      "autoSave": "切换图片时自动保存"
+    }
+  },
+  "error": {
+    "loadFailed": "加载数据集失败：{{err}}",
+    "openFailed": "打开图片失败：{{err}}"
+  },
+  "toast": {
+    "classAdded": "已新增类别：{{name}}",
+    "classExists": "类别已存在",
+    "classRenamed": "已重命名类别：{{from}} → {{to}}",
+    "classRemoved": "已删除类别：{{name}}",
+    "okDirDone": "已设为 OK 目录：{{dir}}",
+    "archived": "已归档到：{{path}}",
+    "archiveFailed": "归档失败：{{err}}"
+  }
+}

@@ -27,7 +27,8 @@ PLATFORMS = {
     "main": "xccv.main_web_window",
     # 主界面 Qt 版降级冻结：仅作回退入口保留，不对外暴露
     "main_qt": "xccv.app",
-    "annotation": "xccv.annotation.annotator_window",
+    "annotation": "xccv.annotation.annotator_web_window",
+    "annotation_qt": "xccv.annotation.annotator_window",
     "defectgen": "xccv.defectgen.defectgen_window",
     # 部署族入口 = Web 主界面直达部署页（不再单独开部署 Web 窗）
     "deploy": "xccv.main_web_window",

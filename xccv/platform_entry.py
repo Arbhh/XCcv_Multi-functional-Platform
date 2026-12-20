@@ -39,7 +39,7 @@ from .i18n import tr  # 模块级导入：嵌套函数/多处文案统一走顶�
 # Web 承载壳（QtWebEngine 内嵌 webapp）：语言切换由页面 i18next 实时完成，
 # 宿主只把新语言下发给页面——**不重建窗口**（重建会丢页面状态/重跑桥握手）。
 # Qt 原生平台仍走下方重建路径（页内 tr 需重新求值）。
-_WEB_SHELL_KEYS = ("main", "training", "testing", "tools")
+_WEB_SHELL_KEYS = ("main", "training", "testing", "tools", "annotation")
 
 # 平台 key -> 加载中界面图标（assets/ 下；缺失时回退 app.png）
 _SPLASH_ICONS = {

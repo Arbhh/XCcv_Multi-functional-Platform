@@ -1,9 +1,16 @@
 /** 模拟图片：按路径确定性绘制的工业样图（画布 → JPEG data URL）。 */
 import { MOCK_H, MOCK_W, classFor, hashString, mulberry32, objectsFor } from './scene'
 
+/** 性能探针专用 4K 尺寸（perf_4k.png） */
+const PERF_W = 3840
+const PERF_H = 2160
+
+function mockSize(path: string): { w: number; h: number } {
+  return /perf_4k\./.test(path) ? { w: PERF_W, h: PERF_H } : { w: MOCK_W, h: MOCK_H }
+}
+
 function draw(ctx: CanvasRenderingContext2D, path: string): void {
-  const w = MOCK_W
-  const h = MOCK_H
+  const { w, h } = mockSize(path)
   const g = ctx.createLinearGradient(0, 0, w, h)
   g.addColorStop(0, '#5b6672')
   g.addColorStop(1, '#39424c')
@@ -51,17 +58,18 @@ function draw(ctx: CanvasRenderingContext2D, path: string): void {
 }
 
 export function renderMockImage(path: string, maxSide: number, quality = 85) {
+  const { w, h } = mockSize(path)
   const canvas = document.createElement('canvas')
-  canvas.width = MOCK_W
-  canvas.height = MOCK_H
+  canvas.width = w
+  canvas.height = h
   const ctx = canvas.getContext('2d')
   if (ctx) draw(ctx, path)
   let out = canvas
-  if (maxSide > 0 && Math.max(MOCK_W, MOCK_H) > maxSide) {
-    const scale = maxSide / Math.max(MOCK_W, MOCK_H)
+  if (maxSide > 0 && Math.max(w, h) > maxSide) {
+    const scale = maxSide / Math.max(w, h)
     const small = document.createElement('canvas')
-    small.width = Math.max(1, Math.round(MOCK_W * scale))
-    small.height = Math.max(1, Math.round(MOCK_H * scale))
+    small.width = Math.max(1, Math.round(w * scale))
+    small.height = Math.max(1, Math.round(h * scale))
     small.getContext('2d')?.drawImage(canvas, 0, 0, small.width, small.height)
     out = small
   }
@@ -70,7 +78,7 @@ export function renderMockImage(path: string, maxSide: number, quality = 85) {
     data_url: out.toDataURL('image/jpeg', quality / 100),
     width: out.width,
     height: out.height,
-    orig_width: MOCK_W,
-    orig_height: MOCK_H,
+    orig_width: w,
+    orig_height: h,
   }
 }

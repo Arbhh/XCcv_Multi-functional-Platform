@@ -60,7 +60,12 @@ def shutdown_sam_session() -> None:
             log.debug("SAM 会话回收失败", exc_info=True)
 
 def _png_b64(image) -> str:
-    ok, buf = cv2.imencode(".png", np.ascontiguousarray(image))
+    # Callers pass RGB(A) uint8; cv2 encodes BGR order, and the worker flips
+    # the decoded BGR array back to RGB for the engine.
+    arr = np.asarray(image)
+    if arr.ndim == 3 and arr.shape[-1] in (3, 4):
+        arr = arr[..., :3][..., ::-1]
+    ok, buf = cv2.imencode(".png", np.ascontiguousarray(arr))
     if not ok:
         raise RuntimeError("SAM 请求图像 PNG 编码失败")
     return base64.b64encode(buf.tobytes()).decode("ascii")

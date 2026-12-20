@@ -42,7 +42,8 @@ class LaunchersContractTest(unittest.TestCase):
             mod.PLATFORMS,
             {"main": "xccv.main_web_window",
              "main_qt": "xccv.app",
-             "annotation": "xccv.annotation.annotator_window",
+             "annotation": "xccv.annotation.annotator_web_window",
+             "annotation_qt": "xccv.annotation.annotator_window",
              "defectgen": "xccv.defectgen.defectgen_window",
              "deploy": "xccv.main_web_window",
              "deploy_qt": "xccv.deploy_platform",
@@ -712,6 +713,13 @@ class SetupEnvTorchSourceTest(unittest.TestCase):
         name, url, _reason = setup_env.select_torch_index(
             None, "https://mirror.example/whl")
         self.assertEqual((name, url), ("custom", "https://mirror.example/whl"))
+
+    def test_pnpm_store_dir_under_user_profile(self):
+        """pnpm store 必须显式落在用户目录，不能在盘符根建 .pnpm-store。"""
+        npmrc = Path(__file__).resolve().parents[1] / "xccv" / "webapp" / ".npmrc"
+        text = npmrc.read_text(encoding="utf-8")
+        self.assertIn("store-dir=~/.xccv-pnpm-store", text)
+        self.assertNotIn("store-dir=.pnpm-store", text)
 
     def test_torch_210_rejected_by_upper_bound(self):
         import setup_env

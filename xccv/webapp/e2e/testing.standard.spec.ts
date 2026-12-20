@@ -95,6 +95,15 @@ test('A / D 键切换图片', async ({ page }) => {
   // 到头不越界
   await page.keyboard.press('a')
   await expect(counter).toContainText('1 / 48')
+
+  // 切到尚未展开的「流纹」目录内图片：自动展开该目录并高亮当前行
+  for (let i = 0; i < 30; i++) await page.keyboard.press('d')
+  await expect(counter).toContainText('31 / 48')
+  const tree = page.getByTestId('image-tree')
+  const active = tree.locator('.ft-row-on')
+  await expect(active).toBeVisible()
+  await expect(active).toContainText('D2_')
+  await expect(tree.locator('button.ft-arrow[aria-label="collapse"]')).toHaveCount(2)
 })
 
 test('批量运行走完进度并输出摘要', async ({ page }) => {

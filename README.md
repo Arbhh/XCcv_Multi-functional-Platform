@@ -31,7 +31,7 @@ XCcv 是一个面向工业视觉场景的**离线桌面端**多功能深度学�
 
 | 模块 | 能力 |
 |---|---|
-| 标注平台 | 集成 labelme 标注器：矩形 / 多边形、自动保存、类别体系管理；**AI 智能标注**（S 键智能多边形、B 键画笔塑形、L 键单张智能标注、目录批量预标注，基于 SAM / EfficientSAM）；OK/良品目录徽标、标注质量要点、AI 复核疑似漏标 |
+| 标注平台 | **独立 Web 标注工作台**（左可收缩数据集树 / 中 Canvas 画布 / 右可增删卡片控制台）：矩形 / 多边形 / 圆 / 直线 / 点绘制与顶点编辑、撤销栈 ≥100、类别管理、自动保存（labelme JSON 兼容）；**AI 智能标注**（S 键 SAM 正负点智能多边形、B 键画笔塑形、L 键单张智能标注、目录批量预标注）；OK/良品目录徽标、标注质量要点、AI 复核疑似漏标 |
 | 训练平台 | 项目制管理；**五类任务 14 种内置模型**（分类 / 检测 / 分割 / 无监督与少样本异常检测 PatchCore、CIF、SubspaceAD / OCR CRNN，含 ResNet / MobileNetV3 / YOLO11 / Faster R-CNN / Mask R-CNN）；快速配置与专家模式双轨参数；工业优化（CBAM/ECA、DCNv2、Focal 系损失等）；训练加速（冻结骨干、AMP、TF32、早停、灰度、确定性复现）；P2 小目标头、负样本训练、切图训练；逐类指标表、数据网格、划分环形图随参数实时重绘、图像增强全算子实时预览、Loss 判读、run_manifest、数据体检、多训练对比 |
 | 测试平台 | 单图 / 批量推理；置信度与 IOU 阈值实时调节；类别筛选；4K 大图分块推理；结果导出为统一 JSON / labelme / COCO；**标准 / 项目复盘双页**（自动对训练集批量；复盘页**已评估 / 未评估解耦**——已评估按 正确 / 漏检 / 过检 三组，未评估生产图按 OK / NG 两组）、维度阈值拖线与键入（置信度/面积/短边/长边/灰度差，扫描曲线给出阈值处各分组的图数、与右侧分组同口径，切换范围曲线随之换口径）、复判回流、模型 A/B 比对（比对结果缓存复用 + 总体优劣比例条）、推理耗时/显存统计；分数语义随模型声明（置信度 / 分类概率 / 图像分数 z） |
 | 部署平台 | **HTTP 推理服务**（FastAPI）：模型/流程加载为常驻 API、单帧与批量推理、叠加图渲染、WebSocket 二进制流推理、耗时分段打点（`X-XCcv-Timing` 响应头）；API Key 认证、并发准入、模型路径白名单、自托管离线 Swagger 文档；**模型加载**窗口与 **C# 测试** Demo（`service/csharp` 单文件 SDK + WinForms 演示，系统 csc 直接编译）；一键一致性自检（本地推理 vs 服务推理逐框比对） |
@@ -207,7 +207,7 @@ scripts\run_defectgen.bat    :: 缺陷样本合成
 ```
 XCcv-Multi-functional-Platform/
 ├── xccv/                  # 主包
-│   ├── annotation/        #   标注平台（labelme 宿主 + AI 智能标注）
+│   ├── annotation/        #   标注平台（Web 独立窗口 + AI 智能标注 + labelme JSON 兼容文件层）
 │   ├── training/          #   训练平台
 │   ├── testing/           #   测试平台（标准页 + 项目复盘页）
 │   ├── deploy_platform.py #   部署平台（推理服务窗口 / 模型加载 / C# 测试）
@@ -221,8 +221,8 @@ XCcv-Multi-functional-Platform/
 │   │   └── flow/          #     流程图引擎（类型化端口 IR / 执行器 / 59 算子）
 │   ├── webapp/            #   前端源码（React + TS + Vite；产物 dist/ 由壳承载）
 │   └── assets/            #   图标资源
-├── labelme/               # vendored labelme 5.8.1（GPLv3，修改清单见 MODIFICATIONS.md）
-├── tests/                 # 58 个领域测试模块 + tests/modules 行为锁
+├── labelme/               # vendored labelme 5.8.1（GPLv3；本版仅作格式兼容层/测试参照，V0.8.11 移除）
+├── tests/                 # 59 个领域测试模块 + tests/modules 行为锁
 ├── scripts/               # 各平台启动脚本（自动回溯仓库根）+ run_tools.py
 ├── tools/                 # 安装器 / 权重下载 / 环境体检 / 文档对账 / 测试运行器
 ├── docs/                  # 快速上手 / FAQ / 使用文档 / 配图
@@ -243,12 +243,14 @@ XCcv-Multi-functional-Platform/
   流程 AI 算子/AI 批量预标注/剪枝/加速导出）经 jobs 任务子进程（协议 v1）
   在引擎环境执行；壳层与引擎间为 JSON 行协议（`docs/job_protocol_v1.md`）。
 - **双栈纪律**：冻结 Qt 页（`tools/frozen_pages.json` 注册，
-  当前 `testing_window.py`）只修不改——新功能一律落 Web 载体（xccv/webapp/），
-  `tools/policy_lint.py` 对冻结页顶类/顶层函数名做只减不增对账。
+  七页在册：testing / training / deploy / modeltools / data_grid / compare / annotation）只修不改——
+  新功能一律落 Web 载体（xccv/webapp/），`tools/policy_lint.py` 对冻结页顶类/顶层函数名
+  做只减不增对账。标注平台用户入口为独立 Web 平台窗口，旧 Qt 入口仅保留隐藏回退键
+  `annotation_qt`（不进 UI，V0.8.11 删除）。
 - **前端门禁**：webapp 四门（typecheck/lint/build）+ Playwright E2E
-  （mock 桥，无需 Python/Qt）在 CI `web` job 一并执行；测试平台 Web 版
-  走 QtWebEngine 内嵌（桥宿主 `xccvBridge`），Qt 版经 `testing_qt` 键
-  保留为降级回退入口。
+  （mock 桥，无需 Python/Qt）在 CI `web` job 一并执行；各平台 Web 版
+  走 QtWebEngine 内嵌（桥宿主 `xccvBridge`），Qt 版经 `*_qt` 键
+  保留为隐藏降级回退入口。
 
 ## 许可
 

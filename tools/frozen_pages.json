@@ -1,5 +1,5 @@
 {
-  "note": "双栈纪律：冻结 Qt 页顶类/顶层函数名基线（新功能禁进冻结页——落 Web 载体；只修不改、只减不增；有意扩基线跑 python tools\\policy_lint.py --update-frozen）。在册：testing/training/deploy/modeltools/data_grid/compare 六页；冻结=只修缺陷不增功能。",
+  "note": "双栈纪律：冻结 Qt 页顶类/顶层函数名基线（新功能禁进冻结页——落 Web 载体；只修不改、只减不增；有意扩基线跑 python tools\\policy_lint.py --update-frozen）。在册：testing/training/deploy/modeltools/data_grid/compare/annotation 七页；冻结=只修缺陷不增功能。",
   "pages": {
     "xccv/testing/testing_window.py": {
       "classes": [
@@ -95,6 +95,15 @@
         "history_series",
         "fingerprint_warnings",
         "_run_caption"
+      ]
+    },
+    "xccv/annotation/annotator_window.py": {
+      "classes": [],
+      "functions": [
+        "build_window",
+        "_open_auto_annotate",
+        "_open_stats_dialog",
+        "main"
       ]
     }
   }

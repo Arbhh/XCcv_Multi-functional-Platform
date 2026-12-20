@@ -15,7 +15,10 @@ from .app_paths import app_root, is_installed
 
 # 平台 key -> (独立 exe 名, 模块名)
 PLATFORMS = {
-    "annotation": ("XCcv标注平台.exe", "xccv.annotation.annotator_window"),
+    # 标注平台入口 = Web 承载窗口（QtWebEngine 内嵌 Web 版；单开平台窗口）
+    "annotation": ("XCcv标注平台.exe", "xccv.annotation.annotator_web_window"),
+    # 标注平台 Qt 版降级冻结：仅作回退入口保留，不对外暴露
+    "annotation_qt": ("XCcv标注平台Qt.exe", "xccv.annotation.annotator_window"),
     # 训练平台入口 = Web 承载窗口（QtWebEngine 内嵌 Web 版）
     "training": ("XCcv训练平台.exe", "xccv.training.training_web_window"),
     # 训练平台 Qt 版降级冻结：仅作回退入口保留，不对外暴露（卡片/脚本均不走此键）
@@ -63,7 +66,7 @@ def launch_platform(key: str, arg: str | None = None) -> subprocess.Popen:
     """以独立进程启动平台，返回进程句柄。
 
     arg 为可选的命令行参数（如数据体检的「去标注平台处理」把数据集目录
-    传给标注平台；annotator_window.main 读取 sys.argv[1]）。
+    传给标注平台；annotator_web_window.main 读取 sys.argv[1]）。
     """
     exe_name, module = PLATFORMS[key]
     args = [arg] if arg else list(PLATFORM_DEFAULT_ARGS.get(key, []))

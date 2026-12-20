@@ -149,6 +149,78 @@ def _in_any_region(cx: float, cy: float, regions, w: int, h: int) -> bool:
     return any_contains(regions, cx, cy, w, h)
 
 
+# ---- 单算子过滤：每个函数只负责一种过滤语义，原地改 keep[候选下标]。
+#      由 apply_flow 按 op 分派；拆开后各算子可独立理解、独立回归。 ----
+
+def _flt_confidence(pred, idx, p, keep, *ctx):
+    lo = float(p.get("min") or 0)
+    for i in idx:
+        if float(pred.scores[i]) < lo:
+            keep[i] = False
+
+
+def _flt_class(pred, idx, p, keep, classes, *ctx):
+    names = [s.strip() for s in str(p.get("keep") or "").split(",") if s.strip()]
+    if not names:
+        return
+    for i in idx:
+        label = int(pred.labels[i])
+        cls = classes[label] if classes and label < len(classes) else str(label)
+        if cls not in names:
+            keep[i] = False
+
+
+def _flt_bbox_size(pred, idx, p, keep, *ctx):
+    for i in idx:
+        x1, y1, x2, y2 = pred.boxes[i]
+        bw, bh = x2 - x1, y2 - y1
+        if ((p.get("w_min") and bw < p["w_min"]) or
+                (p.get("w_max") and bw > p["w_max"]) or
+                (p.get("h_min") and bh < p["h_min"]) or
+                (p.get("h_max") and bh > p["h_max"])):
+            keep[i] = False
+
+
+def _flt_bbox_area(pred, idx, p, keep, *ctx):
+    lo, hi = float(p.get("min") or 0), float(p.get("max") or 0)
+    for i in idx:
+        x1, y1, x2, y2 = pred.boxes[i]
+        area = (x2 - x1) * (y2 - y1)
+        if (lo and area < lo) or (hi and area > hi):
+            keep[i] = False
+
+
+def _flt_mask_area(pred, idx, p, keep, mask_areas, *ctx):
+    lo, hi = float(p.get("min") or 0), float(p.get("max") or 0)
+    for i in idx:
+        area = mask_areas[i]
+        if (lo and area < lo) or (hi and area > hi):
+            keep[i] = False
+
+
+def _flt_region(pred, idx, p, keep, classes, mask_areas, w, h, op):
+    from .flow.regions import parse_regions
+
+    regions = parse_regions(p.get("regions") or [])  # 每步解析一次（非逐检出）
+    for i in idx:
+        x1, y1, x2, y2 = pred.boxes[i]
+        cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+        inside = _in_any_region(cx, cy, regions, w, h)
+        if op == "region_block" and inside:
+            keep[i] = False
+        if op == "region_keep" and not inside:
+            keep[i] = False
+
+
+_FILTERS = {
+    "confidence": _flt_confidence,
+    "class_filter": _flt_class,
+    "bbox_size": _flt_bbox_size,
+    "bbox_area": _flt_bbox_area,
+    "mask_area": _flt_mask_area,
+}
+
+
 def apply_flow(pred: "Prediction", image_size: tuple[int, int], flow: dict,
                classes: list[str] | None = None) -> tuple["Prediction", dict]:
     """对检出结果应用过滤流程，返回 (过滤后 Prediction, 统计信息)。
@@ -174,50 +246,17 @@ def apply_flow(pred: "Prediction", image_size: tuple[int, int], flow: dict,
         before = int(keep.sum())
         idx = np.where(keep)[0]
         try:
-            if op == "confidence":
-                for i in idx:
-                    if float(pred.scores[i]) < float(p.get("min") or 0):
-                        keep[i] = False
-            elif op == "class_filter":
-                names = [s.strip() for s in str(p.get("keep") or "").split(",") if s.strip()]
-                if names:
-                    for i in idx:
-                        label = int(pred.labels[i])
-                        cls = classes[label] if classes and label < len(classes) else str(label)
-                        if cls not in names:
-                            keep[i] = False
-            elif op == "bbox_size":
-                for i in idx:
-                    x1, y1, x2, y2 = pred.boxes[i]
-                    bw, bh = x2 - x1, y2 - y1
-                    if (p.get("w_min") and bw < p["w_min"]) or (p.get("w_max") and bw > p["w_max"]) \
-                            or (p.get("h_min") and bh < p["h_min"]) or (p.get("h_max") and bh > p["h_max"]):
-                        keep[i] = False
-            elif op == "bbox_area":
-                lo, hi = float(p.get("min") or 0), float(p.get("max") or 0)
-                for i in idx:
-                    x1, y1, x2, y2 = pred.boxes[i]
-                    area = (x2 - x1) * (y2 - y1)
-                    if (lo and area < lo) or (hi and area > hi):
-                        keep[i] = False
-            elif op == "mask_area":
-                lo, hi = float(p.get("min") or 0), float(p.get("max") or 0)
-                for i in idx:
-                    area = mask_areas[i]
-                    if (lo and area < lo) or (hi and area > hi):
-                        keep[i] = False
-            elif op in ("region_block", "region_keep"):
-                from .flow.regions import parse_regions
-
-                regions = parse_regions(p.get("regions") or [])  # 每步解析一次（非逐检出）
-                for i in idx:
-                    x1, y1, x2, y2 = pred.boxes[i]
-                    cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
-                    inside = _in_any_region(cx, cy, regions, w, h)
-                    if op == "region_block" and inside:
-                        keep[i] = False
-                    if op == "region_keep" and not inside:
-                        keep[i] = False
+            if op in ("region_block", "region_keep"):
+                _flt_region(pred, idx, p, keep, classes, mask_areas, w, h, op)
+            elif op in _FILTERS:
+                fn = _FILTERS[op]
+                if op == "class_filter":
+                    fn(pred, idx, p, keep, classes)
+                elif op == "mask_area":
+                    fn(pred, idx, p, keep, mask_areas)
+                else:
+                    fn(pred, idx, p, keep)
+            # 未知 op 按既有语义跳过（仅记录步骤统计，不改变 keep）
         except Exception:
             # 日志捕捉：精确定位到具体过滤算子后原样抛出（行为不变）
             _LOG.error("过滤算子 %s 执行失败（参数 %s）", op, p, exc_info=True)
