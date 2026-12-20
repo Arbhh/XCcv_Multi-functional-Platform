@@ -495,11 +495,9 @@ class MergeResults(VisionNode):
                                    tooltip="圆/旋转矩形/多边形结果生成原图尺寸掩码"),
     }
 
-    def run(self, inputs, params, ctx):
-        from ...models.prediction import Prediction  # 纯数据契约（torch-free）
-        from .ai_bridge import DetectionPlus
-
-        # ---- 收集全部成对输入：(roi 或 None, 结果值) ----
+    @staticmethod
+    def _collect_entries(inputs):
+        """Collect paired (roi_rect|None, value) inputs and source size (W, H)."""
         src_size = None
         base_img = None
         entries = []          # [(roi_rect 或 None, value), ...]
@@ -534,15 +532,17 @@ class MergeResults(VisionNode):
             elif res is not None:
                 roi = _roi(img) if isinstance(img, ImageData) else None
                 entries.append((roi, res))
-            elif isinstance(img, ImageList):
-                pass
         if base_img is not None:
             H, W = int(base_img.mat.shape[0]), int(base_img.mat.shape[1])
         elif src_size:
             W, H = int(src_size[0]), int(src_size[1])
         else:
             H = W = 0
+        return entries, base_img, W, H
 
+    @staticmethod
+    def _convert_entries(entries, W, H, params):
+        """Convert entries by result kind into boxes/scores/labels/masks plus records."""
         boxes, scores, labels, masks = [], [], [], []
         records = []
         any_mask = False
@@ -592,6 +592,15 @@ class MergeResults(VisionNode):
             if kind in ("measure", "number", "bool"):
                 val = v.to_json() if hasattr(v, "to_json") else (bool(v) if kind == "bool" else v)
                 records.append({"index": k, "kind": kind, "roi_rect": roi, "value": val})
+        return boxes, scores, labels, masks, records, any_mask
+
+    def run(self, inputs, params, ctx):
+        from ...models.prediction import Prediction  # 纯数据契约（torch-free）
+        from .ai_bridge import DetectionPlus
+
+        entries, base_img, W, H = self._collect_entries(inputs)
+        boxes, scores, labels, masks, records, any_mask = self._convert_entries(
+            entries, W, H, params)
         n_in = len(boxes)
         if boxes:
             b = np.asarray(boxes, float)
