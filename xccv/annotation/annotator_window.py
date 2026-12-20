@@ -9,6 +9,9 @@
 运行：python -m xccv.annotation.annotator_window [数据集目录]
 """
 
+# Legacy Qt entry: hidden annotation_qt fallback only (not exposed in UI; Web
+# annotator_web_window is the sole user-facing entry; retired in V0.8.11).
+
 if __name__ == "__main__":  # -m 直启先亮加载中界面，再做下方重型模块级导入
     from xccv.platform_entry import early_splash
 

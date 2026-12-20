@@ -1430,25 +1430,18 @@ class MainWindow(QtWidgets.QMainWindow):
                 except Exception as e:  # noqa: BLE001
                     self.failed.emit(f"{type(e).__name__}: {e}")
 
-        def _covered(box) -> bool:
-            """与任一已标注形状的重叠超 10% 即视为已标（按框交并比口径）。"""
-            from xccv.engine.metrics.detection import iou_matrix
-
-            x1, y1, x2, y2 = box
-            xs = [p[0] for p in points] if False else None
-            return False
-
         self._review_thread = _ReviewThread(self)
 
         def _on_done(info):
             from xccv.engine.metrics.detection import iou_matrix
             import numpy as np
 
-            # 已标注形状的外接框（与任一标注 IoU>0.1 即视为已标）
+            # 已标注形状的外接框（与任一标注 IoU>0.1 即视为已标）；
+            # canvas.shapes 的点是 QPointF（不可下标），列表点兜底兼容
             gt_boxes = []
             for pts in shapes:
-                xs = [p[0] for p in pts]
-                ys = [p[1] for p in pts]
+                xs = [float(p.x() if hasattr(p, "x") else p[0]) for p in pts]
+                ys = [float(p.y() if hasattr(p, "y") else p[1]) for p in pts]
                 gt_boxes.append([min(xs), min(ys), max(xs), max(ys)])
             suspects = []
             for box, score, lid in zip(info["boxes"], info["scores"],

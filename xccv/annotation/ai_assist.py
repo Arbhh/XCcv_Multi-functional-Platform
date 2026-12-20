@@ -35,7 +35,6 @@ import logging
 log = logging.getLogger(__name__)
 import itertools
 import threading
-from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -92,9 +91,6 @@ _MODELS = [
 
 # 用户可调推理参数（标注平台「AI 标注参数」对话框写入）
 _PARAMS = {
-    "zoom": True,            # 小目标放大裁剪重解
-    "zoom_win": 256,         # 裁剪窗边长（原图像素）
-    "zoom_trigger": 0.05,    # 全图掩膜 bbox 占比超过即触发裁剪重解
     "mask_threshold": None,  # 掩膜 logit 阈值（None=模型默认 0；调高更紧）
     "pick": "auto",          # 候选：auto / anchor=含首锚最小 / score=最高分
     "device": "auto",        # auto / cpu / cuda
@@ -102,7 +98,6 @@ _PARAMS = {
 }
 _ENC_SEQ = itertools.count(1)
 _NN: dict = {}
-_CROP_CACHE: OrderedDict = OrderedDict()
 
 
 def get_params() -> dict:
@@ -118,9 +113,6 @@ def set_params(**kw) -> None:
     if (_PARAMS.get("device"), bool(_PARAMS.get("half"))) != old_dev:
         with _LOCK:
             _ENGINES.clear()
-            _CROP_CACHE.clear()
-    else:
-        _CROP_CACHE.clear()
 
 
 def _device_arg() -> str:
@@ -140,77 +132,9 @@ def _pick_mode(engine: str) -> str:
     return "anchor" if engine == "efficientsam" else "score"
 
 
-def _fills(m) -> bool:
-    """掩膜外接框贴住窗口 ≥3 条边（≈铺满裁剪窗）。"""
-    ys, xs = np.nonzero(m)
-    if not len(xs):
-        return False
-    h, w = m.shape[-2], m.shape[-1]
-    return (int(xs.min() <= 1) + int(ys.min() <= 1)
-            + int(xs.max() >= w - 2) + int(ys.max() >= h - 2)) >= 3
-
-
-def _window_decode(cpred, weights, seq, rgb, x1, y1, x2, y2, points, labels):
-    """以窗口 (x1,y1,x2,y2) 局部重解：返回 (窗内候选 bool[K,h,w], 分数[K])。"""
-    from ultralytics.utils import ops
-
-    _crop_state(cpred, weights, seq, rgb, x1, y1, x2, y2)
-    cw, ch = x2 - x1, y2 - y1
-    allp = [[float(p[0]) - x1, float(p[1]) - y1] for p in points]
-    keep = [k for k, (cx, cy) in enumerate(allp)
-            if -64 <= cx <= cw + 64 and -64 <= cy <= ch + 64] \
-        or list(range(len(allp)))
-    ret = cpred.prompt_inference(
-        cpred._xcv_im,
-        points=np.asarray([allp[k] for k in keep], dtype=np.float32),
-        labels=np.asarray([labels[k] for k in keep], dtype=np.int64),
-        multimask_output=True)
-    mr, sr = ret[0], ret[1]
-    sc = sr.detach().cpu().numpy() if hasattr(sr, "detach") \
-        else np.asarray(sr)
-    m2 = mr.unsqueeze(1).float() if mr.dim() == 3 else mr.float()
-    up = ops.scale_masks(m2, (ch, cw), padding=False)
-    if up.dim() == 4:
-        up = up[:, 0]
-    ms = (up.detach().cpu().numpy() if hasattr(up, "detach")
-          else np.asarray(up)) > _mask_thr(cpred)
-    return ms, np.asarray(sc).reshape(-1)
-
-
-def _crop_state(cpred, weights, seq, rgb, x1, y1, x2, y2):
-    """裁剪窗编码（按 原图编码序号+窗口 缓存）：同一多边形的后续点击/悬停
-    裁剪中心=首锚点不变，命中缓存只跑解码器（原实现每次重编码 1~3s）。"""
-    key = (weights, seq, int(x1), int(y1), int(x2), int(y2))
-    st = _CROP_CACHE.get(key)
-    if st is None:
-        import torch
-
-        crop = np.ascontiguousarray(rgb[y1:y2, x1:x2])
-        cbgr = np.ascontiguousarray(crop[..., ::-1]) \
-            if crop.ndim == 3 else crop
-        with torch.no_grad():
-            cpred.set_image(cbgr)
-            cb = next(iter(cpred.dataset))
-            st = (cpred.features, cb, cpred.preprocess(cb[1]))
-        _CROP_CACHE[key] = st
-        while len(_CROP_CACHE) > 12:
-            _CROP_CACHE.popitem(last=False)
-    else:
-        _CROP_CACHE.move_to_end(key)
-    cpred.features, cpred.batch, cpred._xcv_im = st
 
 _LOCK = threading.Lock()          # ultralytics predictor 非线程安全
 _ENGINES: dict = {}               # weights path -> predictor（进程内缓存）
-
-# —— 小目标放大裁剪重解——
-# 极小目标（如 7×20px）在 SAM 全图 1024 输入中仅 ~2px，得分远低于大
-# 背景块（实测 0.005 vs 0.77），按得分 argmax 仍选中整块背景。当落点
-# 命中"全图尺度大掩膜"时，以落点为中心裁窗局部重解（不再整体下采样），
-# 小目标在窗内放大 2 倍即可被正确分割。
-_ZOOM_TRIGGER = 0.05   # 全图最佳掩膜 bbox 面积占比超过阈值→触发裁剪重解（单锚偶取全图主体，更积极走裁剪重解）
-_ZOOM_WIN = 256        # 裁剪窗边长（原图像素；SAM 输入 1024→4 倍放大，利于 4~10px 小目标）
-_LAST_RGB: dict = {}   # weights -> 最近编码原图（_engine_by_name 每次
-                       # 返回新包装实例，原图必须挂模块级才能跨实例共享）
 
 
 def weights_dir() -> Path:
@@ -256,7 +180,7 @@ def _model_entry(name: str) -> dict | None:
     return None
 
 
-def _ensure_weights_ready(m: dict) -> bool:
+def _ensure_weights_ready(m: dict, notify=None) -> bool:
     """权重就绪检查；缺失时经统一下载器补齐后复检（纯 I/O，无 torch）。"""
     def _ready() -> bool:
         p = _WEIGHTS_DIR / m["file"]
@@ -265,7 +189,7 @@ def _ensure_weights_ready(m: dict) -> bool:
 
     if _ready():
         return True
-    _ensure_sam_files(m)
+    _ensure_sam_files(m, notify)
     return _ready()
 
 
@@ -277,16 +201,12 @@ def available_models() -> list:
                               or (_WEIGHTS_DIR / m["file2"]).is_file())
         out.append({**m, "weights": str(p), "available": ok,
                     "message": "" if ok else
-                    f"缺少权重文件 {p}（随安装包分发）"})
+                    f"缺少权重文件 {p}（首次使用时自动下载）"})
     return out
 
 
-def _predictor_for(weights: str, cache_key: str | None = None):
-    """确保预测器就绪（任务类型对应的 SAM2/SAM 预测器类；进程内缓存）。
-
-    cache_key：独立缓存键（如 "<weights>#crop"）——裁剪重解用独立
-    predictor，set_image 不冲掉全图编码缓存。
-    """
+def _predictor_for(weights: str):
+    """确保预测器就绪（任务类型对应的 SAM2/SAM 预测器类；进程内缓存）。"""
     dev = _device_arg()
     use_half = bool(_PARAMS.get("half", True)) and dev != "cpu" \
         and Path(weights).name.lower().startswith("sam2")
@@ -298,22 +218,20 @@ def _predictor_for(weights: str, cache_key: str | None = None):
         except Exception:
             log.debug("torch unavailable for half precision check", exc_info=True)
             use_half = False
-    key = (cache_key or weights) + "@" + (dev or "auto") + \
-        ("#fp16" if use_half else "")
+    key = weights + "@" + (dev or "auto") + ("#fp16" if use_half else "")
     eng = _ENGINES.get(key)
     if eng is not None:
         return eng
     from ultralytics import SAM
 
-    nn_key = weights + "@" + (dev or "auto") + ("#fp16" if use_half else "")
-    model = _NN.get(nn_key)
-    if model is None:   # 全图/裁剪两个预测器共享同一网络（权重只载一次）
-        model = _NN[nn_key] = SAM(weights)
+    model = _NN.get(key)
+    if model is None:   # 权重只载一次
+        model = _NN[key] = SAM(weights)
     # Model.get_predictor / 预测器构建：走一次空推理会浪费编码——直接手工装配
     task_map = model.task_map   # 实例 property（类上是 property 对象）
     pred_cls = task_map["segment"]["predictor"]
     ov = {"model": weights, "mode": "predict", "task": "segment",
-              "conf": 0.25, "imgsz": 1024, "verbose": False}
+          "conf": 0.25, "imgsz": 1024, "verbose": False}
     if dev:
         ov["device"] = dev
     if use_half:
@@ -382,10 +300,6 @@ class _UltralyticsSam:
         self.name = name
         self.weights = weights
 
-    @property
-    def _last_rgb(self):
-        return _LAST_RGB.get(self.weights)
-
     def encode_image(self, image: np.ndarray) -> ImageEmbedding:
         import torch
 
@@ -410,25 +324,20 @@ class _UltralyticsSam:
             batch = next(iter(pred.dataset))     # 单图源可重复迭代
             pred.batch = batch
             pred._xcv_im = pred.preprocess(batch[1])
-            rgb = np.asarray(image)
-            _LAST_RGB[self.weights] = rgb        # 供小目标裁剪重解
             seq = next(_ENC_SEQ)
             pred._xcv_seq = seq
-            state = (pred.features, batch, pred._xcv_im, rgb)
+            state = (pred.features, batch, pred._xcv_im)
         # 嵌入自带编码态：predictor 只保存"最后一次编码"，画布按图缓存多张
         # 嵌入时必须按句柄恢复，否则切回旧图会用别的图的特征解码
         return ImageEmbedding(weights=self.weights,
                               meta={"seq": seq, "state": state})
 
     def warmup(self):
-        """模型后台加载阶段预热：建好全图/裁剪预测器并各跑一次编码+解码
-        （首次 CUDA 内核初始化挪出首次点击）。"""
+        """Warm up the predictor with one encode/decode (moves CUDA init off first click)."""
         img = np.full((320, 320, 3), 128, np.uint8)
         img[140:180, 140:180] = 40
         emb = self.encode_image(img)
         self.decode(emb, np.array([[160.0, 160.0]]), [1])
-        with _LOCK:
-            _predictor_for(self.weights, cache_key=self.weights + "#crop")
 
     def _decode(self, points, labels, multimask: bool, emb=None):
         from ultralytics.utils import ops
@@ -439,11 +348,8 @@ class _UltralyticsSam:
             st = meta.get("state")
             if st is not None and getattr(pred, "_xcv_seq", None) \
                     != meta.get("seq"):
-                pred.features, pred.batch, pred._xcv_im, _rgb = st
+                pred.features, pred.batch, pred._xcv_im = st
                 pred._xcv_seq = meta.get("seq")
-                _LAST_RGB[self.weights] = _rgb
-            seq = getattr(pred, "_xcv_seq", 0)
-            zw = int(_PARAMS.get("zoom_win") or _ZOOM_WIN)
             b1 = getattr(pred, "batch", None)
             if b1 is None or b1[1] is None:
                 raise ValueError("编码缓存失效（请先 encode_image）")
@@ -466,238 +372,6 @@ class _UltralyticsSam:
                 masks = (up > _mask_thr(pred)).cpu().numpy()
             else:
                 masks = np.asarray(up) > _mask_thr(pred)
-            # —— 小目标放大裁剪重解 ——
-            if self._last_rgb is not None and _PARAMS.get("zoom", True):
-                pick = 0
-                if masks.ndim == 3 and masks.shape[0] > 1 \
-                        and scores.size > 1 and multimask:
-                    pick = int(np.argmax(scores))
-                m0 = masks[pick]
-                _xs = np.flatnonzero(m0.any(axis=0))
-                _ys = np.flatnonzero(m0.any(axis=1))
-                H, W = m0.shape[-2], m0.shape[-1]
-                _fx0 = int(min(max(float(points[0][0]), 0), W - 1))
-                _fy0 = int(min(max(float(points[0][1]), 0), H - 1))
-                _miss = not bool(m0[_fy0, _fx0])   # 首锚不在掩膜内=点哪没标哪
-                # 有正锚点落在裁剪窗（±64 余量）之外 = 用户在框比窗口更大的
-                # 目标：不走窗内重解，用整图结果（单击小目标行为不变；大目标
-                # 两击即可整体选中——此前大目标在 zoom 下永远只出窗内一小块）
-                _reach = zw // 2 + 64
-                _far = any(
-                    int(lb) == 1 and (
-                        abs(float(p[0]) - float(points[0][0])) > _reach
-                        or abs(float(p[1]) - float(points[0][1])) > _reach)
-                    for p, lb in zip(points, labels))
-                if len(_xs) and not _far and (
-                        _miss
-                        or float(_xs.max() - _xs.min()) *
-                        float(_ys.max() - _ys.min()) >
-                        float(_PARAMS.get("zoom_trigger", _ZOOM_TRIGGER))
-                        * W * H):
-                    # 裁剪中心=首锚点（锚点加权：首锚主导，
-                    # 与加权提示的 points[0] 一致；原取末锚与首锚主导矛盾）
-                    px = float(np.clip(float(points[0][0]), 0, W - 1))
-                    py = float(np.clip(float(points[0][1]), 0, H - 1))
-                    half = zw // 2
-                    x1 = int(min(max(px - half, 0), max(W - zw, 0)))
-                    y1 = int(min(max(py - half, 0), max(H - zw, 0)))
-                    x2, y2 = min(x1 + zw, W), min(y1 + zw, H)
-                    cpred = _predictor_for(
-                        self.weights, cache_key=self.weights + "#crop")
-                    _crop_state(cpred, self.weights, seq, self._last_rgb,
-                                x1, y1, x2, y2)
-                    # 窗外提示点过滤（加权展开后大量重复点在窗外时，
-                    # 只保留窗口±64px 内的提示，避免窗外点干扰局部解码；
-                    # 首锚点=裁剪中心，必在窗内）
-                    _cw, _ch = x2 - x1, y2 - y1
-                    _all = [[float(p[0]) - x1, float(p[1]) - y1]
-                            for p in points]
-                    _keep = [k for k, (cx, cy) in enumerate(_all)
-                             if -64 <= cx <= _cw + 64
-                             and -64 <= cy <= _ch + 64]
-                    if not _keep:
-                        _keep = list(range(len(_all)))
-                    cpts = np.asarray([_all[k] for k in _keep],
-                                      dtype=np.float32)
-                    clabs = np.asarray(
-                        [labels[k] for k in _keep], dtype=np.int64)
-                    cret = cpred.prompt_inference(
-                        cpred._xcv_im, points=cpts,
-                        labels=clabs,
-                        multimask_output=True)
-                    cm_raw, cs_raw = cret[0], cret[1]
-                    cs_np = cs_raw.detach().cpu().numpy() \
-                        if hasattr(cs_raw, "detach") else np.asarray(cs_raw)
-                    cm2 = cm_raw.unsqueeze(1).float() \
-                        if cm_raw.dim() == 3 else cm_raw.float()
-                    cup = ops.scale_masks(cm2, (y2 - y1, x2 - x1),
-                                          padding=False)
-                    if cup.dim() == 4:
-                        cup = cup[:, 0]
-                    cmasks = (cup.detach().cpu().numpy()
-                              if hasattr(cup, "detach") else
-                              np.asarray(cup)) > _mask_thr(cpred)
-                    # 窗内候选选择与整图路径一致：包含首锚的候选中取
-                    # 面积最小（防窗内仍取大结构，小目标优化）
-                    _hit = []
-                    try:
-                        _cw2, _ch2 = cmasks.shape[1], cmasks.shape[2]
-                        _cx2, _cy2 = int(cpts[0][0]), int(cpts[0][1])
-                        _hit = []
-                        for _k in range(cmasks.shape[0]):
-                            _mk = cmasks[_k]
-                            if 0 <= _cy2 < _ch2 and 0 <= _cx2 < _cw2 \
-                                    and bool(_mk[_cy2, _cx2]):
-                                _hit.append((int(_mk.sum()), _k))
-                        if _hit:
-                            cbest = min(_hit)[1]
-                    except Exception:  # noqa: BLE001
-                        log.debug("掩码最佳命中回退失败（按未命中处理）")
-                    _big = False
-                    if cmasks.ndim == 3:
-                        cbest = int(np.argmax(cs_np)) \
-                            if cs_np.size > 1 else 0
-                        if _pick_mode("sam") == "anchor" and _hit:
-                            cbest = min(_hit)[1]
-                        elif _fills(cmasks[cbest]) and _hit:
-                            # 最高分候选铺满裁剪窗：目标大于窗口，或低对比
-                            # 小目标被背景板吞并——放大窗口复核
-                            zw2 = min(2 * zw, max(W, H))
-                            bx1 = int(min(max(px - zw2 // 2, 0),
-                                          max(W - zw2, 0)))
-                            by1 = int(min(max(py - zw2 // 2, 0),
-                                          max(H - zw2, 0)))
-                            bx2, by2 = min(bx1 + zw2, W), min(by1 + zw2, H)
-                            bms, bsc = _window_decode(
-                                cpred, self.weights, seq, self._last_rgb,
-                                bx1, by1, bx2, by2, points, labels)
-                            _ax, _ay = int(px) - bx1, int(py) - by1
-                            _bh = [(float(bsc[k]), k)
-                                   for k in range(bms.shape[0])
-                                   if 0 <= _ay < bms.shape[1]
-                                   and 0 <= _ax < bms.shape[2]
-                                   and bool(bms[k][_ay, _ax])
-                                   and not _fills(bms[k])]
-                            _bk = max(_bh)[1] if _bh else None
-                            if _bk is not None and not _fills(bms[_bk]):
-                                _gm = bms[_bk]
-                                _y2s, _x2s = np.nonzero(_gm)
-                                _span = max(int(_x2s.max() - _x2s.min()),
-                                            int(_y2s.max() - _y2s.min()))
-                                _m0w = m0[by1:by2, bx1:bx2]
-                                _un = int(np.logical_or(_gm, _m0w).sum())
-                                _iou0 = (int(np.logical_and(_gm, _m0w).sum())
-                                         / _un) if _un else 0.0
-                                # 确为更大目标：尺寸接近/超过原窗，且不是
-                                # 全图解码已看到的同一大结构（背景板/纹理区）
-                                if _span >= 0.8 * zw and _iou0 < 0.3:
-                                    cmasks, cs_np, cbest = bms, bsc, _bk
-                                    x1, y1, x2, y2 = bx1, by1, bx2, by2
-                                    _big = True
-                            if not _big:
-                                _alt = [(_a, k) for _a, k in _hit
-                                        if not _fills(cmasks[k])]
-                                if _alt:
-                                    cbest = min(_alt)[1]
-                        cm = cmasks[cbest]
-                        _cys, cxs = np.nonzero(cm)
-                        if len(cxs):
-                            # 采用判据：窗内结果包含
-                            # 首锚点 且 面积显著小于全图掩膜（<50%）→
-                            # 用户点的是窗内缺陷，采用窗内结果。原
-                            # "窗内 bbox 占比<KEEP 保留"在纹路密集区
-                            # 恒保留全图块
-                            _carea = int(cm.sum())
-                            _m0area = int(m0.sum())
-                            _fx = min(max(int(points[0][0]) - x1, 0),
-                                      (x2 - x1) - 1)
-                            _fy = min(max(int(points[0][1]) - y1, 0),
-                                      (y2 - y1) - 1)
-                            _has_anchor = bool(cm[_fy, _fx])
-                            _use2 = False
-                            if _has_anchor and _carea < _m0area * 0.5 \
-                                    and _big:
-                                gmask = np.zeros((H, W), dtype=bool)
-                                gmask[y1:y2, x1:x2] = cm
-                                masks = gmask[None]
-                                scores = np.asarray(
-                                    [float(cs_np[cbest])
-                                     if cs_np.size else 1.0])
-                            elif _has_anchor and _carea < _m0area * 0.5:
-                                # 二段递归 zoom（小目标/低对比
-                                # 优化）：窗内结果 bbox 仍占窗 >30% 时，
-                                # 以首锚为中心再裁 128 窗重解一次
-                                _cys0, _cxs0 = np.nonzero(cm)
-                                _bw = float(_cxs0.max() - _cxs0.min()) \
-                                    * float(_cys0.max() - _cys0.min())
-                                _bw_max = max(
-                                    float(_cxs0.max() - _cxs0.min()),
-                                    float(_cys0.max() - _cys0.min()))
-                                if _carea > 0.2 * (x2 - x1) * (y2 - y1) \
-                                        and _bw_max < 0.7 * (x2 - x1) \
-                                        and (x2 - x1) > 128:
-                                    _h2 = 128
-                                    _x1b = int(min(max(px - _h2 // 2, 0),
-                                                   max(W - _h2, 0)))
-                                    _y1b = int(min(max(py - _h2 // 2, 0),
-                                                   max(H - _h2, 0)))
-                                    _x2b, _y2b = _x1b + _h2, _y1b + _h2
-                                    _crop_state(cpred, self.weights, seq,
-                                                self._last_rgb, _x1b, _y1b,
-                                                _x2b, _y2b)
-                                    _pts2 = np.asarray(
-                                        [[float(points[0][0]) - _x1b,
-                                          float(points[0][1]) - _y1b]],
-                                        dtype=np.float32)
-                                    _ret2 = cpred.prompt_inference(
-                                        cpred._xcv_im, points=_pts2,
-                                        labels=np.array([1], dtype=np.int64),
-                                        multimask_output=True)
-                                    _mr, _sr = _ret2[0], _ret2[1]
-                                    _s2 = _sr.detach().cpu().numpy() \
-                                        if hasattr(_sr, "detach") \
-                                        else np.asarray(_sr)
-                                    _m2 = _mr.unsqueeze(1).float() \
-                                        if _mr.dim() == 3 else _mr.float()
-                                    _u2 = ops.scale_masks(
-                                        _m2, (_h2, _h2), padding=False)
-                                    if _u2.dim() == 4:
-                                        _u2 = _u2[:, 0]
-                                    _ms2 = (_u2.detach().cpu().numpy()
-                                            if hasattr(_u2, "detach")
-                                            else np.asarray(_u2)) > \
-                                        _mask_thr(cpred)
-                                    _fx2, _fy2 = _pts2[0][0], _pts2[0][1]
-                                    _ih2, _iw2 = _ms2.shape[1], _ms2.shape[2]
-                                    _hit2 = []
-                                    for _k2 in range(_ms2.shape[0]):
-                                        _mk2 = _ms2[_k2]
-                                        if 0 <= _fy2 < _ih2 and \
-                                                0 <= _fx2 < _iw2 and \
-                                                bool(_mk2[int(_fy2),
-                                                          int(_fx2)]):
-                                            _hit2.append(
-                                                (int(_mk2.sum()), _k2))
-                                    if _hit2:
-                                        _b2 = min(_hit2)[1]
-                                        _m2f = _ms2[_b2]
-                                        if int(_m2f.sum()) < _carea * 0.6:
-                                            gmask = np.zeros((H, W),
-                                                             dtype=bool)
-                                            gmask[_y1b:_y2b,
-                                                  _x1b:_x2b] = _m2f
-                                            masks = gmask[None]
-                                            scores = np.asarray(
-                                                [float(_s2[_b2])
-                                                 if _s2.size else 1.0])
-                                            _use2 = True
-                                if not _use2:
-                                    gmask = np.zeros((H, W), dtype=bool)
-                                    gmask[y1:y2, x1:x2] = cm
-                                    masks = gmask[None]
-                                    scores = np.asarray(
-                                        [float(cs_np[cbest])
-                                         if cs_np.size else 1.0])
         if masks.ndim == 3 and masks.shape[0] > 1 and scores.size > 1 and multimask:
             best = int(np.argmax(scores))
             if _pick_mode("sam") == "anchor":

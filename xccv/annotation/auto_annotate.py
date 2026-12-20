@@ -44,6 +44,73 @@ def mask_to_polygons(mask: np.ndarray, eps_ratio: float = 0.002) -> list:
     return [[float(x), float(y)] for x, y in poly]
 
 
+def largest_component(mask: np.ndarray) -> np.ndarray:
+    """Keep only the largest connected component of a boolean mask."""
+    import cv2
+
+    m = np.asarray(mask, dtype=np.uint8)
+    n, labels, stats, _centers = cv2.connectedComponentsWithStats(
+        m, connectivity=8)
+    if n <= 2:
+        return mask.astype(bool)
+    areas = stats[1:, cv2.CC_STAT_AREA]
+    keep = 1 + int(np.argmax(areas))
+    return labels == keep
+
+
+def simplify_polygon(points, max_points: int = 100,
+                     tolerance: float = 0.004) -> list:
+    """Adaptive vertex-cap simplification matching the annotator helper."""
+    import cv2
+
+    arr = np.asarray(points, dtype=np.float32)
+    if len(arr) == 0:
+        return []
+    pts = arr.reshape(-1, 1, 2)
+    span = float(np.ptp(arr, axis=0).max()) or 1.0
+    eps = max(0.3, span * float(tolerance))
+    out = pts
+    for _ in range(8):
+        if len(out) <= int(max_points):
+            break
+        out = cv2.approxPolyDP(pts, eps, True)
+        eps *= 1.5
+    return [[float(x), float(y)] for x, y in out.reshape(-1, 2)]
+
+
+def mask_to_polygons_ai(mask: np.ndarray, largest_only: bool = True,
+                        max_points: int = 100, tolerance: float = 0.004,
+                        eps_ratio: float = 0.002) -> list:
+    """Boolean mask -> simplified polygons sorted by area (largest first)."""
+    import cv2
+
+    m = np.asarray(mask, dtype=bool)
+    if not m.any():
+        return []
+    if largest_only:
+        m = largest_component(m)
+    contours, _hier = cv2.findContours(
+        np.ascontiguousarray(m.astype(np.uint8)), cv2.RETR_EXTERNAL,
+        cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return []
+    contours = sorted(contours, key=cv2.contourArea, reverse=True)
+    out = []
+    for c in contours:
+        if len(contours) > 1 and cv2.contourArea(c) < 4.0:
+            continue
+        eps = max(1.0, eps_ratio * cv2.arcLength(c, True))
+        poly = cv2.approxPolyDP(c, eps, True).reshape(-1, 2)
+        if len(poly) < 3:
+            x, y, w, h = cv2.boundingRect(c)
+            poly = np.array([[x, y], [x + w, y], [x + w, y + h], [x, y + h]])
+        pts = simplify_polygon(poly, max_points, tolerance)
+        if len(pts) < 3:
+            pts = [[float(x), float(y)] for x, y in poly]
+        out.append(pts)
+    return out
+
+
 def prediction_to_shapes(pred, classes: list, eps_ratio: float = 0.002) -> list:
     """Prediction（boxes/masks/labels/scores）→ labelme shapes 列表。"""
     shapes = []
@@ -72,6 +139,36 @@ def prediction_to_shapes(pred, classes: list, eps_ratio: float = 0.002) -> list:
                        "score": round(float(scores[i]), 4)
                        if i < len(scores) else None})
     return shapes
+
+
+def payload_to_shapes(payload: dict, eps_ratio: float = 0.002) -> list:
+    """infer_worker predict_raw payload -> labelme shapes list."""
+    import base64
+
+    packed = payload.get("masks")
+    masks = None
+    if isinstance(packed, list):
+        masks = []
+        for item in packed:
+            h = int(item.get("h") or 0)
+            w = int(item.get("w") or 0)
+            if h <= 0 or w <= 0:
+                masks.append(None)
+                continue
+            raw = np.frombuffer(base64.b64decode(str(item.get("b64") or "")),
+                                dtype=np.uint8)
+            bits = np.unpackbits(raw, bitorder="big")[: h * w]
+            masks.append(bits.reshape((h, w)).astype(bool))
+    from ..engine.models.prediction import Prediction
+
+    pred = Prediction(
+        boxes=list(payload.get("boxes") or []),
+        scores=list(payload.get("scores") or []),
+        labels=list(payload.get("labels") or []),
+        masks=masks,
+    )
+    return prediction_to_shapes(pred, list(payload.get("classes") or []),
+                                eps_ratio)
 
 
 def validate_shapes(shapes: list) -> None:
