@@ -201,7 +201,9 @@ class ShellNoTorchSetupTest(unittest.TestCase):
         spec.loader.exec_module(mod)
         reg = json.loads((REPO / "tools" / "frozen_pages.json")
                          .read_text(encoding="utf-8"))
-        self.assertIn("xccv/testing/testing_window.py", reg.get("pages") or {})
+        pages = reg.get("pages") or {}
+        self.assertIn("xccv/testing/testing_window.py", pages)
+        self.assertIn("xccv/annotation/annotator_window.py", pages)
         self.assertEqual(mod.check_frozen_pages(), [])
 
 

@@ -83,7 +83,8 @@ class BridgeCatalogTest(unittest.TestCase):
             self.assertIn(spec.name.split(".")[0],
                           ("system", "home", "image", "project", "testing", "review",
                            "training", "dataset", "augment", "recommend",
-                           "compare", "deploy", "tools", "flow"))
+                           "compare", "deploy", "tools", "flow",
+                           "annot", "sam", "anno"))
 
     def test_duplicate_registration_rejected(self):
         with self.assertRaises(ValueError):

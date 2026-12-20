@@ -26,6 +26,7 @@ _THEME_TS = REPO / "xccv" / "webapp" / "src" / "app" / "theme.ts"
 _APP_CSS = REPO / "xccv" / "webapp" / "src" / "App.css"
 # 页面级样式：各平台自己的样式表（总样式库 tokens.css → 各平台抽调）
 _TESTING_CSS = REPO / "xccv" / "webapp" / "src" / "pages" / "testing" / "testing.css"
+_ANNOTATE_CSS = REPO / "xccv" / "webapp" / "src" / "pages" / "annotate" / "annotate.css"
 
 # 桌面端 Token 名 → Web 侧 CSS 变量名
 _COLOR_MAP = {
@@ -176,7 +177,7 @@ class StyleHygieneTest(unittest.TestCase):
     def test_app_css_uses_tokens_only(self):
         """样式表不得写死颜色字面量（主题切换与品牌一致性靠变量）。"""
         bad = []
-        for path in (_APP_CSS, _TESTING_CSS):
+        for path in (_APP_CSS, _TESTING_CSS, _ANNOTATE_CSS):
             hits = re.findall(r"#[0-9a-fA-F]{6}\b", path.read_text(encoding="utf-8"))
             bad.extend(f"{path.name}: {h}" for h in hits)
         self.assertEqual(bad, [], f"样式表写死颜色：{bad}")
@@ -202,7 +203,8 @@ class StyleHygieneTest(unittest.TestCase):
         bad = []
         for label, path in (("App.css", _APP_CSS),
                             ("tokens.css", _TOKENS_CSS),
-                            ("testing.css", _TESTING_CSS)):
+                            ("testing.css", _TESTING_CSS),
+                            ("annotate.css", _ANNOTATE_CSS)):
             for m in re.finditer(r"font-size:\s*(\d+)px",
                                  path.read_text(encoding="utf-8")):
                 if int(m.group(1)) < 15:

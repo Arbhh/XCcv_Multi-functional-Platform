@@ -39,6 +39,7 @@ _SHELL_MODULES = (
     "xccv/bridge/web_platform.py",
     "xccv/bridge/web_shell.py",
     "xccv/bridge/handlers/__init__.py",
+    "xccv/bridge/handlers/annotate.py",
     "xccv/bridge/handlers/system.py",
     "xccv/bridge/handlers/testing.py",
     "xccv/bridge/handlers/review.py",
@@ -55,9 +56,11 @@ _SHELL_MODULES = (
     "xccv/sessions/flow_infer.py",
     "xccv/annotation/sam_session.py",
     "xccv/annotation/anno_session.py",
+    "xccv/annotation/annot_store.py",
     "xccv/testing/testing_web_window.py",
     "xccv/training/training_web_window.py",
     "xccv/modeltools/modeltools_web_window.py",
+    "xccv/annotation/annotator_web_window.py",
     "xccv/main_web_window.py",
     "xccv/deploy/service_window.py",
     "xccv/modeltools/flow_web.py",
@@ -90,10 +93,11 @@ _UI_MODULES = (
 )
 _LOGIC_MODULES = tuple(
     f"xccv/bridge/handlers/{name}.py" for name in (
-        "__init__", "system", "testing", "review", "projects", "images",
+        "__init__", "annotate", "system", "testing", "review", "projects", "images",
         "compare", "dataset_grid", "deploy", "flow", "modeltools", "training")
 ) + (
     "xccv/bridge/backend.py",
+    "xccv/annotation/annot_store.py",
     "xccv/modeltools/flow_web.py",
     "xccv/modeltools/flow_session.py",
     "xccv/modeltools/flow_shared.py",

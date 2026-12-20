@@ -35,6 +35,7 @@ _LOCAL_PACKAGES = {"xccv", "labelme"}
 _SHELL_IMPORTS = (
     "xccv.main_web_window", "xccv.testing.testing_web_window",
     "xccv.training.training_web_window", "xccv.modeltools.modeltools_web_window",
+    "xccv.annotation.annotator_web_window",
     "xccv.bridge.dev_server", "xccv.deploy.service_window", "xccv.bridge.handlers",
 )
 
