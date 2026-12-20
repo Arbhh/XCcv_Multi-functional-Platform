@@ -16,6 +16,8 @@ import trainingZh from '../../locales/zh/training.json'
 import trainingEn from '../../locales/en/training.json'
 import workbenchZh from '../../locales/zh/workbench.json'
 import workbenchEn from '../../locales/en/workbench.json'
+import annotateZh from '../../locales/zh/annotate.json'
+import annotateEn from '../../locales/en/annotate.json'
 
 export const SUPPORTED_LANGS = ['zh', 'en'] as const
 export type Lang = (typeof SUPPORTED_LANGS)[number]
@@ -24,6 +26,8 @@ export const LANG_STORAGE_KEY = 'xccv.webapp.lang'
 export type TestingT = TFunction<'testing'>
 /** 训练平台文案表的翻译函数类型（组件间传递时用） */
 export type TrainingT = TFunction<'training'>
+/** 标注平台文案表的翻译函数类型（组件间传递时用） */
+export type AnnotateT = TFunction<'annotate'>
 
 /** 首屏语言：本地记忆 → 浏览器语言；桥自举后以平台共享偏好为准 */
 function initialLang(): Lang {
@@ -55,12 +59,12 @@ void i18n.use(initReactI18next).init({
     zh: {
       common: commonZh, deploy: deployZh, flow: flowZh, grid: gridZh,
       modeltools: modelToolsZh, testing: testingZh, training: trainingZh,
-      workbench: workbenchZh,
+      workbench: workbenchZh, annotate: annotateZh,
     },
     en: {
       common: commonEn, deploy: deployEn, flow: flowEn, grid: gridEn,
       modeltools: modelToolsEn, testing: testingEn, training: trainingEn,
-      workbench: workbenchEn,
+      workbench: workbenchEn, annotate: annotateEn,
     },
   },
   lng: initialLang(),

@@ -49,6 +49,9 @@
   /* ---- 其它 ---- */
   --xc-accent2: #e8853d;
   --xc-canvas: #17181a;   /* 画布深底（桌面端测试平台画布 QColor(23,24,26)，明暗主题一致） */
+  /* 标注画布底纹：浅灰点阵纸，仅作图外装饰，不参与画布坐标计算 */
+  --xc-annot-paper: #f7f8fa;
+  --xc-annot-dot: #d5dae1;
   --xc-grid: #dfe7f1;
   --xc-scroll-handle: #c7d6e6;
   --xc-scroll-handle-hover: #a9bcd6;
@@ -115,6 +118,8 @@
   --xc-text-2: #a6b6ca;
   --xc-text-3: #708299;
 
+  --xc-annot-paper: #20242a;
+  --xc-annot-dot: #343a43;
   --xc-grid: #33445c;
   --xc-scroll-handle: #3b4f68;
   --xc-scroll-handle-hover: #4c6480;

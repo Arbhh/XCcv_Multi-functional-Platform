@@ -1,5 +1,5 @@
 import { showBridgeError } from '../../bridge/errorHints'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { App as AntdApp, Button, Tag, Tooltip } from 'antd'
 import { useTranslation } from 'react-i18next'
 import { systemApi } from '../../bridge/api'
@@ -69,8 +69,7 @@ export default function InputPanel() {
   const current = useTestingStore((s) => s.current)
   const model = useTestingStore((s) => s.model)
   const [batchOpen, setBatchOpen] = useState(false)
-  // 目录展开只跟随用户逐级点击（换文件夹清空）——不自动展开当前图所在
-  // 目录链，树从根层逐级显示（与桌面端一致）
+  // 目录默认收起；换文件夹清空；当前图变化（含 A/D 切图）时自动展开其祖先目录
   const [toggled, setToggled] = useState<Record<string, boolean>>({})
 
   const shape = useMemo(() => buildTree(files), [files])
@@ -78,6 +77,18 @@ export default function InputPanel() {
     () => shape.dirKeys.filter((k) => toggled[k] === true),
     [shape.dirKeys, toggled],
   )
+
+  useEffect(() => {
+    if (!current) return
+    const chain = shape.parents.get(current)
+    if (!chain || !chain.length) return
+    setToggled((prev) => {
+      if (chain.every((k) => prev[k] === true)) return prev
+      const next = { ...prev }
+      for (const k of chain) next[k] = true
+      return next
+    })
+  }, [current, shape])
 
   const openFolder = async (path: string) => {
     try {
@@ -122,7 +133,7 @@ export default function InputPanel() {
         </Button>
       </Tooltip>
       {/* 自绘文件树：rc-tree 在壳内核 Chromium 83 下不产出节点（探针实证），
-          目录默认收起、用户逐级展开（不自动跳到含图目录链） */}
+          目录默认收起，当前图变化时自动展开其祖先目录 */}
       <div className="image-tree" data-testid="image-tree">
         <FileTree
           nodes={shape.nodes}

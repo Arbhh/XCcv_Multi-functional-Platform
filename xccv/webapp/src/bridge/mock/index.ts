@@ -13,6 +13,9 @@ import {
   MOCK_CLASSES, MOCK_IMAGE_ROOT, MOCK_PROJECTS, MOCK_REVIEW_ROOT, MOCK_RUNS, MOCK_WEIGHTS,
   classFor, mockImageFiles, mockReviewPaths, objectsFor,
 } from './scene'
+
+/** 性能探针用 4K 图（仅标注数据集末尾可见，不进其它域数据） */
+const MOCK_ANNOT_4K = `${MOCK_IMAGE_ROOT}/perf_4k.png`
 import { buildMockStats, mockGroups, mockMetrics, mockSummary, mockSweep, type MockDet, type MockStats } from './stats'
 
 type Emit = (name: string, data: unknown) => void
@@ -174,6 +177,18 @@ export class MockState {
     }
   }
   private images = mockImageFiles()
+  /** 标注模拟：内存形状库（path → shapes）、类别表、SAM token 与批量作业 */
+  private annotShapes: Record<string, Record<string, unknown>[]> = {}
+  private annotClasses: string[] = ['黑点', '毛丝']
+  private annotPrefs: Record<string, unknown> = {}
+  private samParamState: Record<string, unknown> = {
+    mask_threshold: 0.0, pick: 'auto', device: 'auto', half: true,
+  }
+  private samTokens: Record<string, { model: string; width: number; height: number }> = {}
+  // 模拟“未下载权重”：首次选用时由 sam.encode 补齐（对齐桥端自动下载口径）
+  private samDownloaded = new Set<string>(['Sam2 (balanced)', 'Sam2.1-S (精度+)'])
+  private annoBatchTimer: number | null = null
+  private annoBatchJobId = ''
   private batchRunning = false
   private batchTimer: number | null = null
   private reviewRunning = false
@@ -292,7 +307,7 @@ export class MockState {
     switch (cmd as CommandName) {
       case 'system.bootstrap':
         return {
-          lang: this.lang, theme: this.theme, version: '0.8.9-mock', host: 'dev' as const,
+          lang: this.lang, theme: this.theme, version: '0.8.10-mock', host: 'dev' as const,
           app_root: 'E:/demo', engine_python: 'E:/demo/venv-engine/Scripts/python.exe',
           engine_ready: true, platform: 'win32', commands: [...COMMAND_NAMES],
         }
@@ -743,21 +758,36 @@ export class MockState {
         const planned = 12
         const runDir = `${proj.model_dir}/20261208_100000_${proj.model_name || 'resnet18'}`
         this.trainState = { name, runDir, epoch: 0, planned, history: [] }
-        this.trainTimer = window.setInterval(() => {
-          const st = this.trainState
-          if (!st) return
-          st.epoch += 1
-          const logs = {
-            train_loss: Math.max(0.02, 2.2 / (1 + st.epoch * 0.55)),
-            val_loss: Math.max(0.05, 1.8 / (1 + st.epoch * 0.5)),
-            map50: Math.min(0.97, Math.round((0.35 + st.epoch * 0.06) * 10000) / 10000),
-            recall: Math.min(0.95, Math.round((0.25 + st.epoch * 0.05) * 10000) / 10000),
-          }
-          st.history.push({ epoch: st.epoch, ...logs })
-          emit('training.status', { text: '', frac: st.epoch / st.planned })
-          emit('training.epoch', { epoch: st.epoch, logs })
-          if (st.epoch >= st.planned) this.finishTraining('done', emit)
-        }, 260)
+        // 开发态模拟「未下载权重先下载再训练」：下载阶段 status.frac 到 100%
+        // 后暂停，再发轮次事件——用于验证进度条不把下载进度当训练进度。
+        const simulateDownload = new URLSearchParams(window.location.search)
+          .get('mockTrainDownload') === '1'
+        const startTraining = () => {
+          this.trainTimer = window.setInterval(() => {
+            const st = this.trainState
+            if (!st) return
+            st.epoch += 1
+            const logs = {
+              train_loss: Math.max(0.02, 2.2 / (1 + st.epoch * 0.55)),
+              val_loss: Math.max(0.05, 1.8 / (1 + st.epoch * 0.5)),
+              map50: Math.min(0.97, Math.round((0.35 + st.epoch * 0.06) * 10000) / 10000),
+              recall: Math.min(0.95, Math.round((0.25 + st.epoch * 0.05) * 10000) / 10000),
+            }
+            st.history.push({ epoch: st.epoch, ...logs })
+            emit('training.status', { text: '', frac: st.epoch / st.planned })
+            emit('training.epoch', { epoch: st.epoch, logs })
+            if (st.epoch >= st.planned) this.finishTraining('done', emit)
+          }, 260)
+        }
+        if (simulateDownload) {
+          emit('training.status', { text: '正在下载预训练权重', frac: 0.4 })
+          window.setTimeout(
+            () => emit('training.status', { text: '正在下载预训练权重', frac: 1 }),
+            200)
+          window.setTimeout(startTraining, 1200)
+        } else {
+          startTraining()
+        }
         return { name, run_dir: runDir, pid: 4321 }
       }
       case 'training.stop': {
@@ -1045,9 +1075,231 @@ export class MockState {
       }
       case 'system.reveal_path':
         return { opened: true }
+      case 'annot.list': {
+        const root = String(args.root ?? '') || MOCK_IMAGE_ROOT
+        const files = this.images.map((f, i) => {
+          const shapes = this.annotShapes[f.path] ?? (i % 6 === 0 ? this.seedAnnotShapes(f.path) : [])
+          return {
+            path: f.path,
+            name: f.name,
+            rel: `${f.rel_dir ? `${f.rel_dir}/` : ''}${f.name}`,
+            labeled: shapes.length > 0,
+            ok: /\/OK\//i.test(f.path) || i % 13 === 0,
+          }
+        })
+        files.push({
+          path: MOCK_ANNOT_4K,
+          name: MOCK_ANNOT_4K.split('/').pop() ?? 'perf_4k.png',
+          rel: MOCK_ANNOT_4K.split('/').pop() ?? 'perf_4k.png',
+          labeled: (this.annotShapes[MOCK_ANNOT_4K] ?? []).length > 0,
+          ok: false,
+        })
+        return { root, files, classes: this.annotClasses }
+      }
+      case 'annot.open': {
+        const path = String(args.path ?? '')
+        if (!path) throw new MockFail('bad_args', '缺少图片路径')
+        const idx = this.images.findIndex((f) => f.path === path)
+        if (this.annotShapes[path] === undefined && idx >= 0 && idx % 6 === 0) {
+          this.annotShapes[path] = this.seedAnnotShapes(path)
+        }
+        const src = renderMockImage(path, 0, 90)
+        const shapes = this.annotShapes[path] ?? []
+        const shapeLabels = shapes.map((s) => String((s as { label?: unknown }).label ?? '')).filter(Boolean)
+        return {
+          path,
+          width: src.orig_width,
+          height: src.orig_height,
+          data_url: src.data_url,
+          shapes,
+          flags: {},
+          other_data: {},
+          classes: Array.from(new Set([...this.annotClasses, ...shapeLabels])).sort(),
+          labeled: shapes.length > 0,
+          corrupt: false,
+        }
+      }
+      case 'annot.save': {
+        const path = String(args.path ?? '')
+        const shapes = args.shapes
+        if (!path || !Array.isArray(shapes)) throw new MockFail('bad_args', '缺少图片路径或形状列表')
+        const list = shapes as Record<string, unknown>[]
+        this.annotShapes[path] = list
+        const labels = list
+          .map((s) => String(s && s.label != null ? s.label : '')).filter(Boolean)
+        const extra = Array.isArray(args.classes) ? args.classes.map(String) : []
+        this.annotClasses = Array.from(new Set([...this.annotClasses, ...extra, ...labels])).sort()
+        // 空标注保存语义与后端一致：删除 sidecar（内存态即清空），该图回到未标注
+        const deleted = list.length === 0
+        const bytes = deleted ? 0 : JSON.stringify(list).length
+        const mtime = deleted ? 0 : Math.floor(Date.now() / 1000)
+        emit('annot.saved', { path, mtime, labeled: !deleted })
+        return { ok: true, bytes, mtime, classes: this.annotClasses, deleted, labeled: !deleted }
+      }
+      case 'annot.classes': {
+        if (Array.isArray(args.classes)) {
+          this.annotClasses = Array.from(new Set(args.classes.map(String).filter(Boolean))).sort()
+          return { ok: true, classes: this.annotClasses }
+        }
+        return { ok: true, classes: this.annotClasses }
+      }
+      case 'annot.archive': {
+        const path = String(args.path ?? '')
+        const label = String(args.label ?? '').trim()
+        const root = String(args.root ?? '') || MOCK_IMAGE_ROOT
+        if (!path || !label) throw new MockFail('bad_args', '缺少图片路径或类别名')
+        if (/[\\/]/.test(label) || label === '.' || label === '..') {
+          throw new MockFail('bad_args', '类别名不能包含路径分隔符')
+        }
+        const name = path.split('/').pop() ?? path
+        const dst = `${root}/${label}/${name}`
+        if (this.annotShapes[path] !== undefined) {
+          this.annotShapes[dst] = this.annotShapes[path]
+          delete this.annotShapes[path]
+        }
+        return { ok: true, moved: true, path: dst }
+      }
+      case 'annot.ok_dir': {
+        const path = String(args.path ?? '')
+        if (!path) throw new MockFail('bad_args', '缺少图片路径')
+        const dir = path.split('/').slice(0, -2).join('/') || MOCK_IMAGE_ROOT
+        return { ok: true, renamed: true, dir: `${dir}/OK` }
+      }
+      case 'annot.prefs_get':
+        return { prefs: this.annotPrefs }
+      case 'annot.prefs_set': {
+        const patch = args.prefs
+        if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+          throw new MockFail('bad_args', '偏好设置格式不合法')
+        }
+        this.annotPrefs = { ...this.annotPrefs, ...(patch as Record<string, unknown>) }
+        return { prefs: this.annotPrefs }
+      }
+      case 'annot.smart_single': {
+        const path = String(args.path ?? '')
+        const weights = String(args.weights ?? '')
+        if (!path || !weights) throw new MockFail('bad_args', '缺少图片路径或权重')
+        const objs = objectsFor(path).slice(0, 2)
+        const shapes = objs.map((o) => ({
+          label: this.annotClasses[o.cls % this.annotClasses.length] ?? this.annotClasses[0],
+          shape_type: 'rectangle',
+          points: [
+            [Math.round(o.cx - o.w / 2), Math.round(o.cy - o.h / 2)],
+            [Math.round(o.cx + o.w / 2), Math.round(o.cy + o.h / 2)],
+          ],
+          group_id: null,
+          flags: {},
+          description: null,
+          score: Math.round(o.score * 10000) / 10000,
+        }))
+        return { shapes, count: shapes.length, task: 'detection' }
+      }
+      case 'sam.models': {
+        emit('sam.backend_changed', { backend: 'worker' })
+        const defs = [
+          { name: 'Sam2 (balanced)', title: 'SAM2.1-T 均衡（默认）' },
+          { name: 'Sam2.1-S (精度+)', title: 'SAM2.1-S 精度更高' },
+          { name: 'MobileSAM (轻量)', title: 'MobileSAM 轻量' },
+        ]
+        return {
+          backend: 'worker',
+          models: defs.map((m) => ({
+            ...m,
+            available: this.samDownloaded.has(m.name),
+            message: this.samDownloaded.has(m.name) ? '' : '缺少权重文件（首次使用时自动下载）',
+          })),
+        }
+      }
+      case 'sam.params': {
+        for (const key of ['mask_threshold', 'pick', 'device', 'half']) {
+          if (args[key] !== undefined) this.samParamState[key] = args[key]
+        }
+        return { params: { ...this.samParamState } }
+      }
+      case 'sam.encode': {
+        const path = String(args.path ?? '')
+        if (!path) throw new MockFail('bad_args', '缺少图片路径')
+        const model = String(args.model ?? '') || 'Sam2 (balanced)'
+        if (!this.samDownloaded.has(model)) {
+          emit('sam.progress', { model, frac: 0.35 })
+          await sleep(300)
+          emit('sam.progress', { model, frac: 1 })
+          await sleep(150)
+          this.samDownloaded.add(model)
+        }
+        const token = `mock-${path.split('/').pop() ?? 'img'}-${Date.now().toString(36)}`
+        this.samTokens[token] = { model, width: 1600, height: 1200 }
+        emit('sam.ready', { model, backend: 'worker' })
+        return { token, model, width: 1600, height: 1200 }
+      }
+      case 'sam.decode': {
+        const token = String(args.token ?? '')
+        if (!token || !this.samTokens[token]) throw new MockFail('bad_args', 'SAM 会话不可用')
+        const pts = Array.isArray(args.points) ? args.points as number[][] : []
+        const labs = Array.isArray(args.labels) ? args.labels as number[] : []
+        const positives = pts.filter((_, i) => labs[i] !== 0)
+        const pool = positives.length ? positives : pts
+        const px = pool.length ? Number(pool[0][0]) : 400
+        const py = pool.length ? Number(pool[0][1]) : 300
+        const x1 = Math.max(0, Math.round(px - 80))
+        const y1 = Math.max(0, Math.round(py - 60))
+        const x2 = Math.round(px + 80)
+        const y2 = Math.round(py + 60)
+        const polygon = [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]
+        return {
+          mask_png_b64: null,
+          bbox: [x1, y1, x2, y2],
+          score: 0.93,
+          polygon,
+          polygons: [polygon],
+        }
+      }
+      case 'anno.batch_start': {
+        const folder = String(args.folder ?? '')
+        const weights = String(args.weights ?? '')
+        if (!folder || !weights) throw new MockFail('bad_args', '缺少目录或权重')
+        if (this.annoBatchTimer !== null) throw new MockFail('busy', '批量预标注正在进行中')
+        const jobId = `mock-batch-${Date.now().toString(36)}`
+        this.annoBatchJobId = jobId
+        const total = 6
+        let done = 0
+        this.annoBatchTimer = window.setInterval(() => {
+          done += 1
+          emit('anno.progress', { job_id: jobId, done, total, name: `IMG_${done}.jpg` })
+          if (done >= total) {
+            if (this.annoBatchTimer !== null) window.clearInterval(this.annoBatchTimer)
+            this.annoBatchTimer = null
+            emit('anno.done', { job_id: jobId,
+              result: { total, annotated: total, skipped: 0, failed: 0, cancelled: false } })
+          }
+        }, 200)
+        return { job_id: jobId }
+      }
+      case 'anno.batch_cancel': {
+        if (this.annoBatchTimer === null) return { cancelled: false }
+        window.clearInterval(this.annoBatchTimer)
+        this.annoBatchTimer = null
+        emit('anno.cancelled', { job_id: this.annoBatchJobId })
+        return { cancelled: true }
+      }
       default:
         throw new MockFail('unknown_command', `未知命令：${cmd}`)
     }
+  }
+
+  private seedAnnotShapes(path: string): Record<string, unknown>[] {
+    const objs = objectsFor(path).slice(0, 2)
+    return objs.map((o) => ({
+      label: this.annotClasses[o.cls % this.annotClasses.length] ?? this.annotClasses[0],
+      shape_type: 'rectangle',
+      points: [
+        [Math.round(o.cx - o.w / 2), Math.round(o.cy - o.h / 2)],
+        [Math.round(o.cx + o.w / 2), Math.round(o.cy + o.h / 2)],
+      ],
+      group_id: null,
+      flags: {},
+      description: null,
+    }))
   }
 
   private scope(args: Args): 'evaluated' | 'unjudged' {

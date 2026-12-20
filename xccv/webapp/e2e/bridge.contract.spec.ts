@@ -29,6 +29,7 @@ async function loadLocales(): Promise<Record<string, Record<string, unknown>>> {
     'zh.training': JSON.parse(readFileSync(join(WEBAPP, 'locales/zh/training.json'), 'utf8')),
     'zh.workbench': JSON.parse(readFileSync(join(WEBAPP, 'locales/zh/workbench.json'), 'utf8')),
     'zh.flow': JSON.parse(readFileSync(join(WEBAPP, 'locales/zh/flow.json'), 'utf8')),
+    'zh.annotate': JSON.parse(readFileSync(join(WEBAPP, 'locales/zh/annotate.json'), 'utf8')),
     'en.common': JSON.parse(readFileSync(join(WEBAPP, 'locales/en/common.json'), 'utf8')),
     'en.deploy': JSON.parse(readFileSync(join(WEBAPP, 'locales/en/deploy.json'), 'utf8')),
     'en.grid': JSON.parse(readFileSync(join(WEBAPP, 'locales/en/grid.json'), 'utf8')),
@@ -37,6 +38,7 @@ async function loadLocales(): Promise<Record<string, Record<string, unknown>>> {
     'en.training': JSON.parse(readFileSync(join(WEBAPP, 'locales/en/training.json'), 'utf8')),
     'en.workbench': JSON.parse(readFileSync(join(WEBAPP, 'locales/en/workbench.json'), 'utf8')),
     'en.flow': JSON.parse(readFileSync(join(WEBAPP, 'locales/en/flow.json'), 'utf8')),
+    'en.annotate': JSON.parse(readFileSync(join(WEBAPP, 'locales/en/annotate.json'), 'utf8')),
   }
 }
 
@@ -51,7 +53,7 @@ test('前后端契约快照一致', () => {
 
 test('中英文资源键一一对应且英文无中文残留', async () => {
   const res = await loadLocales()
-  for (const ns of ['common', 'deploy', 'grid', 'modeltools', 'testing', 'training', 'workbench', 'flow']) {
+  for (const ns of ['common', 'deploy', 'grid', 'modeltools', 'testing', 'training', 'workbench', 'flow', 'annotate']) {
     const zh = res[`zh.${ns}`]
     const en = res[`en.${ns}`]
     expect(flatKeys(en).sort(), `${ns} 中英键不一致`).toEqual(flatKeys(zh).sort())
@@ -88,6 +90,7 @@ test('源码中的文案键都在资源表里', async () => {
       : /pages[\\/]grid/.test(file) ? 'grid'
       : /pages[\\/]workbench/.test(file) ? 'workbench'
       : /pages[\\/]flow/.test(file) ? 'flow'
+      : /pages[\\/]annotate/.test(file) ? 'annotate'
       : 'common'
     for (const m of text.matchAll(/\bt\(\s*'([^'`$]+)'/g)) {
       const raw = m[1]

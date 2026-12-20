@@ -228,9 +228,14 @@ export default function TrainView() {
     const b = batchLine
     frac = b ? Math.min(1, ((Math.max(1, b.epoch) - 1) + (b.total ? b.batch / b.total : 1)) / 3) : 0
   } else if (isLiveSelected) {
-    frac = lastStatus.frac !== null && lastStatus.frac >= 0
-      ? lastStatus.frac
-      : planned > 0 ? Math.min(1, doneEpochs / planned) : 0
+    // 对齐 Qt history_view._update_overall_progress：权重下载/阶段消息
+    // 的 status.frac 只用于阶段提示文本，不写进度条；进度只由轮次/批次决定。
+    const b = batchLine
+    const byEpoch = planned > 0 ? doneEpochs / planned : 0
+    const byBatch = b && planned > 0
+      ? ((Math.max(1, b.epoch) - 1) + (b.total ? b.batch / b.total : 1)) / planned
+      : 0
+    frac = Math.min(1, Math.max(byEpoch, byBatch))
   } else if (selectedRec) {
     frac = isFreeSelected
       ? (selectedRec.status === 'running' ? 0 : 1)
@@ -444,7 +449,12 @@ export default function TrainView() {
             <div className="progress-track"><div className="progress-chunk" style={{ width: `${percent}%` }} /></div>
             <span className="progress-text">{percent}%  {progressText}</span>
           </div>
-          {isLiveSelected && lastStatus.text && <div className="panel-hint">{lastStatus.text}</div>}
+          {isLiveSelected && lastStatus.text && (
+            <div className="panel-hint" data-testid="training-phase-status">
+              {lastStatus.text}{lastStatus.frac !== null && lastStatus.frac >= 0
+                ? ` ${Math.round(Math.max(0, Math.min(1, lastStatus.frac)) * 100)}%` : ''}
+            </div>
+          )}
           {/* 停止反馈（Qt train_page.py：正在停止，当前轮结束后保存最优权重），
               结束后由完成/失败/已停止文案接管 */}
           {isLiveSelected && stopping && (

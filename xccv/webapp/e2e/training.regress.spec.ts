@@ -131,3 +131,26 @@ test('图表缩窗自适应：视口收缩后画布宽度跟随缩小', async ({
     timeout: 8000,
   }).toBeLessThan(before - 150)
 })
+
+test('权重下载进度到 100% 后不占用训练进度条：阶段提示单独显示并在轮次开始后清除', async ({ page }) => {
+  await page.goto('/?bridge=mock&route=training&mockTrainDownload=1')
+  await expect(page.getByTestId('project-card').first()).toBeVisible()
+  await page.getByTestId('project-card').first().click()
+  await expect(page.getByTestId('project-view')).toBeVisible()
+  await page.getByTestId('training-start').click()
+  await page.locator('.seg-btn', { hasText: '训练可视化' }).click()
+  await expect(page.getByTestId('train-progress')).toBeVisible()
+  const readPercent = async () => {
+    const text = await page.getByTestId('train-progress').locator('.progress-text').innerText()
+    return Number((text.match(/(\d+)%/) ?? [])[1] ?? 'NaN')
+  }
+  const phase = page.getByTestId('training-phase-status')
+  // 下载阶段：阶段提示带百分比，但进度条不能被 status.frac 拉到 100%
+  await expect(phase).toContainText('正在下载预训练权重')
+  await expect(phase).toContainText('100%')
+  expect(await readPercent()).toBeLessThan(100)
+  // 轮次开始：提示按 Qt _clear_phase_status 清除，进度由轮次/批次接管
+  await expect(phase).toBeHidden({ timeout: 6000 })
+  await expect.poll(readPercent, { timeout: 6000 }).toBeGreaterThan(0)
+  expect(await readPercent()).toBeLessThan(100)
+})

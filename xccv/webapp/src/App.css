@@ -10,6 +10,18 @@
 
 * {
   box-sizing: border-box;
+  /* 桌面端应用：双击/拖动不应选中界面文字（对齐 Qt 原生控件行为）。
+     输入类元素在下方单独恢复可选中，保留编辑与复制粘贴能力。 */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* 输入框/可编辑区保留文字选中，否则无法编辑、复制粘贴 */
+input,
+textarea,
+[contenteditable="true"] {
+  -webkit-user-select: text !important;
+  user-select: text !important;
 }
 
 html,

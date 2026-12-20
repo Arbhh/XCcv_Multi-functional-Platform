@@ -205,14 +205,16 @@ export const useTrainingStore = create<TrainingStore>()((set, get) => ({
   applyEpoch: (e) => {
     const epochs = get().epochs
     const last = epochs[epochs.length - 1]
+    // Qt _on_epoch：轮次开始后清掉下载/阶段提示（进度条只由轮次/批次驱动）
     set({ epochs: last && last.epoch === e.epoch
       ? [...epochs.slice(0, -1), e]
-      : [...epochs, e] })
+      : [...epochs, e],
+    lastStatus: { text: '', frac: null } })
   },
 
   applyStatus: (s) => set({ lastStatus: s }),
 
-  applyBatch: (b) => set({ batchLine: b }),
+  applyBatch: (b) => set({ batchLine: b, lastStatus: { text: '', frac: null } }),
 
   finishDone: (name, runDir) => {
     set({ running: false, stopping: false, runDir, runName: name, batchLine: null })

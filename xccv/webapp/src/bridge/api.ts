@@ -6,6 +6,10 @@ import type {
   TrainingState, VerdictsResult, VerdictStatus, CompareReply, CompareRecord,
   CustomOpDef, FlowBatchDone, FlowBatchState, FlowFileInfo, FlowImageList, FlowNodeLibrary,
   FlowPreviewResult, FlowRunResult, FlowStepInput,
+  AnnotArchiveResult, AnnotClassesResult, AnnotListResult, AnnotOkDirResult,
+  AnnotOpenResult, AnnotPrefsResult, AnnotSaveResult, AnnotShape,
+  AnnotSmartSingleResult, AnnoBatchResult, AnnoBatchStartResult,
+  SamDecodeResult, SamEncodeResult, SamModelsResult, SamParams, SamParamsResult,
 } from './contracts'
 export type { VerdictsResult, VerdictStatus, CompareReply, CompareRecord }
 import type { CommandName, EventName } from './commands'
@@ -233,6 +237,58 @@ export const flowApi = {
 /** 工作台页与流程页共用同一命令族（别名语义分组） */
 export const workbenchApi = flowApi
 
+/** 标注平台（annot.* 文件层 / sam.* 智能辅助 / anno.* 批量预标注） */
+export const annotateApi = {
+  list: (root: string) => call<AnnotListResult>('annot.list', { root }),
+  open: (root: string, path: string) => call<AnnotOpenResult>('annot.open', { root, path }),
+  save: (root: string, path: string, shapes: AnnotShape[], classes?: string[],
+         flags?: Record<string, unknown>, otherData?: Record<string, unknown>) =>
+    call<AnnotSaveResult>('annot.save', {
+      root, path, shapes,
+      ...(classes ? { classes } : {}),
+      ...(flags ? { flags } : {}),
+      ...(otherData ? { other_data: otherData } : {}),
+    }),
+  classes: (root: string, classes?: string[]) =>
+    call<AnnotClassesResult>('annot.classes',
+      { root, ...(classes !== undefined ? { classes } : {}) }),
+  archive: (root: string, path: string, label: string) =>
+    call<AnnotArchiveResult>('annot.archive', { root, path, label }),
+  okDir: (root: string, path: string) =>
+    call<AnnotOkDirResult>('annot.ok_dir', { root, path }),
+  prefsGet: () => call<AnnotPrefsResult>('annot.prefs_get'),
+  prefsSet: (prefs: Record<string, unknown>) =>
+    call<AnnotPrefsResult>('annot.prefs_set', { prefs }),
+  smartSingle: (args: { path: string; weights: string; conf?: number;
+    iou?: number; device?: string }) =>
+    call<AnnotSmartSingleResult>('annot.smart_single', { ...args }, 630_000),
+  samModels: () => call<SamModelsResult>('sam.models'),
+  samParams: (params?: Partial<SamParams>) =>
+    call<SamParamsResult>('sam.params', { ...(params ?? {}) }),
+  samEncode: (path: string, model?: string) =>
+    call<SamEncodeResult>('sam.encode', { path, ...(model ? { model } : {}) }, 1_200_000),
+  samDecode: (args: { token: string; points: number[][]; labels: number[];
+    multimask?: boolean; maxPoints?: number; tolerance?: number; largestOnly?: boolean }) => {
+    const { maxPoints, tolerance, largestOnly, ...rest } = args
+    return call<SamDecodeResult>('sam.decode', {
+      ...rest,
+      ...(maxPoints !== undefined ? { max_points: maxPoints } : {}),
+      ...(tolerance !== undefined ? { tolerance } : {}),
+      ...(largestOnly !== undefined ? { largest_only: largestOnly } : {}),
+    }, 630_000)
+  },
+  batchStart: (args: { folder: string; weights: string; conf?: number; iou?: number;
+    device?: string; skipExisting?: boolean; epsRatio?: number }) => {
+    const { skipExisting, epsRatio, ...rest } = args
+    return call<AnnoBatchStartResult>('anno.batch_start', {
+      ...rest,
+      ...(skipExisting !== undefined ? { skip_existing: skipExisting } : {}),
+      ...(epsRatio !== undefined ? { eps_ratio: epsRatio } : {}),
+    })
+  },
+  batchCancel: () => call<{ cancelled: boolean }>('anno.batch_cancel'),
+}
+
 export type { TrainingState, TrainingHistory, TrainEpochLogs, ModelSpec, DeployStatus, DeployModels, ToolsState, GridResult, CompareData, DatasetHealth, DevOptions }
 
 export interface BatchStartArgs {
@@ -342,6 +398,15 @@ export interface EventPayloads {
   'flow.batch_progress': { done: number; total: number; name: string }
   'flow.batch_done': FlowBatchDone
   'flow.batch_failed': { message: string }
+  'annot.saved': { path: string; mtime: number; labeled?: boolean }
+  'annot.open_dir': { root: string }
+  'sam.ready': { model: string; backend: string }
+  'sam.backend_changed': { backend: string }
+  'sam.progress': { model: string; frac: number | null }
+  'anno.progress': { job_id?: string; done: number; total: number; name: string }
+  'anno.done': { job_id?: string; result: AnnoBatchResult }
+  'anno.failed': { job_id?: string; message: string }
+  'anno.cancelled': { job_id?: string }
 }
 
 export function onEvent<E extends EventName>(

@@ -14,6 +14,21 @@ export const COMMAND_SNAPSHOT = snapshot as CommandSpec[]
 
 /** 前端使用的命令名全集（新增命令须同步两侧并重新生成快照） */
 export const COMMAND_NAMES = [
+  'annot.archive',
+  'annot.classes',
+  'annot.list',
+  'annot.ok_dir',
+  'annot.open',
+  'annot.prefs_get',
+  'annot.prefs_set',
+  'annot.save',
+  'annot.smart_single',
+  'anno.batch_cancel',
+  'anno.batch_start',
+  'sam.decode',
+  'sam.encode',
+  'sam.models',
+  'sam.params',
   'image.load',
   'augment.preview',
   'dataset.stats',
@@ -144,6 +159,15 @@ export const EVENT_NAMES = [
   'flow.batch_progress',
   'flow.batch_done',
   'flow.batch_failed',
+  'annot.saved',
+  'annot.open_dir',
+  'sam.ready',
+  'sam.backend_changed',
+  'sam.progress',
+  'anno.progress',
+  'anno.done',
+  'anno.failed',
+  'anno.cancelled',
 ] as const
 
 export type EventName = (typeof EVENT_NAMES)[number]
