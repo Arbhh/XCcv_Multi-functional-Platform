@@ -1,0 +1,304 @@
+{
+  "tree": {
+    "title": "Dataset",
+    "count": "{{labeled}}/{{total}}",
+    "searchPlaceholder": "Search files…",
+    "filterAll": "All",
+    "filterLabeled": "Labeled",
+    "filterUnlabeled": "Unlabeled",
+    "okBadge": "OK",
+    "collapse": "Collapse file tree",
+    "expand": "Expand file tree",
+    "pickDir": "Choose dataset folder",
+    "refresh": "Refresh",
+    "emptyRoot": "Choose a dataset folder to start annotating",
+    "emptyList": "No matching images",
+    "labeled": "Labeled",
+    "unlabeled": "Unlabeled",
+    "totalInfo": "{{total}} images · {{labeled}} labeled",
+    "ctxExpand": "Expand all folders",
+    "ctxCollapse": "Collapse all"
+  },
+  "toolbar": {
+    "group": "Annotation toolbar",
+    "select": "Select",
+    "rect": "Rectangle",
+    "polygon": "Polygon",
+    "point": "Point",
+    "circle": "Circle",
+    "line": "Line",
+    "brush": "Brush",
+    "ai": "Smart polygon",
+    "fit": "Fit window",
+    "fitWidth": "Fit width",
+    "actual": "Actual size"
+  },
+  "status": {
+    "resolution": "Size",
+    "zoom": "Zoom",
+    "coords": "Cursor",
+    "rgb": "RGB",
+    "tool": "Tool",
+    "noImage": "No image",
+    "ready": "Ready",
+    "unsaved": "Unsaved",
+    "saved": "Saved"
+  },
+  "canvas": {
+    "emptyTitle": "Select an image on the left to annotate"
+  },
+  "console": {
+    "title": "Analysis console",
+    "addCard": "Add card",
+    "addTitle": "Add card",
+    "noMore": "All cards are shown",
+    "fold": "Fold",
+    "unfold": "Unfold",
+    "remove": "Close card",
+    "empty": "No cards"
+  },
+  "picker": {
+    "title": "Choose label",
+    "searchPlaceholder": "Search or create a label…",
+    "create": "Create “{{name}}”",
+    "empty": "Type a name to create a label"
+  },
+  "guard": {
+    "title": "Unsaved annotations",
+    "text": "This image has unsaved changes; switching will discard them.",
+    "save": "Save and switch",
+    "discard": "Discard and switch",
+    "cancel": "Cancel"
+  },
+  "settings": {
+    "title": "Annotator settings",
+    "open": "Settings",
+    "tabBindings": "Key bindings",
+    "tabAi": "AI annotation",
+    "pressKey": "Press a key…",
+    "unbound": "Unbound",
+    "bindingConflict": "{{key}} is already used by \"{{action}}\"",
+    "resetBindings": "Reset bindings",
+    "bindingsHint": "Click a binding, then press the new key combination; Esc cancels",
+    "group": {
+      "tool": "Tools",
+      "file": "File and navigation",
+      "edit": "Edit",
+      "view": "View",
+      "ai": "Smart annotation"
+    },
+    "ai": {
+      "modelSection": "Model and inference",
+      "model": "SAM model",
+      "autoModel": "Auto (default)",
+      "notDownloaded": "not downloaded, downloads on first use",
+      "backend": "Inference backend: {{backend}}",
+      "device": "Device",
+      "deviceAuto": "Auto (GPU first)",
+      "deviceCuda": "GPU",
+      "deviceCpu": "CPU",
+      "half": "GPU half precision (faster)",
+      "pick": "Candidate pick",
+      "pickAuto": "Auto",
+      "pickAnchor": "Small target first",
+      "pickScore": "Highest score",
+      "threshold": "Mask threshold",
+      "thresholdHint": "Higher tightens the boundary, lower loosens it (default 0)",
+      "contourSection": "Contour and preview",
+      "maxPoints": "Max polygon vertices",
+      "tolerance": "Contour simplify tolerance",
+      "largestOnly": "Keep largest component only",
+      "hover": "Live hover preview",
+      "hoverMs": "Hover refresh interval",
+      "weightsSection": "Single-image smart annotation",
+      "weightsNone": "No weights selected",
+      "pickWeights": "Choose weights…",
+      "reviewSection": "AI review",
+      "reviewConf": "Review confidence",
+      "resetAi": "Restore defaults",
+      "save": "Save and apply"
+    }
+  },
+  "bindings": {
+    "tool": {
+      "select": "Select tool",
+      "rect": "Rectangle tool",
+      "polygon": "Polygon tool",
+      "circle": "Circle tool",
+      "line": "Line tool",
+      "point": "Point tool",
+      "brush": "Brush tool",
+      "ai": "Smart polygon tool"
+    },
+    "file": {
+      "prev": "Previous image",
+      "next": "Next image",
+      "copyPrev": "Copy labels to previous",
+      "copyNext": "Copy labels to next",
+      "pickRoot": "Choose dataset folder"
+    },
+    "edit": {
+      "undo": "Undo",
+      "redo": "Redo",
+      "save": "Save annotations",
+      "delete": "Delete selected",
+      "copy": "Copy shapes",
+      "paste": "Paste shapes",
+      "duplicate": "Duplicate selection",
+      "label": "Edit label"
+    },
+    "canvas": {
+      "removePoint": "Remove vertex",
+      "insertEdgePoint": "Insert vertex on edge"
+    },
+    "view": {
+      "fit": "Fit window",
+      "fitWidth": "Fit width",
+      "actual": "Actual size",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "toggleVisibility": "Toggle annotations",
+      "toggleZoomMode": "Toggle keep zoom"
+    },
+    "ai": {
+      "single": "Smart-annotate current image",
+      "finish": "Finish smart polygon"
+    }
+  },
+  "ai": {
+    "hint": "Left click adds · Alt+Left excludes · Right click undoes · Double click/Ctrl+Left/Enter finishes",
+    "anchors": "Prompts {{n}}",
+    "confirm": "Confirm",
+    "cancel": "Discard",
+    "banner": {
+      "encoding": "Loading AI model ({{model}})…",
+      "downloading": "Downloading AI model weights ({{model}}){{pct}}",
+      "extracting": "Finishing extraction…",
+      "failed": "Failed to initialize AI model: {{err}}",
+      "decodeFailed": "AI extraction failed: {{err}}",
+      "empty": "No target extracted: adjust the prompt points and retry"
+    }
+  },
+  "notice": {
+    "smartNoImage": "Smart annotation: open an image first",
+    "smartRunning": "Smart annotation running…",
+    "smartDone": "Smart annotation finished: {{count}} targets added",
+    "smartNone": "Smart annotation found no targets",
+    "smartFailed": "Smart annotation failed: {{err}}",
+    "settingsSaved": "Settings applied",
+    "corrupt": "The annotation file was corrupt; the original was backed up as .corrupt and you can re-annotate."
+  },
+  "batch": {
+    "title": "Batch pre-annotation",
+    "weightsNone": "No weights selected",
+    "pickWeights": "Choose weights…",
+    "skipExisting": "Skip annotated images",
+    "scopeHint": "Runs batch inference on the images at the first level of the dataset folder and writes annotations (subfolders excluded); you can cancel any time while running.",
+    "start": "Start",
+    "cancel": "Cancel",
+    "running": "Batch pre-annotating {{done}}/{{total}}: {{name}}",
+    "done": "Batch pre-annotation finished: {{total}} images, {{annotated}} annotated, {{skipped}} skipped, {{failed}} failed",
+    "cancelled": "Batch pre-annotation cancelled",
+    "failed": "Batch pre-annotation failed: {{err}}",
+    "noRoot": "Choose a dataset folder first",
+    "noWeights": "Choose a weights file first"
+  },
+  "review": {
+    "title": "AI review · suspected missed labels",
+    "intro": "Detections that do not overlap any existing annotation (within the IoU threshold) are suspected missed labels. Check the true misses to accept them as annotations; leave false detections unchecked.",
+    "class": "Class",
+    "conf": "Score",
+    "pos": "Position",
+    "accept": "Accept checked as annotations",
+    "discard": "Discard",
+    "none": "No suspected misses: every detection overlaps an existing annotation, or the model found nothing.",
+    "noImage": "AI review: open an image first",
+    "failed": "AI review failed: {{err}}",
+    "accepted": "Accepted {{n}} suspected misses as annotations (review before saving)"
+  },
+  "card": {
+    "display": {
+      "title": "Display",
+      "labels": "Show labels",
+      "fill": "Fill shapes",
+      "grayscale": "Grayscale",
+      "brightness": "Brightness",
+      "contrast": "Contrast",
+      "zoomMode": "On image open",
+      "zoomFit": "Fit window",
+      "zoomActual": "Actual size",
+      "zoomKeepPrev": "Keep current zoom"
+    },
+    "fileops": {
+      "title": "File operations",
+      "save": "Save annotations",
+      "pickDir": "Choose dataset folder",
+      "refresh": "Refresh list",
+      "saved": "Saved {{bytes}} bytes",
+      "saveFailed": "Save failed: {{err}}",
+      "saveEmpty": "Nothing to save",
+      "batch": "Batch pre-annotate",
+      "review": "AI review"
+    },
+    "labels": {
+      "title": "Label list",
+      "addPlaceholder": "New class…",
+      "add": "Add",
+      "empty": "No classes defined",
+      "active": "Default class",
+      "rename": "Rename",
+      "remove": "Delete",
+      "renamePlaceholder": "New name",
+      "removeConfirm": "Deleting class \"{{name}}\" also removes its shapes on the current image. You can undo. Delete anyway?"
+    },
+    "stats": {
+      "title": "Statistics",
+      "images": "Images",
+      "labeled": "Labeled",
+      "shapes": "Shapes",
+      "classCount": "Classes",
+      "byClass": "Shapes per class",
+      "none": "None"
+    },
+    "annotations": {
+      "title": "Annotations",
+      "empty": "No annotations on this image",
+      "delete": "Delete",
+      "show": "Show annotation",
+      "hide": "Hide annotation",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "typeRect": "Rect",
+      "typePolygon": "Polygon",
+      "typeCircle": "Circle",
+      "typeLine": "Line",
+      "typeLinestrip": "Line strip",
+      "typePoint": "Point",
+      "typeMask": "Mask",
+      "typeOther": "Shape"
+    },
+    "classfilter": {
+      "title": "Class filter",
+      "all": "All classes"
+    },
+    "settings": {
+      "title": "Annotation settings",
+      "defaultLabel": "Default label",
+      "noLabel": "None",
+      "autoSave": "Auto-save when switching images"
+    }
+  },
+  "error": {
+    "loadFailed": "Failed to load dataset: {{err}}",
+    "openFailed": "Failed to open image: {{err}}"
+  },
+  "toast": {
+    "classAdded": "Class added: {{name}}",
+    "classExists": "Class already exists",
+    "classRenamed": "Class renamed: {{from}} → {{to}}",
+    "classRemoved": "Class deleted: {{name}}",
+    "okDirDone": "Marked as OK folder: {{dir}}",
+    "archived": "Archived to: {{path}}",
+    "archiveFailed": "Archive failed: {{err}}"
+  }
+}

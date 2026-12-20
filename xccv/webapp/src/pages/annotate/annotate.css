@@ -1,0 +1,1460 @@
+/*
+ * 标注平台样式：三栏（左可收缩数据集树 / 中画布 / 右卡片控制台）。
+ * 颜色只认 tokens.css 的 var(--xc-*)；字号下限 15px；Chromium 83 纪律：
+ * 不用 flex gap / inset 简写 / 容器查询（间距用 `> * + *` margin）。
+ */
+
+.annot-page {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  position: relative;
+  background: var(--xc-surface);
+  color: var(--xc-text-1);
+}
+
+.annot-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+/* ---------- 左：数据集文件树（可收缩） ---------- */
+.annot-tree {
+  flex: none;
+  width: 280px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--xc-panel);
+  border-right: 1px solid var(--xc-border);
+}
+
+.annot-tree-hd {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--xc-divider);
+}
+
+.annot-tree-title {
+  font-size: var(--xc-fs-group);
+  font-weight: 700;
+}
+
+.annot-tree-count {
+  margin-left: 8px;
+  color: var(--xc-text-3);
+  font-size: var(--xc-fs-hint);
+}
+
+.annot-tree-hd-acts {
+  margin-left: auto;
+  display: flex;
+}
+
+.annot-tree-hd-acts > * + * {
+  margin-left: 4px;
+}
+
+.annot-icon-btn {
+  width: 28px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: var(--xc-r-btn);
+  background: transparent;
+  color: var(--xc-text-2);
+  cursor: pointer;
+  font-size: var(--xc-fs-hint);
+  line-height: 1;
+}
+
+.annot-icon-btn:hover {
+  background: var(--xc-btn-hover);
+  color: var(--xc-text-1);
+}
+
+.annot-tree-controls {
+  flex: none;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--xc-divider);
+}
+
+.annot-tree-filters {
+  display: flex;
+  margin-top: 8px;
+}
+
+.annot-tree-filters > * + * {
+  margin-left: 6px;
+}
+
+.annot-filter-btn {
+  flex: 1;
+  height: 28px;
+  border: 1px solid var(--xc-border);
+  border-radius: var(--xc-r-btn);
+  background: var(--xc-card);
+  color: var(--xc-text-2);
+  font: inherit;
+  font-size: var(--xc-fs-hint);
+  cursor: pointer;
+}
+
+.annot-filter-btn:hover {
+  background: var(--xc-btn-hover);
+}
+
+.annot-filter-btn-on,
+.annot-filter-btn-on:hover {
+  background: var(--xc-primary-tint);
+  border-color: var(--xc-seg-border);
+  color: var(--xc-primary-deep);
+  font-weight: 600;
+}
+
+.annot-error {
+  margin: 8px 10px;
+  padding: 8px 10px;
+  border-radius: var(--xc-r-btn);
+  background: var(--xc-danger-tint);
+  color: var(--xc-danger-deep);
+  font-size: var(--xc-fs-hint);
+  word-break: break-all;
+}
+
+.annot-tree-bd {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.annot-tree-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 28px 12px;
+  text-align: center;
+  color: var(--xc-text-2);
+  font-size: var(--xc-fs-hint);
+}
+
+.annot-tree-empty-text {
+  margin-bottom: 12px;
+  line-height: 1.5;
+}
+
+.annot-tree-branch > .annot-tree-dir {
+  margin-top: 2px;
+}
+
+.annot-tree-dir {
+  display: flex;
+  align-items: center;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  border-radius: var(--xc-r-btn);
+  color: var(--xc-text-2);
+  font-size: var(--xc-fs-hint);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.annot-tree-dir:hover {
+  background: var(--xc-list-hover);
+}
+
+.annot-tree-caret {
+  width: 16px;
+  flex: none;
+  color: var(--xc-text-3);
+}
+
+.annot-tree-dir-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.annot-tree-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding-top: 7px;
+  padding-bottom: 7px;
+  padding-right: 8px;
+  border-radius: var(--xc-r-btn);
+  color: var(--xc-text-1);
+  font-size: var(--xc-fs-hint);
+  cursor: pointer;
+  text-align: left;
+}
+
+.annot-tree-row:hover {
+  background: var(--xc-list-hover);
+}
+
+.annot-tree-row.active {
+  background: var(--xc-primary-tint);
+  color: var(--xc-primary-deep);
+  font-weight: 600;
+}
+
+.annot-tree-cb {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-right: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--xc-border-strong);
+  border-radius: 4px;
+  background: var(--xc-card);
+  color: var(--xc-on-primary);
+  font-size: 15px;
+  line-height: 1;
+}
+
+.annot-tree-cb.on {
+  background: var(--xc-primary);
+  border-color: var(--xc-primary);
+}
+
+.annot-tree-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.annot-tree-ok {
+  flex: none;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: var(--xc-r-badge);
+  background: var(--xc-success-tint);
+  color: var(--xc-success-deep);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.annot-tree-restore {
+  flex: none;
+  width: 28px;
+  padding: 0;
+  border: none;
+  border-right: 1px solid var(--xc-border);
+  background: var(--xc-panel);
+  color: var(--xc-text-2);
+  cursor: pointer;
+  font-size: var(--xc-fs-group);
+}
+
+.annot-tree-restore:hover {
+  background: var(--xc-btn-hover);
+  color: var(--xc-text-1);
+}
+
+/* ---------- 中：画布舞台 + 胶囊工具条 + 状态栏 ---------- */
+.annot-stage {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  background: var(--xc-canvas);
+  overflow: hidden;
+}
+
+.annot-capsule {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  padding: 5px 8px;
+  background: var(--xc-panel);
+  border: 1px solid var(--xc-border);
+  border-radius: var(--xc-r-badge);
+  box-shadow: 0 6px 18px rgba(20, 40, 60, 0.16);
+}
+
+.annot-tool-btn {
+  width: 34px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: var(--xc-r-btn);
+  background: transparent;
+  color: var(--xc-text-2);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--xc-fs-hint);
+  font-weight: 600;
+}
+
+.annot-tool-btn + .annot-tool-btn {
+  margin-left: 2px;
+}
+
+.annot-tool-btn:hover {
+  background: var(--xc-btn-hover);
+  color: var(--xc-text-1);
+}
+
+.annot-tool-btn.on {
+  background: var(--xc-primary);
+  color: var(--xc-on-primary);
+}
+
+.annot-tool-text {
+  width: 42px;
+}
+
+.annot-cap-sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 6px;
+  background: var(--xc-divider);
+}
+
+.annot-canvas {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.annot-canvas-stage {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  overflow: hidden;
+  touch-action: none;
+  /* 点阵纸底纹：屏幕固定，仅作图像区域外的装饰，不参与画布坐标计算 */
+  background-color: var(--xc-annot-paper);
+  background-image: radial-gradient(var(--xc-annot-dot) 1px, transparent 1px);
+  background-size: 20px 20px;
+  background-position: 0 0;
+}
+
+.annot-cursor-cross {
+  cursor: crosshair;
+}
+
+.annot-cursor-default {
+  cursor: grab;
+}
+
+.annot-canvas-el {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.annot-canvas-empty {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  text-align: center;
+}
+
+.annot-canvas-empty-title {
+  color: var(--xc-text-2);
+  font-size: var(--xc-fs-group);
+  font-weight: 600;
+}
+
+.annot-status {
+  flex: none;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  background: var(--xc-panel);
+  border-top: 1px solid var(--xc-border);
+  color: var(--xc-text-2);
+  font-size: var(--xc-fs-hint);
+  overflow: hidden;
+}
+
+.annot-status > * + * {
+  margin-left: 16px;
+}
+
+.annot-status-item {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.annot-status-k {
+  margin-right: 6px;
+  color: var(--xc-text-3);
+}
+
+.annot-status-v {
+  color: var(--xc-text-1);
+}
+
+.annot-status-tail {
+  margin-left: auto !important;
+  color: var(--xc-text-3);
+}
+
+/* ---------- 右：分析与控制台 ---------- */
+.annot-console {
+  flex: none;
+  width: 316px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--xc-surface);
+  border-left: 1px solid var(--xc-border);
+}
+
+.annot-console-hd {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 10px 12px;
+  background: var(--xc-panel);
+  border-bottom: 1px solid var(--xc-border);
+}
+
+.annot-console-title {
+  font-size: var(--xc-fs-group);
+  font-weight: 700;
+}
+
+.annot-add-wrap {
+  margin-left: auto;
+  position: relative;
+}
+
+.annot-add-btn {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--xc-seg-border);
+  border-radius: var(--xc-r-badge);
+  background: var(--xc-card);
+  color: var(--xc-primary-deep);
+  font: inherit;
+  font-size: var(--xc-fs-hint);
+  cursor: pointer;
+}
+
+.annot-add-btn:hover {
+  background: var(--xc-primary-tint);
+}
+
+.annot-add-menu {
+  position: absolute;
+  top: 34px;
+  right: 0;
+  z-index: 10;
+  min-width: 160px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  background: var(--xc-panel);
+  border: 1px solid var(--xc-border);
+  border-radius: var(--xc-r-panel);
+  box-shadow: 0 8px 20px rgba(20, 40, 60, 0.18);
+}
+
+.annot-add-item {
+  padding: 8px 10px;
+  border: none;
+  border-radius: var(--xc-r-btn);
+  background: transparent;
+  color: var(--xc-text-1);
+  font: inherit;
+  font-size: var(--xc-fs-hint);
+  text-align: left;
+  cursor: pointer;
+}
+
+.annot-add-item:hover {
+  background: var(--xc-list-hover);
+}
+
+.annot-add-empty {
+  padding: 8px 10px;
+  color: var(--xc-text-3);
+  font-size: var(--xc-fs-hint);
+}
+
+.annot-console-bd {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px;
+}
+
+.annot-console-bd > * + * {
+  margin-top: 10px;
+}
+
+.annot-console-empty {
+  padding: 24px 10px;
+  color: var(--xc-text-3);
+  font-size: var(--xc-fs-hint);
+  text-align: center;
+}
+
+.annot-card {
+  background: var(--xc-card);
+  border: 1px solid var(--xc-border);
+  border-radius: var(--xc-r-panel);
+  overflow: hidden;
+}
+
+.annot-card-hd {
+  display: flex;
+  align-items: center;
+  height: 38px;
+  padding: 0 10px 0 12px;
+  border-bottom: 1px solid var(--xc-divider);
+}
+
+.annot-card.collapsed .annot-card-hd {
+  border-bottom: none;
+}
+
+.annot-card-title {
+  font-size: var(--xc-fs-base);
+  font-weight: 600;
+  color: var(--xc-text-1);
+}
+
+.annot-card-acts {
+  margin-left: auto;
+  display: flex;
+}
+
+.annot-card-acts > * + * {
+  margin-left: 2px;
+}
+
+.annot-card-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: var(--xc-r-btn);
+  background: transparent;
+  color: var(--xc-text-3);
+  cursor: pointer;
+  font-size: var(--xc-fs-base);
+  line-height: 1;
+}
+
+.annot-card-btn:hover {
+  background: var(--xc-btn-hover);
+  color: var(--xc-text-1);
+}
+
+.annot-card-bd {
+  padding: 10px 12px 12px;
+}
+
+.annot-card-content {
+  color: var(--xc-text-1);
+  font-size: var(--xc-fs-hint);
+}
+
+.annot-card-content > * + * {
+  margin-top: 8px;
+}
+
+.annot-check-row {
+  display: flex;
+  align-items: center;
+  min-height: 26px;
+}
+
+.annot-muted {
+  color: var(--xc-text-3);
+  font-size: var(--xc-fs-hint);
+}
+
+.annot-hint {
+  color: var(--xc-text-3);
+  font-size: var(--xc-fs-hint);
+  line-height: 1.45;
+}
+
+.annot-btn-col {
+  display: flex;
+  flex-direction: column;
+}
+
+.annot-btn-col > * + * {
+  margin-top: 8px;
+}
+
+.annot-label-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.annot-label-list > * + * {
+  margin-top: 4px;
+}
+
+.annot-label-line {
+  display: flex;
+  align-items: center;
+}
+
+.annot-label-line > .annot-label-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.annot-label-act {
+  flex: none;
+  width: 24px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--xc-text-3);
+  cursor: pointer;
+  font-size: var(--xc-fs-base);
+  line-height: 1;
+}
+
+.annot-label-act:hover {
+  background: var(--xc-btn-hover);
+  color: var(--xc-text-1);
+}
+
+.annot-label-act.danger {
+  color: var(--xc-danger-deep);
+  font-weight: 700;
+}
+
+.annot-label-edit {
+  display: flex;
+  align-items: center;
+}
+
+.annot-label-edit > * + * {
+  margin-left: 6px;
+}
+
+.annot-label-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--xc-r-btn);
+  background: transparent;
+  color: var(--xc-text-1);
+  font: inherit;
+  font-size: var(--xc-fs-hint);
+  text-align: left;
+  cursor: pointer;
+}
+
+.annot-label-row:hover {
+  background: var(--xc-list-hover);
+}
+
+.annot-label-row.active {
+  background: var(--xc-primary-tint);
+  border-color: var(--xc-seg-border);
+  color: var(--xc-primary-deep);
+  font-weight: 600;
+}
+
+.annot-label-sw {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  border-radius: 50%;
+}
+
+.annot-label-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.annot-label-check {
+  color: var(--xc-primary-deep);
+}
+
+.annot-inline-add {
+  display: flex;
+}
+
+.annot-inline-add > * + * {
+  margin-left: 6px;
+}
+
+.annot-stats {
+  border: 1px solid var(--xc-divider);
+  border-radius: var(--xc-r-btn);
+  padding: 4px 8px;
+}
+
+.annot-stats-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 0;
+  font-size: var(--xc-fs-hint);
+}
+
+.annot-stats-row > span:first-child {
+  color: var(--xc-text-2);
+}
+
+.annot-stats-by > span:first-child {
+  color: var(--xc-text-1);
+}
+
+.annot-stats-sub {
+  margin-top: 10px;
+  color: var(--xc-text-2);
+  font-size: var(--xc-fs-hint);
+}
+
+.annot-obj-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.annot-obj-list > * + * {
+  margin-top: 4px;
+}
+
+.annot-obj-row {
+  display: flex;
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--xc-r-btn);
+}
+
+.annot-obj-row.active {
+  background: var(--xc-primary-tint);
+  border-color: var(--xc-seg-border);
+}
+
+.annot-obj-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  padding: 6px 4px 6px 8px;
+  border: none;
+  background: transparent;
+  color: var(--xc-text-1);
+  font: inherit;
+  font-size: var(--xc-fs-hint);
+  text-align: left;
+  cursor: pointer;
+}
+
+.annot-obj-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.annot-obj-type {
+  flex: none;
+  margin-left: 6px;
+  color: var(--xc-text-3);
+  font-size: var(--xc-fs-hint);
+}
+
+.annot-obj-del {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: var(--xc-r-btn);
+  background: transparent;
+  color: var(--xc-text-3);
+  cursor: pointer;
+  font-size: var(--xc-fs-base);
+  line-height: 1;
+}
+
+.annot-obj-del:hover {
+  background: var(--xc-danger-tint);
+  color: var(--xc-danger-deep);
+}
+
+.annot-form-row {
+  display: flex;
+  align-items: center;
+}
+
+.annot-form-label {
+  flex: none;
+  width: 92px;
+  color: var(--xc-text-2);
+  font-size: var(--xc-fs-hint);
+}
+
+.annot-select {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--xc-border-strong);
+  border-radius: var(--xc-r-input);
+  background: var(--xc-card);
+  color: var(--xc-text-1);
+  font: inherit;
+  font-size: var(--xc-fs-hint);
+}
+
+.annot-slider {
+  flex: 1;
+  min-width: 0;
+  margin: 0 8px;
+}
+
+.annot-stats-class {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.annot-obj-vis {
+  flex: none;
+  width: 24px;
+  height: 26px;
+  border: none;
+  background: transparent;
+  color: var(--xc-primary-deep);
+  cursor: pointer;
+  font-size: var(--xc-fs-hint);
+  line-height: 1;
+}
+
+.annot-obj-vis.off {
+  color: var(--xc-text-3);
+}
+
+.annot-obj-vis:hover {
+  background: var(--xc-btn-hover);
+}
+
+.annot-obj-order {
+  flex: none;
+  display: inline-flex;
+}
+
+.annot-obj-order-btn {
+  width: 20px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--xc-text-3);
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.annot-obj-order-btn:hover:not(:disabled) {
+  background: var(--xc-btn-hover);
+  color: var(--xc-text-1);
+}
+
+.annot-obj-order-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* ---------- 行内标签选择器 ---------- */
+.annot-picker {
+  position: fixed;
+  z-index: 1200;
+  width: 260px;
+  max-height: 320px;
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  background: var(--xc-card);
+  border: 1px solid var(--xc-border-strong);
+  border-radius: var(--xc-r-panel);
+  box-shadow: 0 8px 22px rgba(20, 40, 60, 0.18);
+}
+
+.annot-picker-input {
+  flex: none;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--xc-border-strong);
+  border-radius: var(--xc-r-input);
+  background: var(--xc-panel);
+  color: var(--xc-text-1);
+  font: inherit;
+  font-size: var(--xc-fs-hint);
+  outline: none;
+  box-sizing: border-box;
+}
+
+.annot-picker-input:focus {
+  border-color: var(--xc-primary);
+}
+
+.annot-picker-list {
+  margin-top: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.annot-picker-list > * + * {
+  margin-top: 4px;
+}
+
+.annot-picker-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--xc-r-btn);
+  background: transparent;
+  color: var(--xc-text-1);
+  font: inherit;
+  font-size: var(--xc-fs-hint);
+  text-align: left;
+  cursor: pointer;
+}
+
+.annot-picker-item:hover,
+.annot-picker-item.active {
+  background: var(--xc-primary);
+  border-color: var(--xc-primary-pressed);
+  color: var(--xc-on-primary);
+}
+
+.annot-picker-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 左上角收起态工具轨（展开 + 设置） ---------- */
+.annot-tree-rail {
+  flex: none;
+  width: 28px;
+  display: flex;
+  flex-direction: column;
+  background: var(--xc-panel);
+  border-right: 1px solid var(--xc-border);
+}
+
+.annot-tree-rail .annot-tree-restore {
+  width: 28px;
+  height: 34px;
+  border-right: none;
+}
+
+/* ---------- AI 等待横幅 / 待提交确认条 / 操作提示 ---------- */
+.annot-ai-banner {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  max-width: 70%;
+  padding: 7px 18px;
+  border-radius: var(--xc-r-badge);
+  background: var(--xc-warn-deep);
+  color: var(--xc-on-primary);
+  font-size: var(--xc-fs-hint);
+  font-weight: 600;
+  text-align: center;
+  box-shadow: 0 6px 18px rgba(20, 40, 60, 0.2);
+}
+
+.annot-ai-banner.error {
+  background: var(--xc-danger-deep);
+}
+
+.annot-ai-bar {
+  position: absolute;
+  bottom: 48px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 55;
+  display: flex;
+  align-items: center;
+  padding: 6px 10px;
+  background: var(--xc-panel);
+  border: 1px solid var(--xc-border-strong);
+  border-radius: var(--xc-r-badge);
+  box-shadow: 0 6px 18px rgba(20, 40, 60, 0.18);
+  font-size: var(--xc-fs-hint);
+}
+
+.annot-ai-bar > * + * {
+  margin-left: 10px;
+}
+
+.annot-ai-hint {
+  color: var(--xc-text-2);
+  white-space: nowrap;
+}
+
+.annot-ai-count {
+  color: var(--xc-primary-deep);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.annot-ai-btn {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--xc-border-strong);
+  border-radius: var(--xc-r-btn);
+  background: var(--xc-card);
+  color: var(--xc-text-1);
+  font: inherit;
+  font-size: var(--xc-fs-hint);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.annot-ai-btn:hover:not(:disabled) {
+  background: var(--xc-card-hover);
+}
+
+.annot-ai-btn.primary {
+  background: var(--xc-primary);
+  border-color: var(--xc-primary);
+  color: var(--xc-on-primary);
+}
+
+.annot-ai-btn.primary:hover:not(:disabled) {
+  background: var(--xc-primary-hover);
+}
+
+.annot-ai-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.annot-notice {
+  position: absolute;
+  bottom: 88px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 70;
+  max-width: 70%;
+  padding: 8px 16px;
+  border-radius: var(--xc-r-badge);
+  background: var(--xc-toast-info);
+  color: var(--xc-on-primary);
+  font-size: var(--xc-fs-hint);
+  font-weight: 600;
+  text-align: center;
+  box-shadow: 0 6px 18px rgba(20, 40, 60, 0.18);
+}
+
+.annot-notice.error {
+  background: var(--xc-danger-deep);
+}
+
+/* ---------- 设置中心（控件绑定 / AI 标注） ---------- */
+.annot-settings {
+  font-size: var(--xc-fs-hint);
+  color: var(--xc-text-1);
+}
+
+.annot-set-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--xc-border);
+}
+
+.annot-set-tab {
+  padding: 8px 18px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--xc-text-2);
+  font: inherit;
+  font-size: var(--xc-fs-hint);
+  font-weight: 600;
+  cursor: pointer;
+  margin-bottom: -1px;
+}
+
+.annot-set-tab:hover {
+  color: var(--xc-text-1);
+}
+
+.annot-set-tab.on {
+  color: var(--xc-primary-deep);
+  border-bottom-color: var(--xc-primary);
+}
+
+.annot-set-pane {
+  margin-top: 10px;
+  max-height: 62vh;
+  overflow-y: auto;
+  padding-right: 4px;
+  display: flex;
+  flex-direction: column;
+}
+
+.annot-set-pane > * + * {
+  margin-top: 10px;
+}
+
+.annot-set-group {
+  flex: none;
+  padding: 10px 12px;
+  border: 1px solid var(--xc-border);
+  border-radius: var(--xc-r-card);
+  background: var(--xc-panel);
+  display: flex;
+  flex-direction: column;
+}
+
+.annot-set-group > * + * {
+  margin-top: 6px;
+}
+
+.annot-set-group-title {
+  flex: none;
+  font-weight: 600;
+  color: var(--xc-text-1);
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--xc-divider);
+}
+
+.annot-set-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+}
+
+.annot-set-row-label {
+  flex: 1;
+  min-width: 0;
+  padding-right: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--xc-text-1);
+}
+
+.annot-set-key {
+  flex: none;
+  min-width: 132px;
+  max-width: 260px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--xc-border-strong);
+  border-radius: var(--xc-r-btn);
+  background: var(--xc-card);
+  color: var(--xc-text-1);
+  font: inherit;
+  font-size: var(--xc-fs-hint);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.annot-set-key:hover {
+  background: var(--xc-card-hover);
+}
+
+.annot-set-key.capturing {
+  border-color: var(--xc-primary);
+  background: var(--xc-primary-tint);
+  color: var(--xc-primary-deep);
+}
+
+.annot-set-foot {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 2px;
+}
+
+.annot-set-foot > * + * {
+  margin-left: 8px;
+}
+
+.annot-set-btn {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--xc-border-strong);
+  border-radius: var(--xc-r-btn);
+  background: var(--xc-card);
+  color: var(--xc-text-1);
+  font: inherit;
+  font-size: var(--xc-fs-hint);
+  cursor: pointer;
+}
+
+.annot-set-btn:hover {
+  background: var(--xc-card-hover);
+}
+
+.annot-set-btn.primary {
+  background: var(--xc-primary);
+  border-color: var(--xc-primary);
+  color: var(--xc-on-primary);
+  font-weight: 600;
+}
+
+.annot-set-btn.primary:hover {
+  background: var(--xc-primary-hover);
+}
+
+.annot-set-hint {
+  font-size: var(--xc-fs-hint);
+}
+
+.annot-settings .annot-form-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+}
+
+.annot-settings .annot-form-label {
+  flex: 1;
+  min-width: 0;
+  padding-right: 10px;
+}
+
+.annot-settings .annot-select {
+  flex: none;
+  min-width: 160px;
+  max-width: 260px;
+}
+
+.annot-num-input {
+  flex: none;
+  width: 120px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--xc-border-strong);
+  border-radius: var(--xc-r-input);
+  background: var(--xc-panel);
+  color: var(--xc-text-1);
+  font: inherit;
+  font-size: var(--xc-fs-hint);
+  outline: none;
+  box-sizing: border-box;
+}
+
+.annot-num-input:focus {
+  border-color: var(--xc-primary);
+}
+
+.annot-settings .annot-check-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  color: var(--xc-text-1);
+  cursor: pointer;
+}
+
+.annot-settings .annot-check-row > input {
+  margin-right: 8px;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--xc-primary);
+}
+
+.annot-settings .annot-check-row > span {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 批量预标注进度横幅（顶部居中，与 AI 横幅同位体系；填充条为进度指示） */
+.annot-batch-bar {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 58;
+  display: flex;
+  align-items: center;
+  min-width: 340px;
+  max-width: 62%;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--xc-r-badge);
+  background: var(--xc-panel);
+  border: 1px solid var(--xc-border-strong);
+  box-shadow: 0 6px 18px rgba(20, 40, 60, 0.2);
+  overflow: hidden;
+}
+
+.annot-batch-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--xc-primary-tint);
+  transition: width 0.2s ease;
+}
+
+.annot-batch-text {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--xc-text-1);
+  font-size: var(--xc-fs-hint);
+}
+
+/* 文件树右键菜单（一键展开/收起全部目录） */
+.annot-tree-ctx {
+  position: fixed;
+  z-index: 90;
+  min-width: 132px;
+  padding: 4px;
+  background: var(--xc-panel);
+  border: 1px solid var(--xc-border-strong);
+  border-radius: var(--xc-r-badge);
+  box-shadow: 0 8px 22px rgba(20, 40, 60, 0.22);
+}
+
+.annot-tree-ctx-item {
+  display: block;
+  width: 100%;
+  padding: 7px 12px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--xc-text-1);
+  font-size: var(--xc-fs-hint);
+  text-align: left;
+  cursor: pointer;
+}
+
+.annot-tree-ctx-item:hover:not(:disabled) {
+  background: var(--xc-primary-tint);
+  color: var(--xc-text-1);
+}
+
+.annot-tree-ctx-item:disabled {
+  color: var(--xc-text-3);
+  cursor: default;
+}
+
+/* AI 复核结果面板（疑似漏标逐条确认） */
+.annot-review-head {
+  display: flex;
+  align-items: center;
+  margin-top: 10px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--xc-divider);
+  color: var(--xc-text-3);
+  font-size: var(--xc-fs-hint);
+}
+
+.annot-review-row {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--xc-divider);
+  color: var(--xc-text-1);
+  font-size: var(--xc-fs-hint);
+  cursor: pointer;
+}
+
+.annot-review-row > input {
+  flex: none;
+  margin-right: 10px;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--xc-primary);
+}
+
+.annot-review-check-space {
+  flex: none;
+  width: 26px;
+}
+
+.annot-review-label {
+  flex: 2;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.annot-review-score {
+  flex: 1;
+  min-width: 0;
+  color: var(--xc-text-2);
+}
+
+.annot-review-pos {
+  flex: 3;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--xc-text-2);
+}
+
+.annot-review-head .annot-review-score,
+.annot-review-head .annot-review-pos {
+  color: var(--xc-text-3);
+}
+
+/* 权重长路径在弹窗行内换行展示 */
+.annot-set-row-wrap {
+  word-break: break-all;
+  white-space: normal;
+}
+
