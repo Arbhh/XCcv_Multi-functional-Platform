@@ -13,7 +13,7 @@ acceleration), **visual flow orchestration** (59 built-in operators) and
 intranet. The UI supports **Chinese / English** one-click switching in the
 main-window Settings. See [README_EN.md](README_EN.md) for the full English
 documentation; guides: [Quick start](docs/quickstart_EN.md) ·
-[Usage](docs/使用文档_EN.md) · [Result JSON contract](docs/result_schema_EN.md) ·
+[User manual](docs/使用手册_EN.md) · [Result JSON contract](docs/result_schema_EN.md) ·
 [Security policy](SECURITY_EN.md)。
 
 XCcv 是一个面向工业视觉场景的**离线桌面端**多功能深度学习视觉平台，全量开源。
@@ -51,57 +51,57 @@ XCcv 是一个面向工业视觉场景的**离线桌面端**多功能深度学�
 - Python 3.11（建议使用独立虚拟环境）
 - GPU：可选。NVIDIA 显卡可明显加快训练与推理；CPU 也能运行（建议配合小模型）
 - 磁盘：依赖（PyTorch 等）约需 6~8 GB 空间
-- 可选：TensorRT 运行库（`.engine` 导出/加载需要）。导出在**引擎环境**执行，须装进该环境：
-  `venv-engine\Scripts\pip install tensorrt`（与本机 CUDA 大版本匹配），或设置环境变量
+- 可选：TensorRT 运行库（`.engine` 导出/加载需要）。导出与加载共用同一虚拟环境，须装进该环境：
+  `venv\Scripts\pip install tensorrt`（与本机 CUDA 大版本匹配），或设置环境变量
   `TENSORRT_DIR` 指向含 `nvinfer_10.dll` 的目录
-- OpenVINO 推理库（`.ovir` 加速模型，CPU 即可导出与推理）：引擎环境默认随装（导出与
-  加载均可用）；界面环境直接加载 `.ovir` 另需 `pip install openvino==2026.5.1`
+- OpenVINO 推理库（`.ovir` 加速模型，CPU 即可导出与推理）：默认随 `requirements.txt`
+  安装（导出与加载均可用）
 
 ## 安装
 
 **一键安装（推荐）**：双击根目录 `install.bat`——自动探测 GPU 与驱动、
-选择 torch 安装源、创建**双虚拟环境**（`venv-shell` UI 壳层零 ML +
-`venv-engine` 引擎环境含 torch 全家）、安装依赖并写入
-`python_path.txt` / `python_engine_path.txt`，随后**检查 Node.js 并构建
-Web 前端**（`pnpm install --frozen-lockfile` + `pnpm build` → `xccv/webapp/dist`；
-主界面/训练/测试/模型工具等 Web 平台没有该产物会在启动时直接失败），
-最后运行环境体检给出双语结论；失败分支（无 GPU / 无网 / 代理 / 权限 /
-缺 Node）有中文指引。
+选择 torch 安装源、创建**单虚拟环境**（`venv`，桥宿主与引擎任务子进程共用）、
+安装 PyTorch 与 `requirements.txt` 全部依赖并写入 `python_path.txt`，
+随后检查桌面壳可执行文件：发布包在 `xccv\webapp\src-tauri\target\release\`
+自带全部十个平台的预编译壳（前端产物已内嵌，**无需 Node/Rust，零构建**）；
+从源码仓库克隆时壳可执行文件不在库中，安装器检测缺壳后**一键构建**——先构建
+Web 前端（`pnpm install --frozen-lockfile` + `pnpm build` → `xccv/webapp/dist`）
+再执行 `cargo build --release --workspace --features custom-protocol`（需 Node.js
+与 Rust 工具链），最后运行环境体检给出双语结论；失败分支（无 GPU / 无网 /
+代理 / 权限 / 缺 Node 或 Rust）有中文指引。
 
-> **前端前置**：源码克隆版需 Node.js >=18（`.nvmrc=24`）与 pnpm 10.34.9；
-> `install.bat` 会自动执行 `corepack prepare pnpm@10.34.9 --activate` 兜底。
-> 发行包若已自带 `xccv/webapp/dist`，可在无 Node 机器上运行
-> `python tools\setup_env.py --engine-dir venv-engine --skip-web`。
+> **前端与壳构建前置**：仅源码克隆形态需要 Node.js >=18（`.nvmrc=24`）、
+> pnpm 10.34.9 与 Rust 工具链（`install.bat` 会自动执行
+> `corepack prepare pnpm@10.34.9 --activate` 兜底）；发布包已自带预编译壳，
+> 开箱即用。仅用无头推理服务时，可在无 Node 机器上运行
+> `python tools\setup_env.py --skip-web`。
 
 **手动安装**（等价步骤）：
 
 ```bat
-:: 1) 壳层虚拟环境（Python 3.11；UI 壳层组零 ML——训练/推理/SAM 全部
-::    经 jobs 子进程运行于引擎环境，壳层进程不装 torch）
-python -m venv venv-shell
-venv-shell\Scripts\activate
+:: 1) 虚拟环境（Python 3.11；桥宿主与训练/推理/SAM 等任务子进程共用同一环境）
+python -m venv venv
+venv\Scripts\activate
+
+:: 2) 安装 PyTorch 与项目依赖（版本矩阵 torch==2.7.1 + torchvision==0.22.1，
+::    与 CI 一致；本地按显卡选源，示例为 CUDA 12.8；ultralytics 8.4.7 约束
+::    torch<2.10，请勿安装 torch 2.10 及以上。+cu128 本地段把变体钉死——
+::    pip 配置了 extra-index（镜像站等）时避免按字典序误选 +cpu 变体）
+pip install "torch==2.7.1+cu128" "torchvision==0.22.1+cu128" -c constraints.txt --index-url https://download.pytorch.org/whl/cu128
 pip install -r requirements.txt
 
-:: 2) 引擎虚拟环境（torch 全家 + 引擎依赖组；版本矩阵 torch==2.7.1 +
-::    torchvision==0.22.1，与 CI 一致；本地按显卡选源，示例为 CUDA 12.8；
-::    ultralytics 8.4.7 约束 torch<2.10，请勿安装 torch 2.10 及以上。
-::    +cu128 本地段把变体钉死——pip 配置了 extra-index（镜像站等）时
-::    避免按字典序误选 +cpu 变体）
-python -m venv venv-engine
-venv-engine\Scripts\activate
-pip install "torch==2.7.1+cu128" "torchvision==0.22.1+cu128" -c constraints.txt --index-url https://download.pytorch.org/whl/cu128
-pip install -r requirements-engine.txt
+:: 3) 写解释器指针（启动器与任务子进程统一按此解析）
+python -c "import pathlib; pathlib.Path('python_path.txt').write_text(str(pathlib.Path('venv/Scripts/python.exe').resolve())+'\n', encoding='utf-8')"
 
-:: 3) 写解释器指针（启动器与 jobs 任务子进程按此解析双环境）
-python -c "import pathlib; pathlib.Path('python_path.txt').write_text(str(pathlib.Path('venv-shell/Scripts/python.exe').resolve())+'\n', encoding='utf-8')"
-python -c "import pathlib; pathlib.Path('python_engine_path.txt').write_text(str(pathlib.Path('venv-engine/Scripts/python.exe').resolve())+'\n', encoding='utf-8')"
-
-:: 4) 构建 Web 前端（Node >=18；产物 xccv/webapp/dist 为 Web 平台启动前置）
+:: 4) 构建 Web 前端并编译桌面壳（仅源码克隆形态；发布包自带预编译壳可跳过本步）
 cd xccv\webapp
 corepack prepare pnpm@10.34.9 --activate
 pnpm install --frozen-lockfile
 pnpm build
 cd ..\..
+cd xccv\webapp\src-tauri
+cargo build --release --workspace --features custom-protocol
+cd ..\..\..
 
 :: 5) 环境体检（可选）
 python tools\env_check.py
@@ -113,13 +113,17 @@ python tools\env_check.py
 > RTX 50 系用 `cu128`，较旧驱动可退 `cu126`；**CI 用 CPU 源**
 > （`--index-url https://download.pytorch.org/whl/cpu`），无 NVIDIA 显卡的
 > 机器同样用 CPU 源。GPU/本地源按 wheel 本地版本段钉死（`+cu128` 等），
-> 避免镜像 extra-index 干扰下解析器按字典序选错变体。五处口径
-> （versions.json / requirements-engine.txt 注释 / constraints.txt / ci.yml /
+> 避免镜像 extra-index 干扰下解析器按字典序选错变体。各方口径
+> （versions.json / requirements.txt 注释 / constraints.txt / ci.yml /
 > README 中英）由 `tools/doc_reconcile.py` 依赖对账保障一致。
 
 ## 快速开始
 
-> **启动环境（重要）**：主界面、流程画布、缺陷样本合成都依赖 PyQtWebEngine。
+> **启动环境（重要）**：全部平台由 Tauri 桌面壳承载（WebView2），前端产物内嵌于壳可执行文件；发布包已自带预编译壳，源码克隆形态由安装器一键构建前端与壳。
+> 每个平台使用独立可执行文件（`XCcv.exe` 主平台，`XCcvDeploy.exe` 推理服务 /
+> `XCcvModelLoad.exe` 模型加载 / `XCcvCSharp.exe` C# 测试 / `XCcvFlow.exe` 流程图编辑器 /
+> `XCcvAnnotation.exe` / `XCcvTraining.exe` / `XCcvTesting.exe` / `XCcvTools.exe` /
+> `XCcvDefectGen.exe`），任务管理器与任务栏图标按平台区分。
 > 根目录 `run_main.bat` 与 `install.bat` 为纯 ASCII 脚本，**不要求本目录存在 venv**，
 > 按下列优先级逐个实测；
 > 其余平台入口在 `scripts\`（自动回溯仓库根，从任何位置双击均可用）：
@@ -134,14 +138,10 @@ python tools\env_check.py
 > 是否可用及失败原因）。推荐在目标机器上写一行 `python_path.txt`，例如：
 > `<项目目录>\venv\Scripts\python.exe`（已加入 .gitignore）。
 >
-> **双 venv 拆分**：`install.bat` 已默认随装引擎环境（`venv-engine`，torch 全家
-> + `requirements-engine.txt`）并写入 `python_engine_path.txt`——训练/剪枝/
-> 加速导出等任务子进程（经 `app_paths.engine_python()` 解析）运行于引擎环境，
-> UI 壳层进程无需装载 torch 全家。手动安装用
-> `python tools\setup_env.py --engine-dir venv-engine --engine-only` 补建；
-> 未创建时全部任务回退 `python_path.txt` 解释器（单环境模式）。
+> **单虚拟环境**：`install.bat` 创建仓库根 `venv` 并写入 `python_path.txt`，桥宿主、
+> 训练/剪枝/加速导出等任务子进程共用同一解释器（经 `app_paths.engine_python()` 解析）。
 
-双击根目录 `run_main.bat`（或 `python -m xccv.app`）打开主界面，按卡片进入各平台：
+双击根目录 `run_main.bat`（或 `python run.py main`）打开主界面，按卡片进入各平台：
 
 1. **标注**：新建项目 → 导入图片 → 绘制矩形 / 多边形（可选按 S 使用 AI 智能多边形）；
 2. **训练**：选择项目与模型（分类 / 检测 / 分割 / 异常检测 / OCR）→ 快速配置或专家模式 → 开始训练，实时查看曲线与逐类指标；
@@ -161,7 +161,6 @@ python tools\env_check.py
 scripts\run_annotation.bat   :: 标注平台
 scripts\run_training.bat     :: 训练平台
 scripts\run_testing.bat      :: 测试平台
-scripts\run_flow.bat         :: 流程图（独立窗口；主界面左侧导航亦可进入）
 scripts\run_modeltools.bat   :: 模型工具（剪枝 / TensorRT / OpenVINO 加速）
 scripts\run_deploy.bat       :: 部署平台（推理服务 / 模型加载 / C# 测试）
 scripts\run_service.bat      :: 推理服务（无界面服务进程）
@@ -176,11 +175,11 @@ scripts\run_defectgen.bat    :: 缺陷样本合成
 
 详细上手文档见 [docs/quickstart.md](docs/quickstart.md)（English: [docs/quickstart_EN.md](docs/quickstart_EN.md)）。
 
-**文档索引**：项目简介见 [docs/XC视觉多功能平台_项目简介.docx](docs/XC视觉多功能平台_项目简介.docx)
-（English: [docs/XC视觉多功能平台_项目简介_EN.docx](docs/XC视觉多功能平台_项目简介_EN.docx)）；
-跨机部署、TLS 反向代理与监控接入见
-[docs/推理服务跨机部署指引.md](docs/推理服务跨机部署指引.md)
-（English: [docs/推理服务跨机部署指引_EN.md](docs/推理服务跨机部署指引_EN.md)）；
+**文档索引**：项目简介见 [docs/项目简介.md](docs/项目简介.md)
+（English: [docs/项目简介_EN.md](docs/项目简介_EN.md)；排版 docx 版随发布压缩包分发，不入仓库）；
+按平台的操作手册、跨机部署、TLS 反向代理与监控接入见
+[docs/使用手册.md](docs/使用手册.md)
+（English: [docs/使用手册_EN.md](docs/使用手册_EN.md)）；
 安装环境、权重获取、标注、训练、部署等问题见
 [docs/FAQ.md](docs/FAQ.md)（English: [docs/FAQ_EN.md](docs/FAQ_EN.md)）。
 
@@ -207,26 +206,25 @@ scripts\run_defectgen.bat    :: 缺陷样本合成
 ```
 XCcv-Multi-functional-Platform/
 ├── xccv/                  # 主包
-│   ├── annotation/        #   标注平台（Web 独立窗口 + AI 智能标注 + labelme JSON 兼容文件层）
-│   ├── training/          #   训练平台
-│   ├── testing/           #   测试平台（标准页 + 项目复盘页）
-│   ├── deploy_platform.py #   部署平台（推理服务窗口 / 模型加载 / C# 测试）
+│   ├── annotation/        #   标注平台（纯文件层 + SAM/批量预标注 worker）
+│   ├── training/          #   训练平台（项目/规格/子进程 worker/数据体检）
+│   ├── testing/           #   测试平台（复盘/对比/渲染纯逻辑）
+│   ├── bridge/            #   回环 WebSocket 桥宿主 + 命令处理器（111 命令）
+│   ├── jobs/              #   引擎子进程任务（推理/训练/导出/剪枝/自检）
+│   ├── sessions/          #   常驻推理会话客户端
 │   ├── service/           #   HTTP 推理服务（FastAPI + C# SDK 与 Demo）
-│   ├── modeltools/        #   模型工具窗口（剪枝 / TensorRT / OpenVINO / 百宝箱）+ 流程画布宿主
-│   ├── defectgen/         #   缺陷样本合成（FastAPI + 内嵌 Web）
-│   ├── flow_platform.py   #   流程图页（与 AI 平台同级）
-│   ├── workbench.py       #   传统算子工作台
+│   ├── modeltools/        #   流程逻辑 + 旧版流程画布页（flow.canvas）
+│   ├── defectgen/         #   缺陷样本合成（零 Qt 服务入口 + 页面）
 │   ├── engine/            #   纯逻辑引擎（数据管线 / 模型注册表 / 指标 / 结果契约）
 │   │   ├── models/        #     14 种内置模型（含剪枝 / 导出支持）
 │   │   └── flow/          #     流程图引擎（类型化端口 IR / 执行器 / 59 算子）
-│   ├── webapp/            #   前端源码（React + TS + Vite；产物 dist/ 由壳承载）
+│   ├── webapp/            #   前端源码（React + TS + Vite）+ src-tauri 桌面壳
 │   └── assets/            #   图标资源
-├── labelme/               # vendored labelme 5.8.1（GPLv3；本版仅作格式兼容层/测试参照，V0.8.11 移除）
-├── tests/                 # 59 个领域测试模块 + tests/modules 行为锁
-├── scripts/               # 各平台启动脚本（自动回溯仓库根）+ run_tools.py
-├── tools/                 # 安装器 / 权重下载 / 环境体检 / 文档对账 / 测试运行器
-├── docs/                  # 快速上手 / FAQ / 使用文档 / 配图
-├── licenses/              # 许可证文本（AGPL-3.0 / GPLv3 / MIT / Apache-2.0 / BSD-3）
+├── tests/                 # 33 个领域测试模块 + tests/modules/（3 行为锁）
+├── scripts/               # 各平台启动脚本（自动回溯仓库根）
+├── tools/                 # 安装器 / 权重下载 / 环境体检 / 文档对账 / 测试运行器 / Qt 残留扫描
+├── docs/                  # 快速上手 / FAQ / 使用手册 / 项目简介 / 配图
+├── licenses/              # 许可证文本（AGPL-3.0 / MIT / Apache-2.0 / BSD-3）
 ├── requirements.txt
 ├── run_main.bat           # 主界面启动脚本（根目录唯一启动入口）
 └── install.bat            # 一键环境安装器入口
@@ -236,27 +234,22 @@ XCcv-Multi-functional-Platform/
 引擎权重（含运行时下载的 sam/ dino/ dinov2/ 等族子目录）统一放
 `xccv/engine/weights/`（安装态为 `<安装根>/weights/`，已 gitignore）。
 
-## 双栈开发说明
+## 桌面壳与前端开发说明
 
-- **架构分层**：UI 壳层进程（PyQt5/QtWebEngine，`venv-shell`，零 ML）+
-  引擎子进程（torch 全家，`venv-engine`）。全部 ML（训练/推理/SAM 智能标注/
-  流程 AI 算子/AI 批量预标注/剪枝/加速导出）经 jobs 任务子进程（协议 v1）
-  在引擎环境执行；壳层与引擎间为 JSON 行协议（`docs/job_protocol_v1.md`）。
-- **双栈纪律**：冻结 Qt 页（`tools/frozen_pages.json` 注册，
-  七页在册：testing / training / deploy / modeltools / data_grid / compare / annotation）只修不改——
-  新功能一律落 Web 载体（xccv/webapp/），`tools/policy_lint.py` 对冻结页顶类/顶层函数名
-  做只减不增对账。标注平台用户入口为独立 Web 平台窗口，旧 Qt 入口仅保留隐藏回退键
-  `annotation_qt`（不进 UI，V0.8.11 删除）。
+- **架构分层**：每个平台对应一个独立桌面壳可执行文件（Tauri 2 + WebView2；`XCcv.exe` 主平台，`XCcvDeploy.exe` / `XCcvModelLoad.exe` / `XCcvCSharp.exe` / `XCcvFlow.exe` / `XCcvAnnotation.exe` / `XCcvTraining.exe` / `XCcvTesting.exe` / `XCcvTools.exe` / `XCcvDefectGen.exe`）→
+  拉起零 Qt 的 Python 桥宿主（`xccv/bridge/ws_server.py`，回环 WebSocket + 令牌/来源校验）→
+  页面为 `xccv/webapp/dist`（`ws` / `mock` 两种传输）；全部 ML（训练/推理/SAM 智能标注/
+  流程 AI 算子/AI 批量预标注/剪枝/加速导出）经 jobs 任务子进程（协议 v1）执行，
+  与桥宿主共用同一虚拟环境，通信为 JSON 行协议（`docs/job_protocol_v1.md`）。
+- **Qt 退场（V0.8.11）**：Qt 界面/壳、`labelme/` 与 83 兼容垫片均已物理清除；
+  `tools/qt_free_scan.py` 对交付源码做零 Qt 残留扫描并接入 CI 与 `test_arch_closure`。
 - **前端门禁**：webapp 四门（typecheck/lint/build）+ Playwright E2E
-  （mock 桥，无需 Python/Qt）在 CI `web` job 一并执行；各平台 Web 版
-  走 QtWebEngine 内嵌（桥宿主 `xccvBridge`），Qt 版经 `*_qt` 键
-  保留为隐藏降级回退入口。
+  （mock 桥，无需 Python/壳）在 CI `web` job 一并执行；全部平台窗口由 Tauri 壳承载，
+  子窗为同进程多 WebviewWindow。
 
 ## 许可
 
 - 本项目代码以 **GNU Affero General Public License v3.0（AGPL-3.0）** 发布，见 [LICENSE](LICENSE)。
-- `labelme/` 目录为 labelme 5.8.1 的 vendored 副本并含本地修改，遵循 **GPLv3**，
-  许可文本见 [licenses/labelme-LICENSE-GPLv3.txt](licenses/labelme-LICENSE-GPLv3.txt)。
 - 训练链路使用的 ultralytics（YOLO11 / SAM）为 **AGPL-3.0** 许可；如需闭源商用，
   请自行评估其企业许可方案。
 - CIF 后端代码源自 [Sunny5250/CIF](https://github.com/Sunny5250/CIF)（MIT），

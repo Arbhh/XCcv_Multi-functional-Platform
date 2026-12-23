@@ -2,7 +2,7 @@
 
 > 遇到问题先看本文；仍没解决时，请收集 `platform_data/logs/<平台>.log` 和
 > `crash.log` 末尾几行，一并反馈。上手步骤见 [quickstart.md](quickstart.md)；
-> 术语和架构见 [XC视觉多功能平台_项目简介.docx](XC视觉多功能平台_项目简介.docx)。
+> 术语和架构见 [项目简介.md](项目简介.md)；按平台操作见 [使用手册.md](使用手册.md)。
 > English version: [FAQ_EN.md](FAQ_EN.md)。
 
 **目录**
@@ -36,18 +36,18 @@ pip install -r requirements.txt
 安装源按显卡选：较新的驱动或 RTX 50 系用 `cu128`，较旧的驱动可退 `cu126`；CPU 机器和 CI 用 `cpu` 源。ultralytics 8.4.7 要求 torch 低于 2.10，不要装 2.10 及以上。也可以直接双击根目录的 `install.bat`，它会自动探测显卡、选源、建环境、装依赖并做环境体检。
 
 **Q1.3　双击 `run_main.bat`（根目录主入口）没反应或一闪而过？**
-启动脚本按下面的顺序找解释器，判断标准是能否 `import PyQt5.QtWebEngineWidgets`：
+启动脚本按下面的顺序找解释器，判断标准是能否 `import xccv.bridge.ws_server`：
 `XCCV_PY` → 仓库根 `python_path.txt` → PATH 里的 `python` → `py -3` → 仓库根的 `venv` / `.venv`。
 推荐在仓库根写一行 `python_path.txt`（python.exe 的完整路径，已加入 gitignore）。全都找不到时，脚本会调用 `tools\env_check.py` 打印每个候选失败的原因。注意 PATH 里的 `python` 可能是别的项目装的环境，装完还报错时先核对 `install.bat` 回显的解释器路径是否符合预期。`scripts\` 下的平台入口会以脚本自身位置回溯仓库根，从任何位置双击都能用。
 
-**Q1.4　报错 `Could not find QtWebEngineProcess` 或页面空白？**
-PyQtWebEngine 和 PyQt5 版本必须匹配（requirements 已固定为 5.15.7 / 5.15.9）。如果手工装过其他版本，先 `pip uninstall PyQt5 PyQtWebEngine`，再按 requirements 重装。公司电脑还要确认安全软件没有拦截 `QtWebEngineProcess.exe`。
+**Q1.4　提示找不到桌面壳可执行文件，或打开窗口后页面空白？**
+平台界面由桌面壳（Tauri + WebView2）承载。发布包（Release zip）内已在 `xccv\webapp\src-tauri\target\release\` 附带全部预编译壳可执行文件，解压安装即可使用，无需自行构建；从源码仓库克隆时（壳 exe 不入 git 库）`install.bat` 会检测缺壳并自动一键构建——先产出前端产物再执行 `cargo build --release --workspace --features custom-protocol`（需 Node 与 Rust 工具链），也可手工执行该命令。页面错误与壳启动日志在 `platform_data\logs\shell-<平台键>.log`。
 
 **Q1.5　可以用中文路径吗？**
 可以。数据集、权重、输出目录都能包含中文，平台内部读写统一走 Unicode 接口。个别第三方组件（某些 OpenCV 版本）对中文路径敏感，平台已做兼容处理。
 
-**Q1.6　启动卡在闪屏超过 30 秒？**
-通常是杀毒软件首次扫描 QtWebEngine 或解压缓存造成的。把仓库目录加入杀软白名单；还是慢的话，在任务管理器确认 python 进程是否存活，并查看 `platform_data/logs/`。
+**Q1.6　启动后窗口迟迟不出现或页面一直空白？**
+通常是杀毒软件首次扫描桌面壳程序、浏览器缓存或模型文件造成的。把仓库目录加入杀软白名单；还是慢的话，在任务管理器确认桌面壳与 python 宿主进程是否存活，并查看 `platform_data/logs/`。
 
 **Q1.7　有 GPU 但训练很慢或掉频？**
 先确认 `torch.cuda.is_available()` 为真，且设备解析到了 GPU。笔记本的混合显卡可能因功耗调度降频，可以看一下主界面「设置」里的设备和显存面板，必要时关掉系统省电模式。
@@ -195,7 +195,7 @@ Torch-Pruning 对 ultralytics 计算图的分组会内存指数级增长，平�
 能。「紧急终止剪枝」会立即终止子进程；原子落盘保证不留半截文件，源权重不受影响。
 
 **Q6.4　TensorRT 导出报「未检测到 TensorRT 运行库」？**
-要在**引擎环境**里装与本机 CUDA 大版本匹配的 TensorRT：`venv-engine\Scripts\pip install tensorrt`；或设置环境变量 `TENSORRT_DIR` 指向含 `nvinfer_10.dll` 的目录。导出在引擎环境执行（需要 NVIDIA GPU），装进界面环境无效；报错末尾括注的路径就是当前环境。
+在本机虚拟环境里装与本机 CUDA 大版本匹配的 TensorRT：`venv\Scripts\pip install tensorrt`；或设置环境变量 `TENSORRT_DIR` 指向含 `nvinfer_10.dll` 的目录。导出需要 NVIDIA GPU；报错末尾括注的路径就是当前环境。
 
 **Q6.5　引擎在另一台机器加载失败？**
 TensorRT 引擎与构建时的显卡算力和 TensorRT 版本绑定。换显卡会得到「请在本机重新生成」的明确提示，而不是误报文件损坏。请在目标机器上用源权重重新导出。
@@ -258,7 +258,7 @@ TensorRT 引擎与构建时的显卡算力和 TensorRT 版本绑定。换显卡�
 ## 9. 开源与许可
 
 **Q9.1　项目是什么许可？能商用吗？**
-本工程为 AGPL-3.0；`labelme/` 是 GPLv3 的 vendored 副本；训练链路依赖 ultralytics（AGPL-3.0）。AGPL 允许商业使用，但**通过网络对外提供服务时需要履行源码开放义务**。如需闭源集成，请自行评估 ultralytics 的企业许可，以及把 PyQt5 换成 LGPL 方案的可行性。
+本工程为 AGPL-3.0；训练链路依赖 ultralytics（AGPL-3.0）。AGPL 允许商业使用，但**通过网络对外提供服务时需要履行源码开放义务**。如需闭源集成，请自行评估 ultralytics 的企业许可方案。
 
 **Q9.2　第三方组件与论文引用在哪登记？**
 `THIRD_PARTY_NOTICES.md`（组件、许可、用途）和 `CITATIONS.md`（论文出处）；许可全文在 `licenses/`。

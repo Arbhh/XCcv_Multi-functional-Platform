@@ -2,9 +2,10 @@
 
 This guide walks you through your first detection project: **Annotate → Train → Test**.
 
-> First run: double-click `install.bat` in the repo root (dependencies and web frontend
-> build). A source checkout needs Node.js >=18; `install.bat` produces
-> `xccv/webapp/dist`, which the web-hosted platforms need to start.
+> First run: double-click `install.bat` in the repo root. The release package ships
+> prebuilt desktop shells with the frontend embedded, so installing dependencies is
+> enough; a source checkout has the shells built in one click by the installer
+> (Node.js >=18 and the Rust toolchain required).
 
 (Chinese version: [quickstart.md](quickstart.md))
 
@@ -171,8 +172,8 @@ The workbench "Model Tools" card (or `scripts\run_modeltools.bat`):
   `platform_data/ui_lang.json`; a few uncovered texts fall back to Chinese;
 - **Are model weights plaintext?** Yes. Training / pruning / acceleration artifacts are all
   plaintext (`best.pt`, `best_pruned.pt`, `.engine`);
-- **Which TensorRT to install**: match your CUDA major version and install into the engine
-  environment `venv-engine\Scripts\pip install tensorrt`; or set `TENSORRT_DIR` to a folder
+- **Which TensorRT to install**: match your CUDA major version and install into the project
+  virtual environment `venv\Scripts\pip install tensorrt`; or set `TENSORRT_DIR` to a folder
   containing `nvinfer_10.dll`. Engines are bound to the building GPU's compute capability (an
   engine built on an RTX 30 card will not load on a 20-series card);
 - **Where is the inference service API key**: `platform_data/service/config.json`
