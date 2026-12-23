@@ -3,8 +3,8 @@
 - 模型走 engine.models.registry.load_model 唯一入口（.pt/.engine；GPU 可用自动用）；
 - 形状映射：检出框→rectangle；分割掩码→多边形（cv2.findContours + approxPolyDP，
   eps 控制简化程度）；每图一个 JSON（不内嵌 imageData，与瘦身一致）；
-- 跳过已有同名 JSON 的图（可关）；进度/取消由调用方（窗口 QThread）驱动；
-- 输出可被 labelme.label_file.load 直接打开（旧 JSON 兼容加载已验）。
+- 跳过已有同名 JSON 的图（可关）；进度/取消由调用方线程驱动；
+- 输出与 labelme JSON 格式兼容（旧 JSON 兼容加载已验）。
 """
 
 import json
