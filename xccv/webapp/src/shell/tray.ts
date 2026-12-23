@@ -1,0 +1,78 @@
+/**
+ * 推理服务托盘（服务子窗存在期间常驻）：显示服务窗 / 灵动岛开关 /
+ * 停止推理服务 / 退出。关闭服务窗 = 缩到托盘，服务继续运行；
+ * 菜单文案随界面语言重建。
+ */
+import i18next from 'i18next'
+import { Image } from '@tauri-apps/api/image'
+import { Menu } from '@tauri-apps/api/menu'
+import { TrayIcon } from '@tauri-apps/api/tray'
+import { isShell } from './tauri'
+
+const t = (key: string): string => i18next.t(`common:${key}`, { defaultValue: key })
+
+export interface ServiceTrayActions {
+  show: () => void
+  stop: () => Promise<void>
+  quit: () => Promise<void>
+  toggleIsland: () => Promise<void>
+  islandOn: () => Promise<boolean>
+}
+
+let tray: TrayIcon | null = null
+let actions: ServiceTrayActions | null = null
+
+/** 托盘是否已就位（系统无托盘或创建失败时为 false：关闭服务窗须真退出） */
+export function serviceTrayAvailable(): boolean {
+  return tray !== null
+}
+
+/** 卸载托盘（语言切换重建前，或真正退出时） */
+export async function removeServiceTray(): Promise<void> {
+  const current = tray
+  tray = null
+  actions = null
+  if (current) await current.close().catch(() => undefined)
+}
+
+/** 创建（或重建）托盘；返回卸载函数 */
+export async function installServiceTray(current: ServiceTrayActions): Promise<() => void> {
+  if (!isShell()) return () => undefined
+  await removeServiceTray()
+  actions = current
+  const bytes = new Uint8Array(await (await fetch('icons/deploy.png')).arrayBuffer())
+  tray = await TrayIcon.new({
+    id: 'xccv-service',
+    icon: await Image.fromBytes(bytes),
+    tooltip: t('tray.tooltip'),
+    // 左键单击 = 显示服务窗，菜单走右键
+    showMenuOnLeftClick: false,
+    action: (event) => {
+      // 仅左键弹起触发显示；右键留给菜单，否则菜单弹出即被服务窗抢焦点闪没
+      if (event.type === 'Click' && event.button === 'Left' && event.buttonState === 'Up') actions?.show()
+    },
+  })
+  await rebuildServiceTrayMenu()
+  return () => void removeServiceTray()
+}
+
+/** 语言切换或灵动岛状态变化后重建菜单 */
+export async function rebuildServiceTrayMenu(): Promise<void> {
+  const current = tray
+  if (!current || !actions) return
+  const handlers = actions
+  const islandOn = await handlers.islandOn()
+  const menu = await Menu.new({
+    items: [
+      { id: 'show', text: t('tray.show'), action: () => handlers.show() },
+      {
+        id: 'island',
+        text: islandOn ? t('tray.hideIsland') : t('tray.showIsland'),
+        action: () => void handlers.toggleIsland(),
+      },
+      { id: 'stop', text: t('tray.stop'), action: () => void handlers.stop() },
+      { id: 'quit', text: t('tray.quit'), action: () => void handlers.quit() },
+    ],
+  })
+  await current.setMenu(menu).catch(() => undefined)
+}
