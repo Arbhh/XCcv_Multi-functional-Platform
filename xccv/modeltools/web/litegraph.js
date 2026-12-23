@@ -339,35 +339,18 @@
             name,
             object
         ) {
-            var ctor_code = "";
-            if(object.inputs)
-            for(var i=0; i < object.inputs.length; ++i)
-            {
-                var _name = object.inputs[i][0];
-                var _type = object.inputs[i][1];
-                if(_type && _type.constructor === String)
-                    _type = '"'+_type+'"';
-                ctor_code += "this.addInput('"+_name+"',"+_type+");\n";
-            }
-            if(object.outputs)
-            for(var i=0; i < object.outputs.length; ++i)
-            {
-                var _name = object.outputs[i][0];
-                var _type = object.outputs[i][1];
-                if(_type && _type.constructor === String)
-                    _type = '"'+_type+'"';
-                ctor_code += "this.addOutput('"+_name+"',"+_type+");\n";
-            }
-            if(object.properties)
-            for(var i in object.properties)
-            {
-                var prop = object.properties[i];
-                if(prop && prop.constructor === String)
-                    prop = '"'+prop+'"';
-                ctor_code += "this.addProperty('"+i+"',"+prop+");\n";
-            }
-            ctor_code += "if(this.onCreate)this.onCreate()";
-            var classobj = Function(ctor_code);
+            var classobj = function() {
+                if(object.inputs)
+                for(var i=0; i < object.inputs.length; ++i)
+                    this.addInput(object.inputs[i][0], object.inputs[i][1]);
+                if(object.outputs)
+                for(var i=0; i < object.outputs.length; ++i)
+                    this.addOutput(object.outputs[i][0], object.outputs[i][1]);
+                if(object.properties)
+                for(var i in object.properties)
+                    this.addProperty(i, object.properties[i]);
+                if(this.onCreate)this.onCreate();
+            };
             for(var i in object)
                 if(i!="inputs" && i!="outputs" && i!="properties")
                     classobj.prototype[i] = object[i];
@@ -376,7 +359,7 @@
             this.registerNodeType(name, classobj);
             return classobj;
         },
-        
+
         /**
          * Create a new nodetype by passing a function, it wraps it with a proper class and generates inputs according to the parameters of the function.
          * Useful to wrap simple methods that do not require properties, and that only process some input to generate an output.
@@ -395,38 +378,28 @@
             properties
         ) {
             var params = Array(func.length);
-            var code = "";
-            if(param_types !== null) //null means no inputs
-            {
-                var names = LiteGraph.getParameterNames(func);
-                for (var i = 0; i < names.length; ++i) {
-                    var type = 0;
-                    if(param_types)
-                    {
-                        //type = param_types[i] != null ? "'" + param_types[i] + "'" : "0";
-                        if( param_types[i] != null && param_types[i].constructor === String )
-                            type = "'" + param_types[i] + "'" ;
-                        else if( param_types[i] != null )
-                            type = param_types[i];
-                    } 
-                    code +=
-                        "this.addInput('" +
-                        names[i] +
-                        "'," +
-                        type +
-                        ");\n";
+            var names = param_types !== null ? LiteGraph.getParameterNames(func) : [];
+            var classobj = function() {
+                if(param_types !== null) //null means no inputs
+                {
+                    for (var i = 0; i < names.length; ++i) {
+                        var type = 0;
+                        if(param_types)
+                        {
+                            if( param_types[i] != null && param_types[i].constructor === String )
+                                type = param_types[i];
+                            else if( param_types[i] != null )
+                                type = param_types[i];
+                        }
+                        this.addInput(names[i], type);
+                    }
                 }
-            }
-            if(return_type !== null) //null means no output
-            code +=
-                "this.addOutput('out'," +
-                (return_type != null ? (return_type.constructor === String ? "'" + return_type + "'" : return_type) : 0) +
-                ");\n";
-            if (properties) {
-                code +=
-                    "this.properties = " + JSON.stringify(properties) + ";\n";
-            }
-            var classobj = Function(code);
+                if(return_type !== null) //null means no output
+                    this.addOutput("out", return_type != null ? return_type : 0);
+                if (properties) {
+                    this.properties = JSON.parse(JSON.stringify(properties));
+                }
+            };
             classobj.title = name.split("/").pop();
             classobj.desc = "Generated from " + func.name;
             classobj.prototype.onExecute = function onExecute() {
@@ -9247,7 +9220,7 @@ LGraphNode.prototype.executeAction = function(action)
                         ctx.textAlign = "left";
                         var measure = ctx.measureText(title);
                         ctx.fillText(
-                            title.substr(0,20), //avoid urls too long
+                            title,
                             title_height,// + measure.width * 0.5,
                             LiteGraph.NODE_TITLE_TEXT_Y - title_height
                         );
