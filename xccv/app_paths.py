@@ -10,7 +10,6 @@ r"""安装根定位：日志/权重/项目数据等运行期根目录的统一�
 """
 
 import logging
-import os
 import sys
 from pathlib import Path
 
@@ -75,30 +74,22 @@ _wire_engine_paths()
 
 
 def engine_python() -> str:
-    """引擎（ML）venv 解释器路径：任务子进程的执行环境（双 venv）。
+    """任务子进程解释器路径（单虚拟环境：与桥宿主共用同一 venv）。
 
-    候选优先级：
-    1. ``XCCV_ENGINE_PY`` 环境变量（一行 python.exe 完整路径）；
-    2. 仓库根 ``python_engine_path.txt``（setup_env 引擎环境安装时写入）；
-    3. ``python_path.txt``（单环境兼容——venv 同时含 UI 与引擎依赖）；
-    4. ``sys.executable``（开发态兜底）。
+    读取仓库根 ``python_path.txt``（install.bat 写入的解释器路径），
+    文件缺失或路径不可用时回退 ``sys.executable``。
 
-    jobs 域所有子进程（训练/剪枝/导出/批量任务）统一经本函数取解释器，
-    双 venv 拆分后即天然运行在引擎环境（UI 壳层无需装 torch 全家）。
+    jobs 域所有子进程（训练/剪枝/导出/批量任务）统一经本函数取解释器。
     """
-    env = os.environ.get("XCCV_ENGINE_PY", "")
-    if env and Path(env).is_file():
-        return env
     root = app_root()
-    for name in ("python_engine_path.txt", "python_path.txt"):
-        try:
-            line = (root / name).read_text(
-                encoding="utf-8-sig").strip().splitlines()
-            value = line[0].strip() if line else ""
-            if value and Path(value).is_file():
-                return value
-        except Exception:  # noqa: BLE001  读不到即换下一候选
-            log.debug("引擎解释器候选 %s 不可读", name)
+    try:
+        line = (root / "python_path.txt").read_text(
+            encoding="utf-8-sig").strip().splitlines()
+        value = line[0].strip() if line else ""
+        if value and Path(value).is_file():
+            return value
+    except Exception:  # noqa: BLE001  读不到即回退当前解释器
+        log.debug("解释器候选 python_path.txt 不可读")
     return sys.executable
 
 
