@@ -69,3 +69,70 @@ test('剪枝完成提示：done 事件给出中文字样', async ({ page }) => {
   await expect(page.locator('.ant-message-notice').filter({ hasText: '剪枝完成' }))
     .toHaveCount(1, { timeout: 5000 })
 })
+
+test('流程画布页按钮事件：页签点击切换高亮（脚本绑定，不依赖内联事件）', async ({ page }) => {
+  await page.goto('/flow-canvas/index.html')
+  await expect(page.locator('#tab-trad')).toHaveClass(/active/)
+  await page.locator('#tab-ai').click()
+  await expect(page.locator('#tab-ai')).toHaveClass(/active/)
+  await expect(page.locator('#tab-trad')).not.toHaveClass(/active/)
+  await page.locator('#tab-common').click()
+  await expect(page.locator('#tab-common')).toHaveClass(/active/)
+  await page.locator('[data-flow-cmd="toggle_logs"]').first().click()
+  await expect(page.locator('#logpanel')).toHaveCSS('display', 'flex')
+})
+
+test('流程画布英文态：词表先到，页签重绘后节点库不回退中文', async ({ page }) => {
+  await page.addInitScript(() => {
+    (window as unknown as { __I18N_EN: Record<string, string> }).__I18N_EN = {
+      '流程图画布': 'Flow Editor',
+      '适配画布': 'Fit View',
+      '测试节点': 'Demo Node',
+      'AI 算子': 'AI Ops',
+      '节点 ': 'Nodes: ',
+    }
+  })
+  await page.goto('/flow-canvas/index.html')
+  await expect(page.locator('[data-flow-cmd="fit_view"]')).toHaveText('Fit View')
+  await page.evaluate(() => {
+    // 词表先到后重建节点库：节点项与再次切页签均保持英文。
+    const w = window as unknown as {
+      applyNodeLibrary: (p: unknown) => void
+      __I18N_EN: Record<string, string>
+    }
+    w.applyNodeLibrary({
+      port_types: {},
+      nodes: [{
+        name: 'demo', title: '测试节点', category: 'AI', desc: '',
+        inputs: [], outputs: [], params: {},
+      }],
+    })
+  })
+  await page.locator('#tab-ai').click()
+  await expect(page.locator('#palette-list')).toContainText('Demo Node')
+  await page.locator('#tab-common').click()
+  await page.locator('#tab-ai').click()
+  await expect(page.locator('#palette-list')).toContainText('Demo Node')
+})
+
+test('模型工具与百宝箱卡片网格自适应：宽屏超过三列且窄窗无横向溢出', async ({ page }) => {
+  await page.setViewportSize({ width: 1900, height: 900 })
+  await openTools(page)
+  const cardCols = await page.locator('.tools-card-grid').evaluate((el) =>
+    getComputedStyle(el).gridTemplateColumns.split(' ').length)
+  expect(cardCols).toBeGreaterThan(3)
+  const wideOverflow = await page.evaluate(() =>
+    document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect(wideOverflow).toBeLessThanOrEqual(1)
+  await page.locator('[data-testid="tool-card"][data-view="toolbox"]').click()
+  await expect(page.getByTestId('toolbox-view')).toBeVisible()
+  const toolCols = await page.locator('.tools-tool-grid').evaluate((el) =>
+    getComputedStyle(el).gridTemplateColumns.split(' ').length)
+  expect(toolCols).toBeGreaterThan(3)
+  await page.setViewportSize({ width: 1000, height: 640 })
+  await page.goto('/?bridge=mock&route=tools')
+  await expect(page.getByTestId('tools-home')).toBeVisible()
+  const narrowOverflow = await page.evaluate(() =>
+    document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect(narrowOverflow).toBeLessThanOrEqual(1)
+})
