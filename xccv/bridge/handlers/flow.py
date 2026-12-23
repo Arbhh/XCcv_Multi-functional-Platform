@@ -2,7 +2,7 @@
 
 纯逻辑在 xccv/modeltools/flow_web.py（零 Qt）；本文件只做参数校验、
 会话互斥与事件下发。旧版模型链流程显式 unsupported（不静默降级——
-部署 Web 版暂不支持旧链推理，Qt 回退入口仍可用）。
+运行统一走新引擎，旧链请在新画布中重建）。
 """
 
 import logging
@@ -16,7 +16,7 @@ from ..errors import BridgeError
 
 log = logging.getLogger(__name__)
 
-_OLD_CHAIN_MSG = "旧版模型链流程请在 Qt 回退入口使用（部署 Web 版暂不支持旧链推理）"
+_OLD_CHAIN_MSG = "旧版模型链流程暂不支持运行（请在新画布中用新算子重建流程）"
 
 
 def _session_locked(be):
@@ -295,9 +295,20 @@ def flow_new_flow(be, args):
 
 
 @command("flow.open_canvas", required=("flow_path",), gui=True,
-         desc="打开流程画布窗（宿主实现：惰性 FlowGraphWebWindow 复用）")
+         desc="打开流程画布窗（宿主实现）")
 def flow_open_canvas(be, args):
     raise BridgeError("unsupported", "当前宿主不支持流程画布窗")
+
+
+@command("flow.canvas", required=("action",),
+         desc="流程画布页动作（{action, …}）；结果与通知经 flow.canvas_event 事件下发")
+def flow_canvas(be, args):
+    from ...modeltools.canvas_bridge import canvas_dispatch
+
+    try:
+        return canvas_dispatch(be, args)
+    except ValueError as e:
+        raise BridgeError("bad_args", str(e)) from e
 
 
 # ---- 自定义算子（工作台编辑/导入/热重载；纯逻辑复用 custom_ops）----

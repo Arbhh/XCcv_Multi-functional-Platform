@@ -1,7 +1,7 @@
 """部署平台命令：推理服务的状态/启停/配置、模型加载与 C# Demo 启动。
 
 桥进程零 Qt：服务控制复用 service.config 的单一配置源与 engine_python 拉起
-策略（与 deploy_platform.py 同口径），HTTP 走 stdlib/requests 同步短请求，
+    策略（服务端同口径），HTTP 走 stdlib/requests 同步短请求，
 所有失败回结构化结果或 BridgeError，无宿主/无服务时也不会弹窗或崩溃。
 """
 
@@ -19,7 +19,7 @@ import requests
 
 from ...app_paths import app_root, engine_python
 from ...engine.result_compare import compare_results  # 一致性口径单一实现；本模块再导出
-from ...platform_win import NO_WINDOW_FLAGS, find_csc
+from ...platform_win import NO_WINDOW_FLAGS, find_csc, kill_process_tree
 from ...service.config import ServiceConfig, generate_api_key, load_config, save_config
 from ...sessions.infer import InferSession
 from ..catalog import command
@@ -27,7 +27,7 @@ from ..errors import BridgeError
 
 log = logging.getLogger(__name__)
 
-_STARTING_WINDOW_S = 45.0   # 与 service_health 三态口径一致
+_STARTING_WINDOW_S = 45.0   # 启动中态宽限窗口（三态口径）
 _STOP_GRACE_S = 6.0
 _HEALTH_TIMEOUT_S = 1.2
 _METRICS_LIMIT = 20 * 1024
@@ -207,13 +207,18 @@ def _gpu_fields(running: bool, health: dict | None) -> tuple[str, float | None, 
     return gpu_line, pct, gpu_text
 
 
-def _island_enabled() -> bool:
+def _shell_prefs() -> dict:
+    """Shared shell UI preferences (ui_prefs.json); unreadable file = defaults."""
     try:
         path = app_root() / "platform_data" / "ui_prefs.json"
         prefs = json.loads(path.read_text(encoding="utf-8"))
-        return bool(prefs.get("island_enabled", True))
+        return prefs if isinstance(prefs, dict) else {}
     except (OSError, ValueError):
-        return True
+        return {}
+
+
+def _island_enabled() -> bool:
+    return bool(_shell_prefs().get("island_enabled", True))
 
 
 def _status_data(be, *, probe: bool = True, cfg: ServiceConfig | None = None,
@@ -241,6 +246,7 @@ def _status_data(be, *, probe: bool = True, cfg: ServiceConfig | None = None,
             "port": int(cfg.port),
             "api_key": cfg.api_key,
             "island_enabled": _island_enabled(),
+            "island_pos": _shell_prefs().get("island_pos"),
             "gpu_line": gpu_line,
             "gpu_pct": gpu_pct,
             "gpu_text": gpu_text,
@@ -422,15 +428,12 @@ def _stop_flow(be, cfg: ServiceConfig) -> dict:
             break
         time.sleep(0.2)
     if proc is not None and proc.poll() is None:
-        proc.terminate()
+        # 优雅停服超时：整棵进程树终止，避免引擎 worker 残留。
+        kill_process_tree(proc.pid)
         try:
             proc.wait(timeout=2)
         except subprocess.TimeoutExpired:
-            proc.kill()
-            try:
-                proc.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                log.warning("服务进程强杀后仍未退出: pid=%s", proc.pid)
+            log.warning("服务进程强杀后仍未退出: pid=%s", proc.pid)
     if not stopped_ok:
         ok, _ = _probe_health(cfg, timeout=0.4)
         stopped_ok = not ok

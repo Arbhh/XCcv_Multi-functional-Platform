@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from ...app_paths import app_root, engine_python
+from ...i18n import tr
 from ..catalog import all_specs, command
 from ..errors import BridgeError
 
@@ -87,6 +88,21 @@ def system_set_theme(be, args):
     _write_prefs("theme", theme)   # 桌面端各窗口经偏好文件监听同步切换
     be.publish("system.theme", {"theme": theme})
     return {"theme": theme}
+
+
+# 可由桌面壳持久化的界面偏好键（灵动岛开关与位置，沿用 Qt 版同名键；
+# 其余偏好键由后端各模块自管，不开放写入口）
+_SHELL_PREF_KEYS = ("island_enabled", "island_pos")
+
+
+@command("system.set_prefs", required=("key", "value"),
+         desc="Persist a shell UI preference (island_enabled / island_pos)")
+def system_set_prefs(be, args):
+    key = args.get("key")
+    if key not in _SHELL_PREF_KEYS:
+        raise BridgeError("bad_args", tr("不支持的偏好键"))
+    _write_prefs(key, args.get("value"))
+    return {"key": key, "value": args.get("value")}
 
 
 @command("system.pick_dir", optional=("title", "path"), gui=True,

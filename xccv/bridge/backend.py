@@ -11,6 +11,7 @@ import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
+from ..i18n import localize_payload, localize_text
 from .catalog import get
 from .catalog import handler as get_handler
 from .errors import BridgeError
@@ -20,7 +21,8 @@ log = logging.getLogger(__name__)
 
 
 def _err(req_id, code: str, message: str) -> dict:
-    return {"id": req_id, "ok": False, "error": {"code": code, "message": message}}
+    return {"id": req_id, "ok": False,
+            "error": {"code": code, "message": localize_text(message)}}
 
 
 def _jsonable(data):
@@ -29,7 +31,7 @@ def _jsonable(data):
 
 
 class BridgeBackend:
-    """命令分发器 + 会话/任务状态持有者。host 标识宿主形态（qt/dev）。"""
+    """命令分发器 + 会话/任务状态持有者。host 标识宿主形态（dev/ws）。"""
 
     host = "dev"
 
@@ -55,7 +57,7 @@ class BridgeBackend:
 
     # ---- 对外 ----
     def publish(self, event: str, data: dict) -> None:
-        self.hub.publish(event, data)
+        self.hub.publish(event, localize_payload(data, allow_text=True))
 
     def install_gui(self, hooks: dict) -> None:
         """注入界面线程钩子（文件对话框/系统打开等，由桌面宿主提供）。"""
@@ -123,7 +125,8 @@ class BridgeBackend:
             log.exception("桥命令失败: %s", e)
             respond(_err(req_id, "internal", f"{type(e).__name__}: {e}"))
             return
-        respond({"id": req_id, "ok": True, "data": _jsonable(data)})
+        respond({"id": req_id, "ok": True,
+                 "data": localize_payload(_jsonable(data))})
 
     def _on_engine_status(self, text: str, frac) -> None:
         if text:
