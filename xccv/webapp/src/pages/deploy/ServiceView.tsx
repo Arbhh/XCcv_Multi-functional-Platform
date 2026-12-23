@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { App as AntdApp, Button, Checkbox, Input, InputNumber, Progress } from 'antd'
 import { useTranslation } from 'react-i18next'
 import { deployApi, systemApi } from '../../bridge/api'
+import { useServiceShell } from '../../shell/useServiceShell'
 import { copyText, StatusDot, useDeployStatus } from './shared'
 
 /** 推理服务窗（对齐 Qt ServicePanel：服务状态/配置/一致性自检 + 运行洞察）。 */
@@ -10,6 +11,7 @@ export default function ServiceView() {
   const { t } = useTranslation('deploy')
   const { message } = AntdApp.useApp()
   const { status, refresh } = useDeployStatus()
+  useServiceShell()
   const [busy, setBusy] = useState(false)
   const [island, setIsland] = useState(status.island_enabled)
   const [apiList, setApiList] = useState<string[]>([])

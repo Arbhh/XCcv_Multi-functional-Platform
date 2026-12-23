@@ -30,7 +30,7 @@
   "resultTitle": "检出结果",
   "verdictOk": "判定 OK",
   "verdictNg": "判定 NG",
-  "oldChainUnsupported": "旧版模型链流程请在 Qt 回退入口使用（部署 Web 版暂不支持旧链推理）",
+  "oldChainUnsupported": "旧版模型链流程暂不支持运行（请在新画布中用新算子重建流程）",
   "canvasOpened": "画布窗已打开（宿主窗口）",
   "canvasFail": "画布打开失败：{{err}}",
   "browserNoHost": "浏览器开发态无宿主窗，画布在桌面壳内打开",

@@ -45,7 +45,7 @@ export function StatusDot({ status, text }: { status: DeployStatus['status']; te
   )
 }
 
-/** API Key 复制：优先 Clipboard API，QtWebEngine 83 无该 API 时走 textarea 兜底。 */
+/** API Key 复制：优先 Clipboard API，不可用时走 textarea 兜底。 */
 export async function copyText(text: string): Promise<boolean> {
   try {
     if (navigator.clipboard && window.isSecureContext) {

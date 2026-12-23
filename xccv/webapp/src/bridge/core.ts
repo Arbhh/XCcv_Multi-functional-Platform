@@ -45,11 +45,11 @@ export class BridgeCore implements Bridge {
       onEvent: (name, data) => this.dispatch(name, data),
     }).then(
       () => this.setState('ready'),
-      (err) => this.setState(this.transport.kind === 'none' ? 'unavailable' : 'error', String(err)),
+      (err) => this.setState('error', String(err)),
     )
   }
 
-  /** 断线自愈：重跑传输握手（Qt 信号只绑一次，重连仅更新回调与状态）。
+  /** 断线自愈：重跑传输握手（传输层重连仅更新回调与状态）。
    * 触发=invoke 时发现非 ready（承载窗口长会话中桥意外失效的恢复路径）。 */
   reconnect(): Promise<void> {
     if (this.reconnecting || this.status.state === 'ready') return this.ready
@@ -139,6 +139,11 @@ export class BridgeCore implements Bridge {
     }
     set.add(handler as EventHandler)
     return () => set?.delete(handler as EventHandler)
+  }
+
+  /** 本地注入一条推送事件：桌面壳的窗口消息与后端推送走同一分发路径 */
+  emitLocal(event: string, data: unknown): void {
+    this.dispatch(event, data)
   }
 
   private onResponse(env: BridgeEnvelope) {

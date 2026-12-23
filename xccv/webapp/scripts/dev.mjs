@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
+const WEBAPP = fileURLToPath(new URL('../', import.meta.url))
 
 function shellPython() {
   // 界面壳层解释器（python_path.txt 首行）；缺文件时退系统 PATH 上的 python
@@ -44,7 +45,7 @@ function run(cmd, args, options = {}) {
 process.on('SIGINT', () => stopAll(0))
 process.on('SIGTERM', () => stopAll(0))
 
-run(shellPython(), ['-m', 'xccv.bridge.dev_server'])
+run(shellPython(), ['-m', 'xccv.bridge.ws_server'])
 // 等桥服务就绪（状态文件出现）再起前端，首屏即可握手
 const deadline = Date.now() + 20000
 const wait = setInterval(() => {
@@ -60,8 +61,11 @@ const wait = setInterval(() => {
     const viteArgs = process.argv.slice(2)
     if (viteArgs[0] === '--') viteArgs.shift()
     // vite 7 起包 exports 不再暴露 ./bin/vite.js，require.resolve 会抛
-    // ERR_PACKAGE_PATH_NOT_EXPORTED——按包内物理路径定位（bin 入口仍在）
-    const viteBin = fileURLToPath(new URL('node_modules/vite/bin/vite.js', import.meta.url))
-    run(process.execPath, [viteBin, ...viteArgs])
+    // ERR_PACKAGE_PATH_NOT_EXPORTED——按包内物理路径定位（bin 入口仍在；
+    // 路径相对 webapp 根，不是本脚本所在的 scripts 目录）
+    const viteBin = fileURLToPath(new URL('../node_modules/vite/bin/vite.js', import.meta.url))
+    // Vite 须在 webapp 目录启动才会读到 vite.config.ts（回环 host + /__bridge
+    // 代理 + React 插件）；在仓库根启动只会落默认配置
+    run(process.execPath, [viteBin, ...viteArgs], { cwd: WEBAPP })
   }
 }, 250)

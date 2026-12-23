@@ -323,6 +323,15 @@
     "desc": "停止进行中的流程批量（当前图跑完即停）"
   },
   {
+    "name": "flow.canvas",
+    "required": [
+      "action"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "流程画布页动作（{action, …}）；结果与通知经 flow.canvas_event 事件下发"
+  },
+  {
     "name": "flow.chain_run",
     "required": [
       "steps",
@@ -446,7 +455,7 @@
     ],
     "optional": [],
     "gui": true,
-    "desc": "打开流程画布窗（宿主实现：惰性 FlowGraphWebWindow 复用）"
+    "desc": "打开流程画布窗（宿主实现）"
   },
   {
     "name": "flow.pack",
@@ -816,6 +825,16 @@
     "optional": [],
     "gui": false,
     "desc": "切换界面语言（全平台共享偏好）"
+  },
+  {
+    "name": "system.set_prefs",
+    "required": [
+      "key",
+      "value"
+    ],
+    "optional": [],
+    "gui": false,
+    "desc": "Persist a shell UI preference (island_enabled / island_pos)"
   },
   {
     "name": "system.set_theme",
