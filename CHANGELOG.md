@@ -31,6 +31,7 @@ English changelog: [CHANGELOG_EN.md](CHANGELOG_EN.md)
 - **托盘右键菜单与服务窗焦点**：托盘单击回调按按键过滤（仅左键恢复窗口），右键菜单保持展开、不再一闪而过并直接打开推理服务界面。
 - **全新安装环境无法建立 WebSocket 桥连接**：依赖清单补齐 `websockets`（uvicorn 的 WebSocket 协议实现）；此前清单仅含裸 uvicorn，全新装机上桥宿主虽能启动但握手必然失败，已由解包发布包的全新安装实测闭环。
 - **流程画布在桌面壳中加载报错**：LiteGraph 内置节点注册在加载期用 `Function()` 动态构造节点类，被桌面壳严格内容安全策略拦截并导致页面报错与壳自检失败；改为等价的零 `eval` 构造器（`buildNodeClassFromObject` / `wrapFunctionAsNode`），并补静态守卫锁。
+- **CI 前端任务的 pnpm store 缓存对齐**：新增根级 `.npmrc`（与 `xccv/webapp/.npmrc` 同口径，`store-dir=~/.xccv-pnpm-store`），使 CI 的 pnpm store 缓存探针与实际安装路径一致，缓存保存不再失败。
 
 ### 移除
 

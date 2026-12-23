@@ -24,6 +24,7 @@
 !/run.py
 !/run_main.bat
 !/install.bat
+!/.npmrc
 !/.github/
 
 # ---- 发布目录（整目录放行，目录内产物按下文排除）----

@@ -32,6 +32,7 @@ Chinese changelog: [CHANGELOG.md](CHANGELOG.md)
 - **Tray right-click menu and service-window focus**: the tray click callback now filters by button (only a left click restores the window), so the context menu stays open instead of flashing and opening the inference service directly.
 - **Fresh installs could not establish the WebSocket bridge**: the dependency list now includes `websockets` (uvicorn's WebSocket protocol implementation); previously the list only had plain uvicorn, so on a fresh machine the bridge host started but every handshake failed; closed the loop with an unpack-the-release-package fresh-install test.
 - **Flow canvas load error inside the desktop shell**: LiteGraph's built-in node registration builds node classes with `Function()` at load time, which the shell's strict content-security policy blocks, producing page errors and a failing shell selftest; replaced with equivalent eval-free constructors (`buildNodeClassFromObject` / `wrapFunctionAsNode`) and added a static guard.
+- **CI web job pnpm store cache alignment**: a root `.npmrc` (same contract as `xccv/webapp/.npmrc`, `store-dir=~/.xccv-pnpm-store`) makes the CI pnpm-store cache probe resolve to the actual install path, so cache saving no longer fails.
 
 ### Removed
 
