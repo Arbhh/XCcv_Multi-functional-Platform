@@ -1,7 +1,7 @@
 """jobs 运行器契约测试。
 
 覆盖：事件泵（hello/phase/done）、并发闸互斥、取消（优雅+强杀 ≤3s）、
-jobs 包纯净性（零 Qt、零应用层 import）。纯 subprocess，不建 QApplication。
+jobs 包纯净性（不依赖应用层）。纯 subprocess。
 """
 
 import re
@@ -120,43 +120,24 @@ class JobsRunnerTest(unittest.TestCase):
         self.assertEqual(done_ev["metrics"].get("dst"), "selftest.engine")
 
     def test_engine_python_fallback_chain(self):
-        """engine_python 候选链：环境变量 → 引擎提示文件 → python_path → 兜底。"""
-        import os as _os
-
+        """engine_python（单虚拟环境）：python_path.txt → sys.executable 兜底。"""
         from xccv import app_paths
 
-        saved_env = _os.environ.pop("XCCV_ENGINE_PY", None)
-        saved_hint = _os.environ.pop("XCCV_PY", None)
-        # 本机若已有双 venv 安装写入的解释器提示文件，先挪开以覆盖兜底
-        # 分支（测试结束原样恢复，恢复排在假文件清理之后执行）
         root = app_paths.app_root()
+        marker = root / "python_path.txt"
         moved: list[tuple[Path, Path]] = []
-        for name in ("python_engine_path.txt", "python_path.txt"):
-            marker = root / name
-            if marker.is_file():
-                bak = marker.with_name(name + ".test-bak")
-                marker.rename(bak)
-                moved.append((marker, bak))
+        if marker.is_file():
+            bak = marker.with_name(marker.name + ".test-bak")
+            marker.rename(bak)
+            moved.append((marker, bak))
         self.addCleanup(lambda: [bak.rename(p) for p, bak in moved])
-        try:
-            # 候选文件缺失 → sys.executable 兜底
-            self.assertEqual(app_paths.engine_python(), sys.executable)
-            # python_engine_path.txt 优先于 python_path.txt
-            fake = sys.executable   # 真实存在且可执行的路径
-            (app_paths.app_root() / "python_engine_path.txt").write_text(
-                fake + "\n", encoding="utf-8")
-            self.addCleanup(lambda: (app_paths.app_root()
-                                     / "python_engine_path.txt").unlink(
-                                         missing_ok=True))
-            self.assertEqual(app_paths.engine_python(), fake)
-            # 环境变量最高优先
-            _os.environ["XCCV_ENGINE_PY"] = fake
-            self.assertEqual(app_paths.engine_python(), fake)
-        finally:
-            if saved_env is not None:
-                _os.environ["XCCV_ENGINE_PY"] = saved_env
-            if saved_hint is not None:
-                _os.environ["XCCV_PY"] = saved_hint
+        # 提示文件缺失 → sys.executable 兜底
+        self.assertEqual(app_paths.engine_python(), sys.executable)
+        # python_path.txt 指向可用解释器 → 优先采用
+        fake = sys.executable
+        marker.write_text(fake + "\n", encoding="utf-8")
+        self.addCleanup(lambda: marker.unlink(missing_ok=True))
+        self.assertEqual(app_paths.engine_python(), fake)
 
     def test_hello_version_mismatch_warns_only(self):
         """hello 版本异常：轻校验只告警不终止（事件照常转发）。"""
@@ -216,8 +197,7 @@ class JobsRunnerTest(unittest.TestCase):
     def test_jobs_package_purity(self):
         root = Path(__file__).resolve().parent.parent / "xccv" / "jobs"
         bad = re.compile(
-            r"^\s*(?:from\s+(?:PyQt5|PySide6|QtWidgets|QtCore|QtGui|.*app_paths)"
-            r"(?:\s|\.)|import\s+(?:PyQt5|PySide6|.*app_paths)\b)")
+            r"^\s*(?:from\s+\S*app_paths(?:\s|\.)|import\s+\S*app_paths\b)")
         offenders = []
         n = 0
         for path in sorted(root.rglob("*.py")):

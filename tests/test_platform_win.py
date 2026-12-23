@@ -19,7 +19,7 @@ from xccv import platform_win as pw
 
 
 class PlatformWinBasicsTest(unittest.TestCase):
-    """模块基本契约：零 Qt/torch、旗标与平台判断正确。"""
+    """模块基本契约：仅标准库、零重依赖，旗标与平台判断正确。"""
 
     def test_module_is_stdlib_only(self):
         tree = ast.parse((REPO / "xccv" / "platform_win.py").read_text(
@@ -30,7 +30,7 @@ class PlatformWinBasicsTest(unittest.TestCase):
                 roots.update(a.name.split(".")[0] for a in node.names)
             elif isinstance(node, ast.ImportFrom) and node.module:
                 roots.add(node.module.split(".")[0])
-        for banned in ("PyQt5", "torch", "numpy", "cv2"):
+        for banned in ("torch", "numpy", "cv2"):
             self.assertNotIn(banned, roots)
 
     def test_is_windows_flag(self):

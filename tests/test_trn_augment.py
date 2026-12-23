@@ -428,59 +428,6 @@ class FingerprintTest(unittest.TestCase):
             self.assertTrue(f1.startswith("v2:"))
 
 
-class GuardDecisionTest(unittest.TestCase):
-    def test_no_rotate_passes(self):
-        self.assertIsNone(
-            __import__("xccv.training.training_window", fromlist=["x"])
-            .rotate_guard_decision({}, {}, {1.5}))
-
-    def test_consistent_aspect_passes(self):
-        tw = __import__("xccv.training.training_window", fromlist=["x"])
-        self.assertIsNone(
-            tw.rotate_guard_decision({"rotate90": {}}, {}, {1.5}))
-
-    def test_inconsistent_aspect_blocks(self):
-        tw = __import__("xccv.training.training_window", fromlist=["x"])
-        decision = tw.rotate_guard_decision({"rotate90": {}}, {}, {1.5, 1.0})
-        self.assertEqual(decision[0], "enable")
-
-    def test_crop_with_full_prob_passes(self):
-        tw = __import__("xccv.training.training_window", fromlist=["x"])
-        self.assertIsNone(tw.rotate_guard_decision(
-            {"rotate90": {}, "random_crop": {"ratio": 1.0}},
-            {"random_crop": 1.0}, {1.5, 1.0}))
-
-    def test_crop_partial_prob_requires_fix(self):
-        tw = __import__("xccv.training.training_window", fromlist=["x"])
-        decision = tw.rotate_guard_decision(
-            {"rotate90": {}, "random_crop": {}}, {"random_crop": 0.5}, {1.5, 1.0})
-        self.assertEqual(decision[0], "prob")
-
-    def test_legacy_missing_prob_defaults_to_block(self):
-        """旧项目无 augment_probs 字段：默认 0.5 → 必须提示补齐为 100%。"""
-        tw = __import__("xccv.training.training_window", fromlist=["x"])
-        decision = tw.rotate_guard_decision(
-            {"rotate90": {}, "random_crop": {}}, {}, {1.5, 1.0})
-        self.assertEqual(decision[0], "prob")
-
-
-class DoubleSpinTextTest(unittest.TestCase):
-    """Q1：小数参数框最小位数显示，改值不再需要删尾零。"""
-
-    def test_minimal_text(self):
-        from xccv.training.training_window import _DoubleSpin
-
-        self.assertEqual(_DoubleSpin.textFromValue(object(), 0.5), "0.5")
-        self.assertEqual(_DoubleSpin.textFromValue(object(), 1.0), "1")
-        self.assertEqual(_DoubleSpin.textFromValue(object(), 0.25), "0.25")
-        self.assertEqual(_DoubleSpin.textFromValue(object(), 1e-3), "0.001")
-
-    def test_value_from_text(self):
-        from xccv.training.training_window import _DoubleSpin
-
-        self.assertAlmostEqual(_DoubleSpin.valueFromText(object(), "0.3"), 0.3)
-
-
 class BuildLabelsFromShapesTest(unittest.TestCase):
     def test_matches_sample_based_builder(self):
         tmp = tempfile.TemporaryDirectory()

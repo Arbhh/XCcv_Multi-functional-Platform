@@ -545,51 +545,33 @@ class AnnotContractTest(unittest.TestCase):
         self.assertTrue(all("name" in m and "available" in m for m in res["models"]))
         self.assertEqual(be.events[-1][0], "sam.backend_changed")
 
-    def test_standalone_web_window_entry_wiring(self):
-        """标注平台单开窗口：launcher/run 指向 Web 承载窗，Qt 旧入口降级为 *_qt 回退。"""
+    def test_annotation_entry_wiring(self):
+        """标注平台入口：桌面壳承载（launcher/run/bat），前端不引用已退役键。"""
         import importlib.util
 
-        from xccv import launcher, platform_entry
+        from xccv import launcher
 
-        self.assertEqual(launcher.PLATFORMS["annotation"][1],
-                         "xccv.annotation.annotator_web_window")
-        self.assertEqual(launcher.PLATFORMS["annotation_qt"][1],
-                         "xccv.annotation.annotator_window")
-        self.assertIn("annotation", platform_entry._WEB_SHELL_KEYS)
+        self.assertIn("annotation", launcher.SHELL_KEYS)
         spec = importlib.util.spec_from_file_location("xccv_run_check", REPO / "run.py")
         run_mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(run_mod)
-        self.assertEqual(run_mod.PLATFORMS["annotation"],
-                         "xccv.annotation.annotator_web_window")
-        self.assertEqual(run_mod.PLATFORMS["annotation_qt"],
-                         "xccv.annotation.annotator_window")
-        # Web 为唯一用户入口：启动脚本与前端源码不得引用 Qt 入口/隐藏回退键
+        self.assertEqual(run_mod.SHELL_PLATFORMS["annotation"], "annotation")
         run_bat = (REPO / "scripts" / "run_annotation.bat").read_text(encoding="utf-8")
         self.assertIn("run.py annotation", run_bat)
-        self.assertNotIn("annotation_qt", run_bat)
+        self.assertNotIn("_qt", run_bat)
         dev_bat = REPO / "scripts" / "运行标注平台.bat"
         if dev_bat.is_file():  # 开发机中文快捷脚本不随开源树分发
             dev_text = dev_bat.read_text(encoding="utf-8")
-            self.assertIn("xccv.annotation.annotator_web_window", dev_text)
-            self.assertNotIn("xccv.annotation.annotator_window", dev_text)
+            self.assertIn("run_annotation.bat", dev_text)
         webapp_src = REPO / "xccv" / "webapp" / "src"
         for path in webapp_src.rglob("*"):
             if path.suffix not in (".ts", ".tsx", ".json") or not path.is_file():
                 continue
             self.assertNotIn("annotation_qt", path.read_text(encoding="utf-8"),
-                             f"前端不得引用隐藏 Qt 回退键：{path.relative_to(REPO)}")
+                             f"前端不得引用已退役键：{path.relative_to(REPO)}")
         meta = (webapp_src / "pages" / "annotate" / "index.ts").read_text(
             encoding="utf-8")
         self.assertIn("launchKey: 'annotation'", meta)
-
-    def test_web_window_source_contract(self):
-        src = (REPO / "xccv" / "annotation" / "annotator_web_window.py").read_text(
-            encoding="utf-8")
-        for frag in ("WebShellMixin", "install_common_gui", "_init_web_shell(",
-                     "route=annotate", 'early_splash("annotation"',
-                     "annot.open_dir", "AnnotatorWebWindow"):
-            self.assertIn(frag, src)
-        self.assertNotIn("setWebChannel", src)
 
     def test_webapp_standalone_mount_without_main_nav(self):
         app_src = (REPO / "xccv" / "webapp" / "src" / "App.tsx").read_text(encoding="utf-8")

@@ -1,13 +1,12 @@
-"""整体解耦回归锁：壳层零 ML / 依赖声明闭包 / 逻辑与界面分层。
+"""整体解耦回归锁：壳层零 ML / 依赖声明闭包 / 模型目录与远程会话。
 
-覆盖四组行为：
+覆盖三组行为：
 - 壳层命令电池：零 torch 进程内逐条跑桥命令（开发解释器装 ML 导入阻断器；
-  仓库根存在纯壳 venv-shell 时再真实跑一遍）；
+  仓库根存在单虚拟环境 venv 时再真实跑一遍）；
 - 依赖声明闭包：Web 承载壳导入闭包用到的第三方模块必须由 requirements.txt
-  壳层组声明（直接或传递），防再出现未声明依赖；
-- 模型目录/远程会话：零 torch 模型清单、同会话多模型实例的权重核对重载；
-- 逻辑与界面分层：Qt 工作台委托纯逻辑层、单一来源常量/实现、文案钩子、
-  一致性自检走独立引擎会话。
+  声明（直接或传递），防再出现未声明依赖；
+- 模型目录/远程会话：零 torch 模型清单、同会话多模型实例的权重核对重载、
+  单一来源常量/实现与一致性自检走独立引擎会话。
 """
 
 from __future__ import annotations
@@ -23,26 +22,21 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
 REPO = Path(__file__).resolve().parent.parent
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 # 解释器启动钩子/二进制运行期垫片：没有分发元数据，与壳层依赖无关
 _SHIM_MODULES = {"__main__", "cython_runtime", "sip"}
-_LOCAL_PACKAGES = {"xccv", "labelme"}
+_LOCAL_PACKAGES = {"xccv"}
 _SHELL_IMPORTS = (
-    "xccv.main_web_window", "xccv.testing.testing_web_window",
-    "xccv.training.training_web_window", "xccv.modeltools.modeltools_web_window",
-    "xccv.annotation.annotator_web_window",
-    "xccv.bridge.dev_server", "xccv.deploy.service_window", "xccv.bridge.handlers",
+    "xccv.bridge.ws_server", "xccv.bridge.handlers",
+    "xccv.defectgen.server", "xccv.launcher",
 )
 
 
 def _run(args: list, timeout: float = 600) -> subprocess.CompletedProcess:
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen",
-               PYTHONIOENCODING="utf-8", XCCV_UI_LANG="zh")
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", XCCV_UI_LANG="zh")
     return subprocess.run(args, cwd=str(REPO), env=env, capture_output=True,
                           text=True, encoding="utf-8", errors="replace",
                           timeout=timeout, check=False)
@@ -61,14 +55,14 @@ class ShellCommandBatteryTest(unittest.TestCase):
                          f"命令电池失败：\n{out.stdout}\n{out.stderr[-2000:]}")
         self.assertIn("shell-battery OK", out.stdout)
 
-    def test_battery_in_pure_shell_venv(self):
-        """仓库根的纯壳 venv（按 requirements.txt 壳层组建的真实环境）。"""
-        shell_py = REPO / "venv-shell" / "Scripts" / "python.exe"
-        if not shell_py.is_file():
-            self.skipTest("本机无 venv-shell（纯壳环境未实装）")
-        out = _run([str(shell_py), "-m", "tests._shell_battery", "--no-blocker"])
+    def test_battery_in_single_venv(self):
+        """仓库根单虚拟环境（按 requirements.txt 安装的真实环境）。"""
+        venv_py = REPO / "venv" / "Scripts" / "python.exe"
+        if not venv_py.is_file():
+            self.skipTest("本机无 venv（单环境未实装）")
+        out = _run([str(venv_py), "-m", "tests._shell_battery", "--no-blocker"])
         self.assertEqual(out.returncode, 0,
-                         f"纯壳 venv 命令电池失败：\n{out.stdout}\n{out.stderr[-2000:]}")
+                         f"单环境 venv 命令电池失败：\n{out.stdout}\n{out.stderr[-2000:]}")
         self.assertIn("shell-battery OK", out.stdout)
 
 
@@ -207,16 +201,15 @@ class ModelCatalogTest(unittest.TestCase):
         for node in ast.walk(ast.parse(src)):
             if isinstance(node, ast.ImportFrom) and node.module:
                 self.assertNotIn("panels", node.module,
-                                 "桥命令不得反向依赖 Qt 面板模块")
+                                 "桥命令不得反向依赖界面面板模块")
 
-    def test_catalog_importable_without_qt_or_torch(self):
+    def test_catalog_importable_without_torch(self):
         code = ("import sys, tests._shell_battery as b; b.install_ml_blocker();"
                 "from xccv.engine.models.catalog import list_models;"
-                "print(len(list_models()), 'torch' in sys.modules,"
-                " 'PyQt5' in sys.modules)")
+                "print(len(list_models()), 'torch' in sys.modules)")
         out = _run([sys.executable, "-c", code])
         self.assertEqual(out.returncode, 0, out.stderr[-2000:])
-        self.assertIn("14 False False", out.stdout)
+        self.assertIn("14 False", out.stdout)
 
 
 class CudaProbeTest(unittest.TestCase):
@@ -372,47 +365,18 @@ class RemoteModelReloadTest(unittest.TestCase):
 
 
 class SingleSourceTest(unittest.TestCase):
-    """同一口径只有一份实现：界面层与桥层都指向它。"""
+    """同一口径只有一份实现：桥层指向纯逻辑源。"""
 
     def test_compare_results_single_implementation(self):
         from xccv.bridge.handlers import deploy as deploy_cmd
-        from xccv.deploy_consistency import compare_results as qt_compare
         from xccv.engine import result_compare
 
         self.assertIs(deploy_cmd.compare_results, result_compare.compare_results)
-        self.assertIs(qt_compare, result_compare.compare_results)
 
     def test_default_lr_single_source(self):
         from xccv.training import preflight
-        from xccv.training.panels import common
 
-        self.assertIs(common.DEFAULT_LR, preflight.DEFAULT_LR)
         self.assertIn("yolo11n", preflight.DEFAULT_LR)
-
-    def test_project_health_issues_shared_by_bridge_and_qt(self):
-        src_qt = (REPO / "xccv" / "training" / "panels" / "common.py").read_text(
-            encoding="utf-8")
-        src_bridge = (REPO / "xccv" / "bridge" / "handlers" / "training.py").read_text(
-            encoding="utf-8")
-        self.assertEqual(src_qt.count("project_health_issues("), 1)
-        self.assertEqual(src_bridge.count("project_health_issues("), 1)
-
-    def test_qt_workbench_delegates_to_pure_logic(self):
-        import ast
-
-        from xccv import workbench
-        from xccv.modeltools import flow_web
-
-        self.assertIs(workbench.build_preview, flow_web.build_preview)
-        self.assertIs(workbench._to_bgr_u8, flow_web._to_bgr_u8)
-        tree = ast.parse((REPO / "xccv" / "workbench.py").read_text(encoding="utf-8"))
-        top_defs = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
-        for logic in ("build_preview", "_list_preview", "_first_image", "_to_bgr_u8"):
-            self.assertNotIn(logic, top_defs, f"Qt 工作台不得另留纯逻辑副本：{logic}")
-        src = (REPO / "xccv" / "workbench.py").read_text(encoding="utf-8")
-        self.assertIn("flow_web.chain_graph(", src)
-        self.assertIn("flow_web.single_op_graph(", src)
-        self.assertIn("flow_web.build_preview(", src)
 
     def test_tr_hook_translates_notes(self):
         from xccv.modeltools import flow_web
@@ -503,7 +467,7 @@ class SingleSourceTest(unittest.TestCase):
             self.assertEqual(ctx.exception.code, "bad_args")
             self.assertIn("读入图片", str(ctx.exception))
 
-    def test_flow_shared_imports_no_qt_at_module_level(self):
+    def test_flow_shared_imports_no_app_shell_at_module_level(self):
         import ast
 
         tree = ast.parse((REPO / "xccv" / "modeltools" / "flow_shared.py").read_text(
@@ -512,8 +476,8 @@ class SingleSourceTest(unittest.TestCase):
             names = ([a.name for a in node.names] if isinstance(node, ast.Import)
                      else [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
             for name in names:
-                self.assertFalse(name.startswith("PyQt5"),
-                                 "flow_shared 顶层不得导入 Qt（桥进程直接复用）")
+                self.assertFalse(name.startswith(("xccv.bridge", "xccv.app")),
+                                 "flow_shared 顶层不得依赖应用壳/桥层")
 
     def test_consistency_self_check_uses_isolated_engine_session(self):
         from xccv.bridge.handlers import deploy as deploy_cmd

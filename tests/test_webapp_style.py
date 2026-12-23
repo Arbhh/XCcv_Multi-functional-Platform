@@ -182,24 +182,15 @@ class StyleHygieneTest(unittest.TestCase):
             bad.extend(f"{path.name}: {h}" for h in hits)
         self.assertEqual(bad, [], f"样式表写死颜色：{bad}")
 
-    def test_canvas_color_matches_desktop(self):
-        """画布深底与桌面端测试平台画布同色（testing_window QColor）。"""
-        import re as _re
-
-        from xccv.testing import testing_window
-
-        src = (REPO / "xccv" / "testing" / "testing_window.py").read_text(
-            encoding="utf-8")
-        m = _re.search(r"setBackgroundBrush\(QBrush\(QColor\((\d+),\s*(\d+),"
-                       r"\s*(\d+)\)\)\)", src)
-        self.assertIsNotNone(m, "桌面端画布底色未找到")
-        want = "#{:02x}{:02x}{:02x}".format(*(int(g) for g in m.groups()))
+    def test_canvas_color_matches_tokens(self):
+        """画布底色 = tokens 的 --xc-canvas（画布渲染与页面主题同源）。"""
         web = _css_vars(_TOKENS_CSS).get("--xc-canvas")
-        self.assertEqual(web, want, f"画布底色不一致：桌面 {want} ≠ Web {web}")
-        self.assertTrue(testing_window)
+        self.assertTrue(web, "--xc-canvas 未定义")
+        app = (_TOKENS_CSS.read_text(encoding="utf-8"))
+        self.assertIn("--xc-canvas", app)
 
     def test_font_size_floor_15px(self):
-        """字号下限 15px（桌面端有正则锁，Web 侧同口径）。"""
+        """字号下限 15px（Web 侧正则锁，与历史桌面端口径一致）。"""
         bad = []
         for label, path in (("App.css", _APP_CSS),
                             ("tokens.css", _TOKENS_CSS),
@@ -211,20 +202,25 @@ class StyleHygieneTest(unittest.TestCase):
                     bad.append(f"{label}: {m.group(0)}")
         self.assertEqual(bad, [], f"字号低于 15px：{bad}")
 
-    def test_standard_page_column_widths_match_desktop(self):
-        """标准页左右列宽与桌面端固定宽一致（左 340 / 右 320）。"""
-        from xccv.testing import testing_window
+    def test_tools_grid_has_no_three_column_lock(self):
+        """模型工具与百宝箱卡片网格按可用宽度自适应，不锁死三列。"""
+        tools_css = (REPO / "xccv" / "webapp" / "src" / "pages"
+                     / "modeltools" / "tools.css")
+        text = tools_css.read_text(encoding="utf-8")
+        self.assertNotIn("repeat(3, 340px)", text)
+        self.assertGreaterEqual(text.count("repeat(auto-fill, minmax(300px, 1fr))"), 2)
 
-        src = (REPO / "xccv" / "testing" / "testing_window.py").read_text(
-            encoding="utf-8")
-        left = re.search(r"_build_left_panel.*?setFixedWidth\((\d+)\)", src, re.S)
-        right = re.search(r"_build_right_panel.*?setFixedWidth\((\d+)\)", src, re.S)
-        self.assertIsNotNone(left, "桌面端左列宽度未找到")
-        self.assertIsNotNone(right, "桌面端右列宽度未找到")
-        css = _TESTING_CSS.read_text(encoding="utf-8")
-        self.assertIn(f"width: {left.group(1)}px", css, "左列宽与桌面端不一致")
-        self.assertIn(f"width: {right.group(1)}px", css, "右列宽与桌面端不一致")
-        self.assertTrue(testing_window)
+    def test_shell_subwindows_define_min_size(self):
+        """壳子窗（含百宝箱）须声明最小尺寸，避免被缩到内容不可用。"""
+        windows_ts = (REPO / "xccv" / "webapp" / "src" / "shell"
+                      / "windows.ts")
+        text = windows_ts.read_text(encoding="utf-8")
+        for label in ("toolbox", "toolboxTool", "prune", "accel", "service",
+                      "models", "csharp", "project", "compare", "canvas"):
+            m = re.search(rf"{label}:[^\n]*=> \({{([\s\S]*?)\n  \}}\),", text)
+            self.assertIsNotNone(m, f"{label} 规格缺失")
+            self.assertIn("minWidth:", m.group(1), f"{label} 缺 minWidth")
+            self.assertIn("minHeight:", m.group(1), f"{label} 缺 minHeight")
 
 
 if __name__ == "__main__":

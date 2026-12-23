@@ -365,13 +365,13 @@ class DeployTest(unittest.TestCase):
         with mock.patch.object(deploy_cmd, "_request", return_value=_Resp()) as req, \
                 mock.patch.object(deploy_cmd.time, "sleep"), \
                 mock.patch.object(deploy_cmd, "_STOP_GRACE_S", 0.2), \
-                mock.patch.object(proc, "terminate") as terminate:
+                mock.patch.object(deploy_cmd, "kill_process_tree") as kill_tree:
             proc.poll = mock.Mock(return_value=None)
             self.probe.side_effect = lambda *a, **kw: next(answers, (False, None))
             out = deploy_cmd.deploy_stop(self.be, {})
             self.assertTrue(out["ok"])
             self.assertTrue(req.called)
-            self.assertTrue(terminate.called)
+            self.assertTrue(kill_tree.called)
         self.probe.side_effect = None
         self.probe.return_value = (False, None)
 

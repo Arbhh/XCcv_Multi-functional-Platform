@@ -38,47 +38,69 @@ class LaunchersContractTest(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("xccv_run", root / "run.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
+        # 默认键由桌面壳承载（modeltools 在壳内是 tools）
+        self.assertEqual(
+            mod.SHELL_PLATFORMS,
+            {"main": "main", "annotation": "annotation", "training": "training",
+             "testing": "testing", "deploy": "deploy", "model_load": "model_load",
+             "csharp_test": "csharp_test", "flow": "flow",
+             "modeltools": "tools", "defectgen": "defectgen"})
+        # 回退入口：无头服务是唯一解释器回退键（平台窗口只由桌面壳承载）
         self.assertEqual(
             mod.PLATFORMS,
-            {"main": "xccv.main_web_window",
-             "main_qt": "xccv.app",
-             "annotation": "xccv.annotation.annotator_web_window",
-             "annotation_qt": "xccv.annotation.annotator_window",
-             "defectgen": "xccv.defectgen.defectgen_window",
-             "deploy": "xccv.main_web_window",
-             "deploy_qt": "xccv.deploy_platform",
-             "flow": "xccv.flow_platform",
-             "modeltools": "xccv.modeltools.modeltools_web_window",
-             "modeltools_qt": "xccv.modeltools.modeltools_window",
-             "service": "xccv.service.main",
-             "testing": "xccv.testing.testing_web_window",
-             "testing_qt": "xccv.testing.testing_window",
-             "training": "xccv.training.training_web_window",
-             "training_qt": "xccv.training.training_window"})
+            {"service": "xccv.service.main"})
+        self.assertFalse(set(mod.SHELL_PLATFORMS) & set(mod.PLATFORMS))
         # 每个平台 bat 都经 run.py 转发且平台名在映射内
         import re
 
         bats = [root / "run_main.bat"] + sorted(
             (root / "scripts").glob("run_*.bat"))
-        self.assertGreaterEqual(len(bats), 9)
+        self.assertGreaterEqual(len(bats), 8)
         for bat in bats:
             text = bat.read_text(encoding="ascii")
             m = re.search(r"run\.py (\w+)", text)
             self.assertIsNotNone(m, f"{bat.name} 未转发 run.py")
-            self.assertIn(m.group(1), mod.PLATFORMS)
+            self.assertIn(m.group(1), {*mod.SHELL_PLATFORMS, *mod.PLATFORMS})
 
     def test_dry_run_prints_module_command(self):
         import subprocess
 
         root = Path(__file__).resolve().parents[1]
         r = subprocess.run(
-            [sys.executable, str(root / "run.py"), "--dry-run", "testing"],
+            [sys.executable, str(root / "run.py"), "--dry-run", "service"],
             capture_output=True, text=True, timeout=120, check=False)
         self.assertEqual(r.returncode, 0)
-        self.assertIn("-m xccv.testing.testing_web_window", r.stdout)
+        self.assertIn("-m xccv.service.main", r.stdout)
+
+    def test_default_key_goes_to_shell(self):
+        """默认键 → 平台专属桌面壳：dry-run 打印 <平台壳 exe> <参数>；壳找不到时给指引并非零退出。"""
+        import importlib.util
+        import io
+        import os
+        import tempfile
+        from contextlib import redirect_stdout
+        from unittest import mock
+
+        root = Path(__file__).resolve().parents[1]
+        spec = importlib.util.spec_from_file_location("xccv_run_shell", root / "run.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / mod.SHELL_EXE_NAMES["tools"]
+            fake.write_bytes(b"MZ")
+            with mock.patch.dict(os.environ, {"XCCV_SHELL_EXE": str(fake)}), \
+                    redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(mod.launch_shell("tools", ["--selftest"], True), 0)
+            self.assertIn(str(fake), out.getvalue())
+            self.assertTrue(out.getvalue().strip().endswith("--selftest"))
+        with mock.patch.object(mod, "shell_exe", return_value=""), \
+                redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(mod.launch_shell("tools", [], True), 1)
+        # 开发树未构建壳：给出构建/环境变量指引
+        self.assertIn("XCCV_SHELL_EXE", out.getvalue())
 
     def test_qt_fallback_entry_not_exposed(self):
-        """Qt 版为降级冻结的回退入口：不出现在任何启动 bat 里。"""
+        """Qt 回退入口已退役：不出现在任何启动 bat 里。"""
         import re
 
         root = Path(__file__).resolve().parents[1]
@@ -299,36 +321,6 @@ class ExportMetaImgszTest(unittest.TestCase):
         self.assertEqual(meta["task"], "segmentation")
 
 
-class SuggestParseImgszTest(unittest.TestCase):
-    """_suggest_imgsz 矩形返回 (高, 宽)；_parse_imgsz 双格式解析。"""
-
-    def test_suggest_rect_from_train_args(self):
-        from xccv.modeltools.modeltools_window import _suggest_imgsz
-
-        with tempfile.TemporaryDirectory() as d:
-            p = Path(d) / "r.pt"
-            torch.save({"train_args": {"imgsz": [586, 1920]}}, p)
-            self.assertEqual(_suggest_imgsz(p), (586, 1920))
-            p2 = Path(d) / "s.pt"
-            torch.save({"train_args": {"imgsz": [640, 640]}}, p2)
-            self.assertEqual(_suggest_imgsz(p2), 640)
-            p3 = Path(d) / "old.pt"
-            torch.save({"train_args": {"imgsz": 512}}, p3)
-            self.assertEqual(_suggest_imgsz(p3), 512)
-
-    def test_parse_imgsz(self):
-        from xccv.modeltools.modeltools_window import _parse_imgsz
-
-        self.assertEqual(_parse_imgsz("640"), 640)
-        self.assertEqual(_parse_imgsz(" 586x1920 "), (586, 1920))
-        self.assertEqual(_parse_imgsz("608×1952"), (608, 1952))
-        self.assertEqual(_parse_imgsz("640*640"), 640)
-        self.assertIsNone(_parse_imgsz("abc"))
-        self.assertIsNone(_parse_imgsz("31"))
-        self.assertIsNone(_parse_imgsz("999999"))
-        self.assertIsNone(_parse_imgsz(""))
-        self.assertIsNone(_parse_imgsz("1x2x3"))
-
 # == 来源模块：test_v06_trt_fallback ==
 """.engine（TensorRT）在无 GPU/无 TensorRT 环境友好降级。
 
@@ -342,8 +334,6 @@ from pathlib import Path
 from unittest import mock
 
 from xccv.engine.trt_runtime import local_compute_capability
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
 class TrtUnavailableErrorTest(unittest.TestCase):
@@ -389,36 +379,6 @@ class TrtUnavailableErrorTest(unittest.TestCase):
                 self.assertRaises(ModuleNotFoundError) as ctx:
             m.load_weights("fake.pt")
         self.assertIn("something_else", str(ctx.exception))
-
-    def test_model_load_thread_friendly_message(self):
-        """测试平台加载线程对 TrtUnavailableError 只给纯文案（无异常类名前缀）。"""
-        from PyQt5.QtCore import QCoreApplication
-
-        from xccv.engine.trt_runtime import TrtUnavailableError
-        from xccv.testing import testing_window
-
-        _ = QCoreApplication.instance() or QCoreApplication([])
-        captured = {}
-        thread = testing_window._ModelLoadThread("whatever.pt")
-        thread.failed.connect(lambda msg: captured.update(msg=msg))
-        with mock.patch("xccv.engine.models.load_model",
-                        side_effect=TrtUnavailableError("需要 GPU 环境")):
-            thread.run()
-        self.assertEqual(captured.get("msg"), "需要 GPU 环境")
-
-    def test_model_load_thread_other_errors_keep_class_name(self):
-        from PyQt5.QtCore import QCoreApplication
-
-        from xccv.testing import testing_window
-
-        _ = QCoreApplication.instance() or QCoreApplication([])
-        captured = {}
-        thread = testing_window._ModelLoadThread("whatever.pt")
-        thread.failed.connect(lambda msg: captured.update(msg=msg))
-        with mock.patch("xccv.engine.models.load_model",
-                        side_effect=ValueError("bad file")):
-            thread.run()
-        self.assertEqual(captured.get("msg"), "ValueError: bad file")
 
 
 
@@ -474,29 +434,6 @@ TypeError 裸弹窗）。此前只拦截 ModuleNotFoundError，漏掉这条路�
         with mock.patch("torch.cuda.is_available", return_value=False), \
                 self.assertRaises(trt_runtime.TrtUnavailableError):
             trt_runtime.TrtEngine(b"\x00" * 16)
-
-    @unittest.skipUnless(_REAL_XCS.is_file(), "缺少实测反馈场景的 best.engine")
-    def test_real_xcs_user_scenario(self):
-        """复现实测操作：测试平台加载线程 + 真 best.engine（本机无 GPU）。"""
-        import torch
-
-        if torch.cuda.is_available():
-            self.skipTest("本机有 CUDA，非无 GPU 场景")
-        from PyQt5.QtCore import QCoreApplication
-
-        from xccv.testing import testing_window
-
-        _ = QCoreApplication.instance() or QCoreApplication([])
-        captured = {}
-        thread = testing_window._ModelLoadThread(_REAL_XCS)
-        thread.failed.connect(lambda msg: captured.update(msg=msg))
-        thread.done.connect(lambda m: captured.update(model=m))
-        thread.run()  # 同步执行 run()，与实测加载线程同一路径
-        msg = captured.get("msg", "")
-        self.assertIn("TensorRT", msg)
-        self.assertIn("GPU", msg)
-        self.assertNotIn("pybind11", msg)
-        self.assertNotIn("TypeError", msg)  # 纯文案，无异常类名前缀
 
 
 _TRT_COMPUTE_LOG = ("deserializeCudaEngine: Deserialize engine quad SPD \\"
@@ -601,7 +538,13 @@ class ComputeMismatchTest(unittest.TestCase):
             self.assertEqual(engine, b"fake-engine")
             self.assertIn("cc_build", meta)
             self.assertEqual(len(meta["cc_build"]), 2)
-            self.assertIn("trt_build", meta)
+            # trt_build 为 best-effort：TensorRT 属可选加速器，未装机时按设计缺席
+            try:
+                import tensorrt  # noqa: F401
+            except Exception:  # noqa: BLE001
+                self.assertNotIn("trt_build", meta)
+            else:
+                self.assertIn("trt_build", meta)
             json.dumps(meta)  # 必须可序列化（落盘前已 json.dumps，此处双保险）
 
     def test_registry_yolo_branch_translates_cross_gpu_text(self):
@@ -629,7 +572,6 @@ class ComputeMismatchTest(unittest.TestCase):
 # 双态契约：无网 / 无权重环境不挂——下载与探测全部经注入替身，不真实联网。
 import contextlib
 import io
-import os
 import subprocess as _subprocess
 import tempfile as _tempfile
 
@@ -818,200 +760,6 @@ class DownloadWeightsContractTest(unittest.TestCase):
                 done = download_weights.family_yolo(
                     {}, fetcher=self._fail_fetcher)
             self.assertEqual(done, len(download_weights.YOLO_NAMES))
-
-
-class VcRuntimeContractTest(unittest.TestCase):
-    """VC++ 运行库预载契约：preload 幂等 / report 视图 / 安装侧旧版停用。
-
-    非双态——预载仅在 win32 生效（平台内守卫）；本用例只锁行为面：
-    幂等调用不抛错、report 返回完整键集、版本比较与改名停用逻辑。
-    """
-
-    def test_preload_idempotent_and_report_complete(self):
-        from xccv import vc_runtime
-
-        vc_runtime.preload()
-        vc_runtime.preload()   # 幂等：二次调用直接返回
-        rep = vc_runtime.report()
-        for name in vc_runtime.DLL_NAMES:
-            self.assertIn(name, rep)
-            cand, actual = rep[name]
-            self.assertIsInstance(cand, str)
-            self.assertIsInstance(actual, str)
-
-    @unittest.skipUnless(sys.platform == "win32",
-                         "DLL 文件版本比较为 Windows 行为（Linux 上归未知、按语义不动）")
-    def test_neutralize_renames_only_stale_dlls(self):
-        """安装侧停用：旧于系统的 wheel 运行库改名 .stale-<版本>，新版/未知不动。"""
-        import os
-
-        import setup_env
-
-        with _tempfile.TemporaryDirectory() as td:
-            base = Path(td)
-            qt5_bin = base / "Lib" / "site-packages" / "PyQt5" / "Qt5" / "bin"
-            qt5_bin.mkdir(parents=True)
-            sys32 = base / "System32"
-            sys32.mkdir()
-
-            def _make_dll(path, ver):
-                # 版本号按文本存入文件——fake_version 解析它；真实 PE 版本
-                # API 依赖资源段，离线环境只测文件编排逻辑（版本函数打桩）
-                path.write_text("vc:" + ".".join(map(str, ver)),
-                                encoding="utf-8")
-
-            for name, ver in (("msvcp140.dll", (14, 26, 28720, 3)),
-                              ("vcruntime140.dll", (14, 51, 36231, 0))):
-                _make_dll(qt5_bin / name, ver)
-                _make_dll(sys32 / name, (14, 51, 36231, 0))
-
-            real = setup_env._dll_file_version
-            real_root = os.environ.get("SystemRoot")
-
-            def fake_version(path):
-                p = Path(path)
-                if p.is_file() and p.parent in (qt5_bin, sys32):
-                    text = p.read_text(encoding="utf-8")
-                    if text.startswith("vc:"):
-                        return tuple(
-                            int(x) for x in text[3:].split("."))
-                return ()
-
-            os.environ["SystemRoot"] = str(base)
-            setup_env._dll_file_version = fake_version
-            try:
-                setup_env.neutralize_stale_qt5_runtime(base)
-            finally:
-                setup_env._dll_file_version = real
-                if real_root is not None:
-                    os.environ["SystemRoot"] = real_root
-                else:
-                    os.environ.pop("SystemRoot", None)
-
-            stale = list(qt5_bin.glob("msvcp140.stale-14.26.28720.3.dll"))
-            self.assertEqual(len(stale), 1, "旧版必须被改名停用")
-            self.assertFalse((qt5_bin / "msvcp140.dll").exists())
-            self.assertTrue((qt5_bin / "vcruntime140.dll").is_file(),
-                            "不旧于系统的版本必须保持原名")
-
-    @unittest.skipUnless(sys.platform == "win32",
-                         "DLL 文件版本比较为 Windows 行为（Linux 上归未知、按语义不动）")
-    def test_neutralize_skips_when_system_dll_missing(self):
-        """系统侧缺失（精简系统）：不处置——wheel 旧库仍是可用兜底。"""
-        import os
-
-        import setup_env
-
-        with _tempfile.TemporaryDirectory() as td:
-            base = Path(td)
-            qt5_bin = base / "Lib" / "site-packages" / "PyQt5" / "Qt5" / "bin"
-            qt5_bin.mkdir(parents=True)
-            (qt5_bin / "msvcp140.dll").write_text(
-                "vc:14.26.28720.3", encoding="utf-8")
-            # System32 不创建 → fake_version 对系统侧返回 ()
-
-            real = setup_env._dll_file_version
-            real_root = os.environ.get("SystemRoot")
-
-            def fake_version(path):
-                p = Path(path)
-                if p.is_file():
-                    text = p.read_text(encoding="utf-8")
-                    if text.startswith("vc:"):
-                        return tuple(int(x) for x in text[3:].split("."))
-                return ()
-
-            os.environ["SystemRoot"] = str(base)
-            setup_env._dll_file_version = fake_version
-            try:
-                setup_env.neutralize_stale_qt5_runtime(base)
-            finally:
-                setup_env._dll_file_version = real
-                if real_root is not None:
-                    os.environ["SystemRoot"] = real_root
-                else:
-                    os.environ.pop("SystemRoot", None)
-            self.assertTrue((qt5_bin / "msvcp140.dll").is_file(),
-                            "系统侧缺失时不得停用 wheel 旧库")
-
-    @unittest.skipUnless(sys.platform == "win32",
-                         "DLL 文件版本比较为 Windows 行为（Linux 上归未知、按语义不动）")
-    def test_neutralize_idempotent_after_reinstall(self):
-        """重装依赖还原旧 DLL 后重跑：停用件覆盖替换，不抛异常不残留双份。"""
-        import os
-
-        import setup_env
-
-        with _tempfile.TemporaryDirectory() as td:
-            base = Path(td)
-            qt5_bin = base / "Lib" / "site-packages" / "PyQt5" / "Qt5" / "bin"
-            qt5_bin.mkdir(parents=True)
-            sys32 = base / "System32"
-            sys32.mkdir()
-
-            def _make_dll(path, ver):
-                path.write_text("vc:" + ".".join(map(str, ver)),
-                                encoding="utf-8")
-
-            _make_dll(qt5_bin / "msvcp140.dll", (14, 26, 28720, 3))
-            _make_dll(sys32 / "msvcp140.dll", (14, 51, 36231, 0))
-
-            real = setup_env._dll_file_version
-            real_root = os.environ.get("SystemRoot")
-
-            def fake_version(path):
-                p = Path(path)
-                if p.is_file() and p.parent in (qt5_bin, sys32):
-                    text = p.read_text(encoding="utf-8")
-                    if text.startswith("vc:"):
-                        return tuple(int(x) for x in text[3:].split("."))
-                return ()
-
-            def _run_once():
-                os.environ["SystemRoot"] = str(base)
-                setup_env._dll_file_version = fake_version
-                try:
-                    setup_env.neutralize_stale_qt5_runtime(base)
-                finally:
-                    setup_env._dll_file_version = real
-                    if real_root is not None:
-                        os.environ["SystemRoot"] = real_root
-                    else:
-                        os.environ.pop("SystemRoot", None)
-
-            _run_once()   # 首次停用
-            stale = list(qt5_bin.glob("msvcp140.stale-*.dll"))
-            self.assertEqual(len(stale), 1)
-            # 模拟重装依赖还原旧 DLL（同名文件回归）
-            _make_dll(qt5_bin / "msvcp140.dll", (14, 26, 28720, 3))
-            _run_once()   # 重跑必须幂等成功
-            self.assertFalse((qt5_bin / "msvcp140.dll").exists())
-            self.assertEqual(len(list(qt5_bin.glob("msvcp140.stale-*.dll"))),
-                             1, "停用件不翻倍")
-
-    def test_verify_runtime_chain_pass_and_fail(self):
-        """安装终验替身注入：导入链通过即返回；失败分支含 VC++ 官方下载指引。"""
-        import subprocess as _sp
-
-        import setup_env
-
-        ok_proc = _sp.CompletedProcess([], 0, stdout="OK 2.9.1+cpu\n", stderr="")
-        with mock.patch.object(setup_env.subprocess, "run",
-                               lambda *a, **k: ok_proc):
-            setup_env.verify_runtime_chain(Path("v:/py.exe"), Path("."))  # 不抛
-
-        bad_proc = _sp.CompletedProcess(
-            [], 1, stdout="",
-            stderr="ImportError: DLL load failed while importing c10: "
-                   "error code 1114")
-        buf = io.StringIO()
-        with mock.patch.object(setup_env.subprocess, "run",
-                               lambda *a, **k: bad_proc), \
-                contextlib.redirect_stdout(buf), \
-                self.assertRaises(SystemExit):
-            setup_env.verify_runtime_chain(Path("v:/py.exe"), Path("."))
-        out = buf.getvalue()
-        self.assertIn("vc_redist.x64.exe", out, "失败指引须含 VC++ 官方下载地址")
 
 
 class EnsureFamilyWeightsTest(unittest.TestCase):
@@ -1326,15 +1074,15 @@ class DocReconcileDependencyTest(unittest.TestCase):
             doc_reconcile.check_dependency_matrix(root, problems)
             self.assertTrue(problems)
             joined = "；".join(problems)
-            # 双组拆分后 torch 口径随引擎组对账：漂移报文以基准版本与
-            # 壳层组零 ML 断言呈现（引擎组缺失单独报）
+            # 单环境后 torch 口径在 requirements.txt 注释/README/ci 多处对账：
+            # 漂移报文同时呈现基准版本与缺清单项
             self.assertIn("torch==2.7.1", joined)
             self.assertIn("1.8.0", joined)
             self.assertIn("ultralytics", joined)
-            self.assertIn("requirements-engine.txt", joined)
+            self.assertIn("requirements.txt", joined)
 
     def test_torch_line_in_requirements_rejected(self):
-        """requirements.txt 壳层组不应包含 torch 安装行（ML 全家在引擎组）。"""
+        """requirements.txt 不应包含 torch 安装行（按官方源单独安装）。"""
         import doc_reconcile
 
         with _tempfile.TemporaryDirectory() as td:
@@ -1357,8 +1105,17 @@ class DocReconcileDependencyTest(unittest.TestCase):
                 "ultralytics==8.4.7\ntorch==2.9.1\n", encoding="utf-8")
             problems = []
             doc_reconcile.check_dependency_matrix(root, problems)
-            self.assertTrue(any("壳层组不应包含 torch" in p
+            self.assertTrue(any("不应包含 torch/torchvision 安装行" in p
                                 for p in problems))
+
+    def test_real_repo_single_env_green(self):
+        """仓库当前单虚拟环境接线（依赖清单/安装脚本/解释器解析）全绿。"""
+        import doc_reconcile
+
+        repo = Path(__file__).resolve().parents[1]
+        problems = []
+        doc_reconcile.check_single_env(repo, problems)
+        self.assertEqual(problems, [])
 
 
 class RcnnContainerStructureTest(unittest.TestCase):

@@ -2,7 +2,7 @@
 
 锁定口径：家族专属参数收进 model_params、主配置只留通用项；旧属性访问
 经 __getattr__ 兼容；装配 / metrics 快照 / manifest 三条链路语义不变
-（compare_window、history_view、train_page 与旧训练记录的读取契约保持）。
+ （训练页与旧训练记录的读取契约保持）。
 """
 
 import unittest
@@ -108,7 +108,7 @@ class SnapshotAndManifestCompat(unittest.TestCase):
         _with_run_meta(metrics, self._cfg(), datetime.now(), datetime.now(),
                        status="completed")
         flat = metrics["config"]
-        # compare_window/history_view/train_page 与旧记录读取平铺键
+        # 与旧记录读取平铺键（多端一致）
         self.assertIn("rpn_reduced", flat)
         self.assertTrue(flat["rpn_reduced"])
         self.assertIn("model_params", flat)

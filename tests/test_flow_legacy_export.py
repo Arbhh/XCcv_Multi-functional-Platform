@@ -11,12 +11,9 @@
 新旧引擎等价性、Q2 分类走流程修复、节点级日志捕捉。"""
 
 import json
-import os
 import tempfile
 import unittest
 from pathlib import Path
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
 
@@ -259,10 +256,7 @@ class LoggingCaptureTest(unittest.TestCase):
 # -*- coding: utf-8 -*-
 """检出过滤流程 / 引擎容器 / maskrcnn18 / DCN 导出等新增能力测试。"""
 
-import os
 import unittest
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import torch
 

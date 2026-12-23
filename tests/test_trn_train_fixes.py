@@ -14,13 +14,10 @@
 - tiling 纯逻辑（网格覆盖/中心归属去重/可见面积过滤/背景保留/整图混入）
   + RcnnDataset 切图条目 CPU tiny 冒烟 + 开关关闭=现状（len 不变）。
 """
-import os
 import tempfile
 import unittest
 from pathlib import Path
 from typing import ClassVar
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
 

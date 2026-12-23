@@ -164,23 +164,39 @@ class XffTrustChainTest(unittest.TestCase):
             "localhost")
 
 
-class DevServerOriginTest(unittest.TestCase):
-    """开发桥 Origin 精确匹配，不接受 localhost.evil.com 之类前缀伪装。"""
+class WsServerOriginTest(unittest.TestCase):
+    """桥宿主 Origin 精确匹配，不接受 localhost.evil.com 之类前缀伪装。"""
 
     def test_origin_exact_host(self):
-        from xccv.bridge import dev_server as ds
+        from xccv.bridge import ws_server as ws
+
+        for good in ("http://localhost:5173", "http://127.0.0.1:8766",
+                     "http://[::1]:5173", "http://tauri.localhost",
+                     "https://tauri.localhost", "tauri://localhost"):
+            self.assertTrue(ws._origin_allowed(good), good)
+        for bad in ("http://localhost.evil.com", "http://127.0.0.1.evil.com",
+                    "https://localhost:5173", "http://evil.com",
+                    "http://tauri.localhost.evil.com", "tauri://evil.com",
+                    "tauri://tauri.localhost"):
+            self.assertFalse(ws._origin_allowed(bad), bad)
+        # 额外白名单仅接受完整 Origin 串
+        self.assertTrue(ws._origin_allowed("https://build.example",
+                                           ("https://build.example",)))
+
+    def test_handshake_requires_token(self):
+        from xccv.bridge import ws_server as ws
 
         tok = "t0k"
-        req = lambda origin: SimpleNamespace(  # noqa: E731
-            headers={"origin": origin, "authorization": f"Bearer {tok}"},
-            query_params={})
-        self.assertIsNone(ds._check_request(req("http://localhost:5173"), tok))
-        self.assertIsNone(ds._check_request(req("http://127.0.0.1:8766"), tok))
-        self.assertIsNone(ds._check_request(req("http://[::1]:5173"), tok))
-        for bad in ("http://localhost.evil.com", "http://127.0.0.1.evil.com",
-                    "https://localhost:5173", "http://evil.com"):
-            self.assertEqual(ds._check_request(req(bad), tok),
-                             "origin-not-allowed", bad)
+        headers = lambda origin, token: {"origin": origin,  # noqa: E731
+                                         "authorization": f"Bearer {token}"}
+        self.assertIsNone(ws._check_handshake(headers("", tok), {}, tok))
+        self.assertEqual(
+            ws._check_handshake(headers("", "nope"), {}, tok), "unauthorized")
+        self.assertEqual(
+            ws._check_handshake(headers("https://evil.com", tok), {}, tok),
+            "origin-not-allowed")
+        self.assertIsNone(ws._check_handshake({"origin": ""},
+                                              {"token": tok}, tok))
 
 
 class CustomOpIdTest(unittest.TestCase):
