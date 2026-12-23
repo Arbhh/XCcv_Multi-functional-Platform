@@ -1,16 +1,28 @@
-# requirements 口径说明：
-# - 本文件 = 壳层（UI）依赖组：主界面/四平台/缺陷合成窗口运行所需，
-#   不含 torch 全家——全部 ML（训练/推理/SAM 标注引擎/流程 AI 算子）
-#   经 jobs 任务子进程运行于引擎 venv（requirements-engine.txt +
-#   torch/torchvision，见 tools/setup_env.py 双 venv 安装）；
-# - 开发/门禁工具（ruff、black、py-spy、mypy、pip-audit 等）不在此列，
-#   按需 pip 安装（CI 在工作流内显式装对应版本，见 .github/workflows/ci.yml）；
-# - 图标等资产再生成脚本在 tools/icons/（开发态运行，不随包分发）。
+# XCcv 运行环境依赖（单虚拟环境：桌面壳 + 桥宿主 + 引擎任务子进程共用）
 #
-# UI 框架（GPL v3，如需闭源分发请改用 PySide6 并自行调整 import，或购买 Riverbank 商业许可）
-PyQt5==5.15.11
-PyQt5-sip==12.19.0
-PyQtWebEngine==5.15.7
+# 安装方式：运行仓库根 install.bat（自动探测显卡并选择 torch 源），或手工：
+#   python -m venv venv
+#   venv\Scripts\activate
+#   pip install torch==2.7.1 torchvision==0.22.1 --index-url <对应源>
+#   pip install -r requirements.txt
+#
+# torch/torchvision 不在本文件安装行内——按显卡选择官方源单独安装
+# （版本矩阵单一真相源 tools/versions.json，与 README 中英、ci.yml、
+# tools/setup_env.py 并列对账）：
+#   torch==2.7.1 + torchvision==0.22.1（ultralytics 8.4.7 约束 torch<2.10；
+#   2.9.1 线实测 Windows DataLoader 内存泄漏与 R-CNN 训练减速——回退固化）。
+#   CUDA 12.8 源：https://download.pytorch.org/whl/cu128
+#   CUDA 12.6 源：https://download.pytorch.org/whl/cu126
+#   CPU 源：https://download.pytorch.org/whl/cpu（CI 即此源口径）
+
+# 深度学习框架与训练/导出栈
+ultralytics==8.4.7
+onnxruntime==1.32.0
+# OpenVINO 推理后端：.ovir 加速模型的加载与导出（CPU 即可导出）
+openvino==2026.5.1
+# TensorRT 运行库（.engine 导出/加载）为可选外部依赖，不随仓库分发；需要时
+# 装进同一环境：venv\Scripts\pip install tensorrt，或设置 TENSORRT_DIR
+# 指向含 nvinfer_10.dll 的目录
 
 # 图像与数值
 numpy==2.4.6
@@ -18,22 +30,32 @@ opencv-python==4.11.0.86
 Pillow==13.0.0
 imgviz==2.1.0
 natsort==8.4.0
+scikit-image==0.26.0
 PyYAML==6.0.3
 
-# 可视化（训练平台分布/混淆矩阵画布、测试平台阈值曲线）
+# 指标与可视化
 pycocotools==2.0.11
 matplotlib==3.11.2
-pyqtgraph==0.14.0
 
-# 部署平台（推理服务进程看门狗 / 剪枝子进程水位监视）
+# 少样本异常检测（CIF / SubspaceAD）
+timm==1.0.31
+scikit-learn==1.9.1
+anomalib==2.8.0
+transformers==5.23.0
+
+# 模型工具（结构化剪枝 / TensorRT 导出的 ONNX 中间产物）
+torch-pruning==1.6.1
+onnx==1.23.2
+
+# 进程与系统
 psutil==7.2.2
-# 推理服务 HTTP 客户端（部署页状态/模型加载/一致性自检）——壳层组自有依赖，
-# 不经引擎侧 ultralytics 间接带入（否则纯壳 venv 下 Web 壳无法启动）
 requests==2.34.2
 
-# 缺陷样本合成（Qt 壳内本地 Web 服务）
+# 本地推理服务与缺陷样本合成 Web 服务
+# （websockets：uvicorn 的 WebSocket 协议实现，桌面壳回环桥必需；测试亦作客户端）
 fastapi==0.168.0
 uvicorn==0.56.0
+websockets==17.1
 pydantic==2.13.5
 python-multipart==0.0.34
 
