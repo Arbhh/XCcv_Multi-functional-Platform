@@ -168,6 +168,9 @@ export class MockState {
     }
   }
 
+  /** 壳界面偏好（system.set_prefs 写入的键，与会话内 theme/lang 分开存放） */
+  private shellPrefs: Record<string, unknown> = {}
+
   private savePrefs(): void {
     try {
       window.sessionStorage.setItem(
@@ -307,7 +310,7 @@ export class MockState {
     switch (cmd as CommandName) {
       case 'system.bootstrap':
         return {
-          lang: this.lang, theme: this.theme, version: '0.8.10-mock', host: 'dev' as const,
+          lang: this.lang, theme: this.theme, version: '0.8.11-mock', host: 'dev' as const,
           app_root: 'E:/demo', engine_python: 'E:/demo/venv-engine/Scripts/python.exe',
           engine_ready: true, platform: 'win32', commands: [...COMMAND_NAMES],
         }
@@ -326,6 +329,13 @@ export class MockState {
         this.savePrefs()
         emit('system.theme', { theme })
         return { theme }
+      }
+      case 'system.set_prefs': {
+        if (args.key !== 'island_enabled' && args.key !== 'island_pos') {
+          throw new MockFail('bad_args', '不支持的偏好键')
+        }
+        this.shellPrefs[String(args.key)] = args.value
+        return { key: args.key, value: args.value }
       }
       case 'system.pick_dir':
         await sleep(150)
@@ -442,6 +452,9 @@ export class MockState {
       case 'training.open_compare_window':
       case 'flow.open_canvas':
         return { opened: false, error: '浏览器态无宿主窗' }
+      case 'flow.canvas':
+        // 画布页仅在桌面壳内使用（自己连回环桥）；模拟态没有画布动作
+        return { ok: false }
       case 'flow.node_library': {
         // 自定义算子保存/导入后进入节点库「自定义」分类（与真实桥热重载同口径）
         const customNodes = Object.keys(this.customOps).map((id) => ({

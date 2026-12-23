@@ -17,11 +17,11 @@
 ### 如何跑单测
 
 ```bat
-:: 全量（逐模块子进程隔离，Windows 上避免 Qt 资源表上限；约 20 分钟）
+:: 全量（逐模块子进程隔离，Windows 上避免资源表上限；约 20 分钟）
 python tools\run_tests.py
 
 :: 只跑指定模块（点名带包路径）
-python tools\run_tests.py tests.test_trn_platform tests.test_svc_service
+python tools\run_tests.py tests.test_arch_closure tests.test_annot_bridge
 
 :: 列出全部模块
 python tools\run_tests.py --list
@@ -30,16 +30,13 @@ python tools\run_tests.py --list
 python tools\run_tests.py --cov
 ```
 
-- 运行器自动注入 `XCCV_UI_LANG=zh`、`QT_QPA_PLATFORM=offscreen`，测试与 CI 同口径；
-- 新用例并入既有领域模块（标注 ann / 训练 trn / 测试 tst / 服务 svc / 流程 flow /
-  工具 tool），核心契约行为放 `tests/modules/`；版本回归集中在
-  `tests/test_v084_regress.py` 一类统一出口模块；
+- 运行器自动注入 `XCCV_UI_LANG=zh`，测试与 CI 同口径；
+- 新用例并入既有领域模块（标注 annot / 训练 trn / 测试 tst / 服务 svc / 流程 flow /
+  工具 tool），核心契约行为放 `tests/modules/`；
 - **升级 ultralytics 先跑契约组**：`python -m tests.contracts_ultralytics`
   （聚合版本敏感的导出/验证器/权重行为锁，见 tests/contracts_ultralytics/__init__.py）；
-- 训练页结构快照锁：有意变更页面结构后运行 `python tools/gen_training_snapshot.py`
-  重生成快照并在 CHANGELOG 登记；
-- 提交前本地过一遍 `python tools\policy_lint.py`、`python tools\run_lint.py`
-  （ruff 增量门）与 `python tools\doc_reconcile.py`（CI 同款门禁）；
+- 提交前本地过一遍 `python tools\policy_lint.py`、`python tools\qt_free_scan.py`、
+  `python tools\run_lint.py`（ruff 增量门）与 `python tools\doc_reconcile.py`（CI 同款门禁）；
   本地启用 pre-commit：`pip install pre-commit && pre-commit install`。
 
 ### 如何加流程算子
@@ -79,10 +76,9 @@ python tools\run_tests.py --cov
 1. Fork 仓库并创建特性分支（`feat/xxx`、`fix/xxx`）；
 2. 保持改动最小、聚焦单一问题；新增代码风格与所在模块保持一致
    （命名、注释密度、中文注释惯例）；
-3. 涉及新依赖时：确认许可证与本项目（AGPL-3.0 + GPLv3 组件）兼容，
+3. 涉及新依赖时：确认许可证与本项目（AGPL-3.0，第三方组件按各自许可）兼容，
    并同步更新 `requirements.txt` 与 `THIRD_PARTY_NOTICES.md`；
-4. 修改 `labelme/` 内文件时，同步更新 `labelme/MODIFICATIONS.md`（GPLv3 §5a 要求）；
-5. 提交 PR 并清晰描述变更内容与验证方式。
+4. 提交 PR 并清晰描述变更内容与验证方式。
 
 ## 第三方代码与依赖准入
 

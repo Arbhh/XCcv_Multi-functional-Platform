@@ -1,6 +1,6 @@
 """逐模块子进程测试运行器：把 tests/ 下每个测试模块放入独立子进程执行。
 
-Windows 上单进程连跑全套 Qt 测试会撞 Win32 计时器/资源表上限（表现为
+Windows 上单进程连跑全套测试会撞 Win32 计时器/资源表上限（表现为
 0xC00000FD 级崩溃），逐模块子进程隔离是最稳定的跑法；同时天然隔离模块级
 全局状态（语言偏好、单实例守卫等）。
 
@@ -12,13 +12,6 @@ Windows 上单进程连跑全套 Qt 测试会撞 Win32 计时器/资源表上限
 
 任一模块失败时进程退出码为 1，并在末尾汇总失败清单。
 
-双 venv 路由：模块在当前解释器失败且输出命中 ML 依赖缺失签名
-（torch/ultralytics/timm 等 ModuleNotFoundError）时，自动用引擎解释器
-（app_paths.engine_python()）重试一次——壳层 venv 无 torch（拆分后
-的新装环境）也能跑纯引擎模块。需 Qt+ML 组合的模块在两端都缺依赖时会
-失败并给出组合环境提示（CI 单组合环境与开发 venv 不受影响）；带
-skipUnless 守卫的模块在缺依赖解释器上按设计跳过（CI 组合环境真实覆盖）。
-
 残留守卫：运行前后比对 python 进程差集——新增进程逐条报告身份；新增且
 命中推理服务签名（xccv.service.main 拉起形态 / 打包态服务 exe）的先做
 孤儿判定：父进程已死才清理（测试遗留），父进程存活的视为用户侧服务仅
@@ -26,60 +19,22 @@ skipUnless 守卫的模块在缺依赖解释器上按设计跳过（CI 组合环
 """
 import argparse
 import os
-import re
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TIMEOUT_S = 1800
 
-# ML 依赖缺失签名（双 venv 路由的触发条件；sklearn/scikit 系是
-# 引擎组依赖，缺失同样只在引擎环境可解）
-_ML_IMPORT_FAIL = re.compile(
-    r"No module named '(torch|torchvision|ultralytics|timm|anomalib|"
-    r"transformers|torch_pruning|onnxruntime|openvino|sklearn|skimage)'")
-
 # 子进程统一环境（本地与 CI 同一前提，随运行器自动带齐，无需手工设置）：
 # - PYTHONIOENCODING：Windows runner 控制台为 cp1252，子进程 print 中文即
 #   UnicodeEncodeError（0.8.0 CI 实测），统一 UTF-8 与运行器读取编码对齐；
-# - QT_QPA_PLATFORM：无显示器环境默认 offscreen（各测试模块亦自行 setdefault）；
-# - MPLBACKEND：Linux 无 DISPLAY 时避免散用 pyplot 的模块解析到 Qt 后端
-#   （charts.py 强制 Qt5Agg 的画布不受此默认值影响）。
+# - MPLBACKEND：Linux 无 DISPLAY 时避免散用 pyplot 的模块解析到交互后端。
 _CHILD_ENV = {
     "PYTHONIOENCODING": "utf-8",
-    "QT_QPA_PLATFORM": "offscreen",
     "MPLBACKEND": "Agg",
 }
-
-_VCOMP_SITE = (
-    "# vcomp140 预加载（tools/run_tests.py 生成）：先 import sklearn"
-    "（其 .libs 载入新版\n# VC++ OpenMP 运行库），规避旧版系统运行库下"
-    " PyQt5 -> torch 的 c10.dll 初始化\n# 失败（WinError 1114）。\n"
-    "try:\n"
-    "    import sklearn  # noqa: F401\n"
-    "except Exception:\n"
-    "    pass\n"
-)
-
-
-def _vcomp_preload_dir() -> str | None:
-    """Windows：生成 sitecustomize 预载目录，规避 PyQt5 先于 torch 载入时
-    旧版 VC++ OpenMP 运行库导致 c10.dll 初始化失败（WinError 1114）；
-    与本机 vcomp_preload 方案同一机理，CI 与本地共用。"""
-    if sys.platform != "win32":
-        return None
-    d = Path(tempfile.gettempdir()) / "xccv_vcomp_preload"
-    try:
-        d.mkdir(exist_ok=True)
-        site = d / "sitecustomize.py"
-        if not site.exists() or site.read_text(encoding="utf-8") != _VCOMP_SITE:
-            site.write_text(_VCOMP_SITE, encoding="utf-8")
-        return str(d)
-    except OSError:
-        return None
 
 
 def _child_env() -> dict:
@@ -89,15 +44,11 @@ def _child_env() -> dict:
     # 测试口径固定中文：i18n 优先读 XCCV_UI_LANG，强制 zh 以免随用户
     # 语言偏好变化导致断言漂移
     env["XCCV_UI_LANG"] = "zh"
-    preload = _vcomp_preload_dir()
-    if preload:
-        pp = env.get("PYTHONPATH")
-        env["PYTHONPATH"] = f"{preload}{os.pathsep}{pp}" if pp else preload
     return env
 
 
-# 推理服务进程的命令行签名：-m 与 importlib 两种拉起形态均含前者，
-# 打包态为独立服务 exe（见 deploy_platform._service_exe_frozen）
+# 推理服务进程的命令行签名：-m 与 importlib 两种拉起形态均含前者；
+# 后者为旧打包态服务 exe（只用于清理旧包遗留；V0.8.11 起服务由壳拉起无头宿主）
 _SERVICE_SIGS = ("xccv.service.main", "XCcv推理服务.exe")
 
 
@@ -216,30 +167,8 @@ def discover_modules() -> list[str]:
     return mods
 
 
-def _engine_py() -> str | None:
-    """引擎解释器（与当前解释器不同时才启用双 venv 失败重试路由）。"""
-    try:
-        sys.path.insert(0, str(ROOT))
-        from xccv.app_paths import engine_python
-    except Exception:  # noqa: BLE001  引擎指针解析失败即禁用重试路由
-        return None
-    py = engine_python()
-    try:
-        if py and Path(py).is_file() \
-                and Path(py).resolve() != Path(sys.executable).resolve():
-            return py
-    except OSError:
-        return None
-    return None
-
-
-def run_one(module: str, cov: bool = False,
-            exe: str | None = None) -> tuple[bool, str, bool]:
-    """子进程跑单个测试模块，返回 (是否通过, 输出尾部, 是否引擎重试)。
-
-    双 venv 路由：当前解释器失败且输出命中 ML 依赖缺失签名时，换引擎
-    解释器重试一次（引擎环境可解 torch/ultralytics 等依赖）。
-    """
+def run_one(module: str, cov: bool = False) -> tuple[bool, str]:
+    """子进程跑单个测试模块，返回 (是否通过, 输出尾部)。"""
     def _run(interpreter: str) -> subprocess.CompletedProcess:
         cmd = [interpreter, "-m", "unittest", module, "-v"]
         if cov:
@@ -254,31 +183,12 @@ def run_one(module: str, cov: bool = False,
         return "\n".join((proc.stdout or "").splitlines()[-6:] +
                          (proc.stderr or "").splitlines()[-20:])
 
-    retried = False
     try:
-        proc = _run(exe or sys.executable)
+        proc = _run(sys.executable)
     except subprocess.TimeoutExpired:
-        return False, f"TIMEOUT after {TIMEOUT_S}s", retried
-    if proc.returncode != 0 and exe is None:
-        out = (proc.stdout or "") + (proc.stderr or "")
-        if _ML_IMPORT_FAIL.search(out):
-            eng = _engine_py()
-            if eng is not None:
-                retried = True
-                try:
-                    proc = _run(eng)
-                except subprocess.TimeoutExpired:
-                    return False, (f"TIMEOUT after {TIMEOUT_S}s"
-                                   "（引擎解释器重试）"), retried
-                if proc.returncode != 0 \
-                        and "No module named 'PyQt5'" in \
-                        ((proc.stdout or "") + (proc.stderr or "")):
-                    tail = _tail(proc) + \
-                        "\n      [提示] 该模块需 Qt+ML 组合环境：本地开发 venv" \
-                        "（含 torch）或 CI 组合解释器运行"
-                    return False, tail, retried
+        return False, f"TIMEOUT after {TIMEOUT_S}s"
     ok = proc.returncode == 0
-    return ok, _tail(proc), retried
+    return ok, _tail(proc)
 
 
 def coverage_gate(fail_under: float) -> int:
@@ -332,11 +242,10 @@ def main() -> int:
     try:
         for i, m in enumerate(mods, 1):
             t0 = time.monotonic()
-            ok, tail, retried = run_one(m, cov=args.cov)
+            ok, tail = run_one(m, cov=args.cov)
             durations[m] = time.monotonic() - t0
             mark = "PASS" if ok else "FAIL"
-            note = "（引擎解释器重试）" if retried else ""
-            print(f"[{i}/{len(mods)}] {mark}{note}  {m} ({durations[m]:.1f}s)",
+            print(f"[{i}/{len(mods)}] {mark}  {m} ({durations[m]:.1f}s)",
                   flush=True)
             if not ok:
                 failed.append(m)

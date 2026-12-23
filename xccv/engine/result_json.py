@@ -267,7 +267,7 @@ def build_flow_result_json(*, source: dict, detections: list | None = None,
 
 # ---- 导出格式扩展（纯函数，批量线程与测试共用）----
 
-LABELME_VERSION = "5.8.1"  # 与随包 labelme 版本一致
+LABELME_VERSION = "5.8.1"  # labelme JSON 格式标记（与历史导出文件一致，保证可回读）
 
 
 def to_labelme(payload: dict) -> dict:

@@ -12,8 +12,6 @@ from dataclasses import asdict
 from pathlib import Path
 from unittest import mock
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
 import numpy as np
 from fastapi.testclient import TestClient
 
@@ -416,14 +414,13 @@ class BindSecurityTest(unittest.TestCase):
 
 class DemoKeyDispatchTest(unittest.TestCase):
     """Demo 密钥只走环境变量/stdin；命令行不透传由 tools/policy_lint.py
-    全仓守卫（XCcvDemo.cs + 部署页启动器）。"""
+    全仓守卫（XCcvDemo.cs + 桥侧启动器）。"""
 
     def test_launch_env_helper(self):
-        from xccv import deploy_platform
-
-        env = deploy_platform._demo_env("abc")
-        self.assertEqual(env["XCCV_API_KEY"], "abc")
-        self.assertIn("PATH", env)
+        src = (Path(__file__).resolve().parents[1] / "xccv" / "bridge" / "handlers"
+               / "deploy.py").read_text(encoding="utf-8")
+        self.assertIn('env["XCCV_API_KEY"]', src)
+        self.assertNotIn('"--key"', src)
 
 
 if __name__ == "__main__":

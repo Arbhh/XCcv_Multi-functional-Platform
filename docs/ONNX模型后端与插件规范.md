@@ -1,7 +1,7 @@
 # ONNX 模型后端与插件规范
 
 > 适用版本：V0.8.9 起（ONNX Runtime CPU 后端 + 通用 ONNX 检测模型插件）。
-> 推理依赖 **onnxruntime**（`requirements-engine.txt` 已包含）；加载 `.onnx`
+> 推理依赖 **onnxruntime**（`requirements.txt` 已包含）；加载 `.onnx`
 > 不导入 torch，可在 CPU 工控机上直接运行。
 
 ## 一、分类模型（.onnx，CPU 后端）
@@ -45,10 +45,10 @@ sidecar 示例（`best.onnx.json`）：
 需 onnxruntime）」，指定源权重后点击「导出 ONNX 模型」；产物默认写入源权重同目录同名
 `.onnx`。该入口同时支持分类模型与 YOLO 检测模型（分割模型请使用 TensorRT / OpenVINO）。
 
-**命令行**（引擎环境，含 torch / onnx）：
+**命令行**（项目虚拟环境，含 torch / onnx）：
 
 ```bat
-venv-engine\Scripts\python.exe -m xccv.engine.onnx_runtime --export best.pt --dst best.onnx
+venv\Scripts\python.exe -m xccv.engine.onnx_runtime --export best.pt --dst best.onnx
 rem 分类专用兼容入口：--export-classifier best.pt --dst best.onnx
 ```
 
@@ -150,7 +150,7 @@ rem 分类专用兼容入口：--export-classifier best.pt --dst best.onnx
 
 | 现象 | 处理 |
 |---|---|
-| 加载 `.onnx` 提示 onnxruntime 未安装 | 在当前/引擎环境安装 onnxruntime（`pip install onnxruntime`，引擎依赖组已含） |
+| 加载 `.onnx` 提示 onnxruntime 未安装 | 在当前环境安装 onnxruntime（`pip install onnxruntime`，`requirements.txt` 已包含） |
 | 无法识别 `.onnx` 模型 | 分类模型补内嵌元数据或 `<模型>.onnx.json`；检测模型补 sidecar、插件清单或使用加速导出生成自描述 `.onnx` |
 | 插件 `input.size` 与模型输入尺寸不一致 | 对齐导出时的 `imgsz` 与清单 `input.size`（或 `[高, 宽]`） |
 | yolov8/yolov5 输出形状与类别数不匹配 | 核对 `classes` 数量与模型实际输出通道数 |

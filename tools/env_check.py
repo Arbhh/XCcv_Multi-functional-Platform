@@ -7,7 +7,6 @@
 import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -25,7 +24,6 @@ CANDIDATES = [
     ("python_path.txt", cfg_value, []),
     ("PATH 中的 python", shutil.which("python") or "", []),
     ("py 启动器（-3）", shutil.which("py") or "", ["-3"]),
-    ("本目录 venv-shell（可选）", str(ROOT / "venv-shell" / "Scripts" / "python.exe"), []),
     ("本目录 venv（可选）", str(ROOT / "venv" / "Scripts" / "python.exe"), []),
     ("本目录 .venv（可选）", str(ROOT / ".venv" / "Scripts" / "python.exe"), []),
 ]
@@ -35,6 +33,7 @@ print("XCcv 启动环境诊断")
 print(f"程序目录: {ROOT}")
 print("=" * 62)
 ok = None
+dist_ok = True
 for label, exe, extra in CANDIDATES:
     if not exe or not Path(exe).is_file():
         print(f"[不可用] {label}: {exe or '（未设置 / 未找到）'}")
@@ -42,8 +41,7 @@ for label, exe, extra in CANDIDATES:
     try:
         env = os.environ.copy()
         env.pop("PYTHONPATH", None)
-        env["QT_QPA_PLATFORM"] = "offscreen"
-        probe_code = ("import sys, xccv, PyQt5.QtWebEngineWidgets, torch; "
+        probe_code = ("import sys, xccv, torch; "
                       "print(sys.version.split()[0], torch.__version__)")
         p = subprocess.run(
             [exe, *extra, "-c", probe_code],
@@ -69,51 +67,38 @@ for label, exe, extra in CANDIDATES:
 
 print("-" * 62)
 
-# VC++ 运行库检查（PyQt5 wheel 自带旧版会与 torch 冲突，见 xccv/vc_runtime.py）
-if sys.platform == "win32":
-    try:
-        sys.path.insert(0, str(ROOT))
-        from xccv.vc_runtime import report as vc_report
-
-        stale = []
-        for name, (_cand, actual) in vc_report().items():
-            if actual and "qt5" in actual.lower() and "pyqt5" in actual.lower():
-                stale.append(f"{name} -> {actual}")
-        if stale:
-            print("[VC++ 运行库] 旧版（PyQt5 wheel 自带）已抢先入进程：")
-            for s in stale:
-                print(f"         {s}")
-            print("         影响：延迟 import torch 可能报 WinError 1114。")
-            print("         修复：重跑 install.bat（自动停用旧版运行库），")
-            print("         或运行后应用已在启动时预载系统新版运行库。")
-        else:
-            print("[VC++ 运行库] 正常（系统新版运行库占位，无 PyQt5 旧版冲突）")
-    except Exception as e:  # noqa: BLE001
-        print(f"[VC++ 运行库] 检查跳过（{type(e).__name__}）")
-
-print("-" * 62)
-
-# Web 构建产物（主界面/训练/测试/模型工具等 Web 壳的前置）
+# Web 构建产物（仅源码构建桌面壳时需要；预编译壳已内嵌产物，不要求 dist）
 dist_index = ROOT / "xccv" / "webapp" / "dist" / "index.html"
 if not dist_index.is_file():
     legacy = ROOT / "webapp" / "dist" / "index.html"
     if legacy.is_file():
         dist_index = legacy   # 旧发行包根级布局兼容（web_index_path 同口径）
+shell_releases = ROOT / "xccv" / "webapp" / "src-tauri" / "target" / "release"
+shell_count = len(list(shell_releases.glob("XCcv*.exe"))) if shell_releases.is_dir() else 0
 if dist_index.is_file():
     print(f"[可用]   Web 构建产物: {dist_index}")
+elif shell_count >= 10:
+    print("[可选]   Web 构建产物未构建：预编译壳已内嵌前端产物，不影响使用"
+          "（源码构建桌面壳时才需要）。")
 else:
-    print("[缺失]   Web 构建产物: xccv\\webapp\\dist\\index.html")
-    print("         主界面/训练/测试/模型工具等 Web 壳无法启动。")
-    print("         请重跑 install.bat（自动 pnpm install/build），或在 "
-          "xccv\\webapp 目录执行 pnpm install --frozen-lockfile && pnpm build。")
-    ok = None
+    print("[缺失]   Web 构建产物: xccv\\webapp\\dist\\index.html，且预编译壳"
+          f"缺失（{shell_count}/10）。")
+    print("         主界面/训练/测试/模型工具等桌面平台无法启动。")
+    print("         请重跑 install.bat（检测到缺壳会自动一键构建：前端 + cargo），"
+          "或在 xccv\\webapp\\src-tauri 目录执行")
+    print("         cargo build --release --workspace --features custom-protocol"
+          "（需 Node 与 Rust 工具链）。")
+    dist_ok = False
 
 print("-" * 62)
-if ok:
+if ok and dist_ok:
     print(f"结论：将使用「{ok[0]}」-> {ok[1]}")
     print("      run_*.bat 会自动选中它，可直接双击启动。")
+elif ok and not dist_ok:
+    print(f"结论：解释器可用（「{ok[0]}」-> {ok[1]}），但桌面壳与前端产物缺失，"
+          "桌面平台无法启动；请先执行上方指引完成安装/构建。")
 else:
-    print("结论：没有找到可用的解释器（需要 PyQtWebEngine）。")
+    print("结论：没有找到可用的解释器（需要 torch 与项目依赖）。")
     print("      任选一种方式指定：")
     print("        1. 在本目录新建 python_path.txt，写入一行完整路径，例如：")
     print("             C:\\Python311\\python.exe")
@@ -122,5 +107,5 @@ else:
     print("        3. 或给某个 Python 3.11 安装依赖后使用：")
     print("             <python.exe> -m pip install -r requirements.txt")
 print("=" * 62)
-raise SystemExit(0 if ok else 1)
+raise SystemExit(0 if (ok and dist_ok) else 1)
 

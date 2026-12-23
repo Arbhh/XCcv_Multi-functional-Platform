@@ -103,7 +103,7 @@ test('源码中的文案键都在资源表里', async () => {
   for (const key of ['domainMeta.dashboard', 'domainMeta.annotate', 'domainMeta.training', 'domainMeta.testing',
     'domainMeta.deploy', 'domainMeta.modeltools', 'domainMeta.flow', 'domainMeta.defectgen', 'domainMeta.settings',
     'phase.测试平台批', 'phase.训练与工具批', 'phase.标注批', 'phase.壳集成批',
-    'bridge.ready', 'bridge.connecting', 'bridge.error', 'bridge.unavailable', 'bridge.mock',
+    'bridge.ready', 'bridge.connecting', 'bridge.error', 'bridge.mock',
   ]) expect(has('common', key), key).toBe(true)
   for (const key of ['dim.score', 'dim.area', 'dim.short', 'dim.long', 'dim.gray_diff',
     'task.detection', 'task.segmentation', 'task.classification', 'task.anomaly', 'task.ocr',

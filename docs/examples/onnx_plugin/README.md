@@ -2,11 +2,11 @@
 
 本目录给出一个无需改平台源码即可接入自定义 ONNX 检测模型的示例。
 
-## 1. 导出 YOLOv8 ONNX（在引擎环境执行）
+## 1. 导出 YOLOv8 ONNX（在项目虚拟环境执行）
 
 ```bat
-venv-engine\Scripts\pip install onnx
-venv-engine\Scripts\yolo export model=best.pt format=onnx imgsz=640 opset=17 simplify=True
+venv\Scripts\pip install onnx
+venv\Scripts\yolo export model=best.pt format=onnx imgsz=640 opset=17 simplify=True
 ```
 
 导出产物为 Ultralytics 标准 ONNX：单输入 `images`（`1×3×640×640`，RGB、0~1），

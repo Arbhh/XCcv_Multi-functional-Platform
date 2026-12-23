@@ -10,12 +10,9 @@
 """算法引擎工业优化测试：注意力模块、改进损失、工业训练端到端。"""
 
 import math
-import os
 import tempfile
 import unittest
 from pathlib import Path
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
 import torch

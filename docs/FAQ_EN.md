@@ -3,8 +3,8 @@
 > If something goes wrong, start here. If it is still unresolved, collect the last
 > lines of `platform_data/logs/<platform>.log` and `crash.log` and send them along
 > with your report. For a quick start see [quickstart_EN.md](quickstart_EN.md); for
-> terms and architecture see
-> [XC视觉多功能平台_项目简介_EN.docx](XC视觉多功能平台_项目简介_EN.docx).
+> terms and architecture see [项目简介_EN.md](项目简介_EN.md); for per-platform
+> operations see [使用手册_EN.md](使用手册_EN.md).
 > Chinese version: [FAQ.md](FAQ.md).
 
 **Contents**
@@ -38,18 +38,18 @@ pip install -r requirements.txt
 Pick the index by GPU: recent drivers or the RTX 50 series use `cu128`, older drivers may use `cu126`; CPU-only machines and CI use the `cpu` index. ultralytics 8.4.7 requires torch below 2.10 — do not install 2.10 or newer. Alternatively double-click `install.bat` in the repo root: it detects the GPU, picks the index, creates the environment, installs dependencies and runs an environment check.
 
 **Q1.3  Double-clicking `run_main.bat` (the root entry) does nothing or flashes and exits?**
-The launcher probes interpreters in this order, testing whether `PyQt5.QtWebEngineWidgets` imports:
+The launcher probes interpreters in this order, testing whether `xccv.bridge.ws_server` imports:
 `XCCV_PY` → `python_path.txt` in the repo root → `python` on PATH → `py -3` → local `venv` / `.venv`.
 Writing one line with the full python.exe path into `python_path.txt` (gitignored) is recommended. When nothing works, the script calls `tools\env_check.py`, which prints why each candidate failed. Note that the `python` on PATH may be shadowed by another project's environment — if the install still fails, first check the interpreter path echoed by `install.bat`. The entries under `scripts\` locate the repo root relative to their own location and work from anywhere.
 
-**Q1.4  Error `Could not find QtWebEngineProcess` or blank pages?**
-PyQtWebEngine and PyQt5 versions must match (requirements pins 5.15.7 / 5.15.9). If other versions were installed manually, `pip uninstall PyQt5 PyQtWebEngine` first and reinstall per requirements. Corporate machines should also make sure security software is not blocking `QtWebEngineProcess.exe`.
+**Q1.4  It says the desktop shell executable is missing, or the window shows a blank page?**
+The platform UI is hosted by the desktop shell (Tauri + WebView2). The release package (Release zip) ships all prebuilt shell executables under `xccv\webapp\src-tauri\target\release\` — unpack and install, no build step needed; when cloning the source repository (shell executables are not tracked in git), `install.bat` detects the missing shells and builds them automatically — it first produces the web bundle, then runs `cargo build --release --workspace --features custom-protocol` (Node and the Rust toolchain required); the command can also be run manually. Page errors and shell startup logs are written to `platform_data\logs\shell-<platform key>.log`.
 
 **Q1.5  Are non-ASCII (Chinese) paths supported?**
 Yes. Datasets, weights and output directories may contain Chinese characters; the platform uses Unicode-safe I/O throughout. A few third-party components (certain OpenCV builds) are sensitive to such paths; the platform ships compatibility wrappers.
 
-**Q1.6  Startup hangs on the splash card for over 30 seconds?**
-Usually antivirus scanning QtWebEngine or extraction caches on first run. Whitelist the repository folder in your antivirus; if it is still slow, check in Task Manager whether the python process is alive and inspect `platform_data/logs/`.
+**Q1.6  Window takes long to appear or stays blank on startup?**
+Usually antivirus scanning the shell executables, browser cache or model files on first run. Whitelist the repository folder in your antivirus; if it is still slow, check in Task Manager whether the desktop shell and python host processes are alive and inspect `platform_data/logs/`.
 
 **Q1.7  GPU present but training is slow or clocks drop?**
 First confirm `torch.cuda.is_available()` is true and the device resolves to the GPU. Laptops with hybrid graphics may throttle; see the device and VRAM panels in Settings, and disable system power saving if needed.
@@ -201,7 +201,7 @@ Torch-Pruning's grouping on the ultralytics graph explodes memory exponentially,
 Yes. "Emergency stop" terminates the subprocess immediately; atomic writes leave no half files, and source weights are untouched.
 
 **Q6.4  TensorRT export says "TensorRT runtime not found"?**
-Install it into the **engine environment**, matching your local CUDA major version: `venv-engine\Scripts\pip install tensorrt`; or set `TENSORRT_DIR` to a folder containing `nvinfer_10.dll`. Export runs in the engine environment (NVIDIA GPU required) — installing into the UI environment has no effect; the path in parentheses at the end of the error is the current environment.
+Install a TensorRT runtime matching your local CUDA major version into the project virtual environment: `venv\Scripts\pip install tensorrt`; or set `TENSORRT_DIR` to a folder containing `nvinfer_10.dll`. Export requires an NVIDIA GPU; the path shown in parentheses at the end of the error is the current environment.
 
 **Q6.5  The engine fails to load on another machine?**
 TensorRT engines are bound to the GPU compute capability and TensorRT version at build time. Across GPUs you get an explicit "please regenerate on this machine" message rather than a misleading corruption error. Re-export from the source weights on the target machine.
@@ -264,7 +264,7 @@ Node errors are isolated: the node turns red, downstream is marked skipped, and 
 ## 9. Open source and licensing
 
 **Q9.1  What is the license? Can I use it commercially?**
-This project is AGPL-3.0; `labelme/` is a GPLv3 vendored copy; the training stack depends on ultralytics (AGPL-3.0). AGPL allows commercial use, but **offering it over a network triggers the source-disclosure obligation**. For closed-source integration, evaluate ultralytics' enterprise licensing and replacing PyQt5 with an LGPL stack.
+This project is AGPL-3.0; the training stack depends on ultralytics (AGPL-3.0). AGPL allows commercial use, but **offering it over a network triggers the source-disclosure obligation**. For closed-source integration, evaluate ultralytics' enterprise licensing yourself.
 
 **Q9.2  Where are third-party components and paper citations recorded?**
 `THIRD_PARTY_NOTICES.md` (components, licenses, usage) and `CITATIONS.md` (papers); full license texts in `licenses/`.

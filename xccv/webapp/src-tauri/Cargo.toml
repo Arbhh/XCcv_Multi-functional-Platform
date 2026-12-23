@@ -1,0 +1,53 @@
+[package]
+name = "xccv-shell"
+version = "0.8.11"
+description = "XCcv desktop shell shared core"
+edition = "2021"
+
+[lib]
+name = "xccv_shell"
+path = "src/lib.rs"
+
+[workspace]
+members = [
+  "apps/main",
+  "apps/deploy",
+  "apps/annotation",
+  "apps/training",
+  "apps/testing",
+  "apps/tools",
+  "apps/defectgen",
+  "apps/flow",
+  "apps/csharp_test",
+  "apps/model_load",
+]
+resolver = "2"
+
+[features]
+# Production asset mode (page bundle embedded in the executable). The Tauri CLI
+# enables it for `tauri build`; without it the shell loads the dev server URL.
+custom-protocol = ["tauri/custom-protocol"]
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_Console",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+  "Win32_System_Time",
+  "Win32_UI_Shell",
+] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

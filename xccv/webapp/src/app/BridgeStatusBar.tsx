@@ -45,6 +45,6 @@ function describe(status: BridgeStatus, t: (key: string) => string) {
   if (status.state === 'connecting') {
     return { color: '#9aa0a6', full: t('bridge.connecting') }
   }
-  const base = t(status.state === 'unavailable' ? 'bridge.unavailable' : 'bridge.error')
+  const base = t('bridge.error')
   return { color: '#D64545', full: status.message ? `${base}${p('paren', { text: status.message })}` : base }
 }

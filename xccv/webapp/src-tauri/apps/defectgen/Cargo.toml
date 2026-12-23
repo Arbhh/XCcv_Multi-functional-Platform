@@ -1,0 +1,22 @@
+[package]
+name = "xccv-app-defectgen"
+version = "0.8.11"
+description = "XCcv defectgen platform shell"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "XCcvDefectGen"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+
+[dependencies]
+tauri = { version = "2" }
+tauri-plugin-single-instance = "2"
+tauri-plugin-dialog = "2"
+xccv-shell = { path = "../.." }

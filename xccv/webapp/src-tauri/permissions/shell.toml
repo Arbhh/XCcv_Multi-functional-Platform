@@ -1,0 +1,20 @@
+## Application command permissions.
+##
+## Declaring any app permission turns ACL enforcement on for every app command,
+## so each command must be listed in the capability of the windows that use it.
+
+[[permission]]
+identifier = "allow-shell"
+description = """
+Shell IPC for the bundled app pages: bridge endpoint, shell information,
+launching another platform and the selftest / page log reports.
+"""
+commands.allow = ["bridge_config", "shell_info", "launch_platform", "selftest_report", "page_log", "startup_args"]
+
+[[permission]]
+identifier = "allow-shell-diagnostics"
+description = """
+Selftest and page log reports only, for the defect synthesis page that the
+shell loads from its loopback web service (a remote origin).
+"""
+commands.allow = ["selftest_report", "page_log"]

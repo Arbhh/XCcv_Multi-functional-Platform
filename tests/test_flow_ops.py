@@ -25,13 +25,10 @@ list 与 ndarray 两种 boxes 形态。
 
 import csv
 import json
-import os
 import tempfile
 import unittest
 from pathlib import Path
 from typing import ClassVar
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
 
@@ -637,11 +634,7 @@ class RegionGeometryTest(unittest.TestCase):
 - 旧图迁移 schema 3：list_pick 节点连同连线删除。
 """
 
-import os
 import unittest
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
 
 from xccv.engine.flow.ir import PORT_TYPES, Geometry, ImageList, ResultItem, ResultList
 from xccv.engine.flow.port_migrate import SCHEMA, migrate_ports
@@ -854,12 +847,9 @@ class MigrateSchema3Test(unittest.TestCase):
 # == 来源模块：test_flow_ops_preprocess ==
 """预处理 11 算子测试（每算子 ≥2 例：正常路径 + 边界路径）。"""
 
-import os
 import unittest
 
 import cv2
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import xccv.engine.flow.ops.preprocess as pp
 
@@ -1148,11 +1138,7 @@ class EndToEndThroughExecutorTest(unittest.TestCase):
 """
 
 import math
-import os
 import unittest
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
 
 from xccv.engine.flow import ops
 
@@ -1469,10 +1455,7 @@ class OperatorCountTest(unittest.TestCase):
 template_match 金字塔降级路径在 2400×1500 大图上验证。
 """
 
-import os
 import unittest
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
 
@@ -1807,12 +1790,9 @@ class RegistrySmokeTest(unittest.TestCase):
 # == 来源模块：test_flow_ops_logic ==
 """逻辑 4 算子测试（每算子 ≥2 例）。"""
 
-import os
 import unittest
 
 import numpy as np
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import xccv.engine.flow.ops.logic  # noqa: F401  触发注册
 from xccv.engine.flow.node_base import RunContext

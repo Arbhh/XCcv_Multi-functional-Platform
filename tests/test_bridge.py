@@ -365,14 +365,14 @@ class BridgeBackendTest(unittest.TestCase):
         be.shutdown()
 
 
-class DevServerTest(unittest.TestCase):
-    """开发态桥服务：令牌/内容类型/来源三道闸 + 调用与事件流。"""
+class WsServerTest(unittest.TestCase):
+    """桥宿主服务：握手闸（令牌/来源）+ 请求响应与事件推送到同一条连接。"""
 
     @classmethod
     def setUpClass(cls):
         import uvicorn
 
-        from xccv.bridge.dev_server import create_app
+        from xccv.bridge.ws_server import create_app
 
         cls.session = _FakeSession()
         cls.backend = BridgeBackend(runner=JobRunner(mem_limit_mb=0),
@@ -409,75 +409,98 @@ class DevServerTest(unittest.TestCase):
         conn.close()
         return resp.status, raw
 
+    def _connect(self, token=None, origin=None):
+        from websockets.sync.client import connect
+
+        url = f"ws://127.0.0.1:{self.port}/__bridge/ws"
+        if token:
+            url += f"?token={token}"
+        return connect(url, origin=origin, open_timeout=10, max_size=None)
+
+    def _roundtrip(self, ws, envelope):
+        ws.send(json.dumps(envelope))
+        return json.loads(ws.recv(timeout=10))
+
     def test_health_open(self):
         status, raw = self._request("GET", "/__bridge/health")
         self.assertEqual(status, 200)
-        self.assertTrue(json.loads(raw)["ok"])
+        data = json.loads(raw)
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["host"], "ws")
 
-    def test_invoke_gates(self):
-        env = json.dumps({"id": "1", "cmd": "system.bootstrap"})
-        auth = {"Authorization": f"Bearer {self.token}"}
-        # 无令牌 / 错令牌
-        status, _ = self._request("POST", "/__bridge/invoke", env,
-                                  {"Content-Type": "application/json"})
-        self.assertEqual(status, 403)
-        status, _ = self._request("POST", "/__bridge/invoke", env, {
-            "Content-Type": "application/json", "Authorization": "Bearer nope"})
-        self.assertEqual(status, 403)
-        # 纯文本内容类型（跨站简单请求形态）一律拒绝
-        status, _ = self._request("POST", "/__bridge/invoke", env,
-                                  {"Content-Type": "text/plain", **auth})
-        self.assertEqual(status, 415)
-        # 非本地开发源
-        status, _ = self._request("POST", "/__bridge/invoke", env, {
-            "Content-Type": "application/json", "Origin": "https://evil.example",
-            **auth})
-        self.assertEqual(status, 403)
-        # 坏信封
-        status, _ = self._request("POST", "/__bridge/invoke", "{}", {
-            "Content-Type": "application/json", **auth})
-        self.assertEqual(status, 400)
+    def test_handshake_gates(self):
+        from websockets.exceptions import ConnectionClosedError, InvalidStatus
+
+        # 无令牌 / 错令牌 / 非本地来源：握手即拒
+        for token, origin in ((None, None), ("nope", None),
+                              (self.token, "https://evil.example")):
+            with self.assertRaises((InvalidStatus, ConnectionClosedError)):
+                self._connect(token, origin)
+        # 桌面壳源与本地开发源均可握手
+        for origin in ("http://127.0.0.1:5173", "http://tauri.localhost"):
+            with self._connect(self.token, origin) as ws:
+                self.assertEqual(self._roundtrip(ws, {
+                    "id": "1", "cmd": "system.bootstrap", "args": {}})["ok"], True)
 
     def test_invoke_roundtrip(self):
-        env = json.dumps({"id": "42", "cmd": "system.bootstrap", "args": {}})
-        status, raw = self._request("POST", "/__bridge/invoke", env, {
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {self.token}"})
-        self.assertEqual(status, 200)
-        data = json.loads(raw)
-        self.assertEqual(data["id"], "42")
-        self.assertTrue(data["ok"])
-        self.assertEqual(data["data"]["host"], "dev")
-        env = json.dumps({"id": "43", "cmd": "project.get", "args": {}})
-        status, raw = self._request("POST", "/__bridge/invoke", env, {
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {self.token}"})
-        self.assertEqual(json.loads(raw)["error"]["code"], "bad_args")
+        with self._connect(self.token) as ws:
+            data = self._roundtrip(ws, {
+                "id": "42", "cmd": "system.bootstrap", "args": {}})
+            self.assertEqual(data["id"], "42")
+            self.assertTrue(data["ok"])
+            self.assertEqual(data["data"]["host"], "ws")
+            data = self._roundtrip(ws, {
+                "id": "43", "cmd": "project.get", "args": {}})
+            self.assertEqual(data["error"]["code"], "bad_args")
+            data = self._roundtrip(ws, {
+                "id": "44", "cmd": "no.such_command", "args": {}})
+            self.assertEqual(data["error"]["code"], "unknown_command")
+            ws.send("not json")
+            data = json.loads(ws.recv(timeout=10))
+            self.assertEqual(data["error"]["code"], "bad_args")
+            ws.send(json.dumps({"id": "45", "args": {}}))
+            self.assertEqual(json.loads(ws.recv(timeout=10))["error"]["code"],
+                             "bad_args")
 
-    def test_event_stream(self):
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
-        conn.request("GET", "/__bridge/events?token=" + self.token)
-        resp = conn.getresponse()
-        self.assertEqual(resp.status, 200)
-        self.assertIn("text/event-stream", resp.getheader("content-type"))
-        line = resp.readline()
-        self.assertTrue(line.startswith(b":"), line)     # 首帧注释
-        self.backend.publish("review.progress", {"done": 3, "total": 9})
+    def test_host_gui_hooks_served_without_window(self):
+        """不依赖窗口的 gui 命令由无头宿主钩子承接（不再回「不支持」）。"""
+        with self._connect(self.token) as ws:
+            data = self._roundtrip(ws, {
+                "id": "7", "cmd": "system.open_path", "args": {"path": ""}})
+            self.assertTrue(data["ok"])
+            self.assertFalse(data["data"]["opened"])
 
-        def _next_frame():
-            event = ""
-            while True:
-                raw = resp.readline().decode("utf-8")
-                self.assertTrue(raw, "事件流意外结束")
-                if raw.startswith("event:"):
-                    event = raw[len("event:"):].strip()
-                elif raw.startswith("data:"):
-                    return event, json.loads(raw[len("data:"):].strip())
+    def test_event_push(self):
+        with self._connect(self.token) as ws:
+            self.backend.publish("review.progress", {"done": 3, "total": 9})
+            frame = json.loads(ws.recv(timeout=10))
+            self.assertEqual(frame["event"], "review.progress")
+            self.assertEqual(frame["data"], {"done": 3, "total": 9})
 
-        event, data = _next_frame()
-        self.assertEqual(event, "review.progress")
-        self.assertEqual(data, {"done": 3, "total": 9})
-        conn.close()
+
+class PrefWatcherTest(unittest.TestCase):
+    """共享偏好监听：首次只记录，内容变化按类型回调。"""
+
+    def test_reports_changed_kind_only(self):
+        import tempfile
+
+        from xccv.bridge.pref_watch import PrefWatcher
+
+        with tempfile.TemporaryDirectory() as tmp:
+            lang = Path(tmp) / "ui_lang.json"
+            theme = Path(tmp) / "ui_prefs.json"
+            lang.write_text('{"lang": "zh"}', encoding="utf-8")
+            seen = []
+            watcher = PrefWatcher(seen.append, lang, theme, interval=0.01)
+            self.assertEqual(watcher.poll_once(), [])    # 首次仅记录
+            self.assertEqual(watcher.poll_once(), [])    # 未变化不打扰
+            lang.write_text('{"lang": "en"}', encoding="utf-8")
+            self.assertEqual(watcher.poll_once(), ["language"])
+            theme.write_text('{"theme": "dark"}', encoding="utf-8")
+            self.assertEqual(watcher.poll_once(), ["theme"])
+            self.assertEqual(seen, ["language", "theme"])
+            watcher.start()
+            watcher.stop()
 
 
 class InferSessionSelftestTest(unittest.TestCase):

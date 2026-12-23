@@ -2,9 +2,9 @@
 
 本文档带你从零跑通第一个检测项目：**标注 → 训练 → 测试**。
 
-> 首次运行：双击根目录 `install.bat`（含依赖安装和 Web 前端构建）。
-> 源码克隆版需要 Node.js >=18；`install.bat` 会生成 `xccv/webapp/dist`，缺少它
-> Web 平台无法启动。
+> 首次运行：双击根目录 `install.bat`。发布包自带全部平台预编译桌面壳与内嵌前端，
+> 装完依赖即可使用；源码克隆版由安装器检测缺壳后一键构建（需 Node.js >=18 与
+> Rust 工具链）。
 
 （English version: [quickstart_EN.md](quickstart_EN.md)）
 
@@ -139,8 +139,8 @@
   偏好保存在 `platform_data/ui_lang.json`；个别未覆盖的文案会回退中文；
 - **模型权重是明文的吗**：是。训练、剪枝、加速产物都是明文
   （`best.pt`、`best_pruned.pt`、`.engine`）；
-- **TensorRT 装哪种**：与本机 CUDA 大版本匹配，装进引擎环境
-  `venv-engine\Scripts\pip install tensorrt`；或设 `TENSORRT_DIR` 指向含
+- **TensorRT 装哪种**：与本机 CUDA 大版本匹配，装进项目虚拟环境
+  `venv\Scripts\pip install tensorrt`；或设 `TENSORRT_DIR` 指向含
   `nvinfer_10.dll` 的目录。引擎与生成时的显卡算力绑定（如 RTX 30 系构建的引擎不能在 20 系加载）；
 - **推理服务的 API Key 在哪**：`platform_data/service/config.json`
   （首次启动自动生成；部署平台面板可重置）；

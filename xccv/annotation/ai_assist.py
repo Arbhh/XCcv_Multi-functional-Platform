@@ -21,8 +21,8 @@ SAM 预测器，编码走 GPU/CPU 均可，与训练/推理共用同一依赖，
 - `decode_points(weights, image_bgr, points, labels, multimask)` → (masks, scores)
   （供批量预标注 与画布悬停预览直接调用，绕开请求对象）。
 
-线程纪律：编码/解码在【工作线程】执行（画布悬停预览由 QTimer 节流 + 后台线程；
-批量预标注走 QThread）——同一 predictor 并发调用不安全，加 threading.Lock。
+线程纪律：编码/解码在【工作线程】执行（画布悬停预览节流 + 后台线程；
+批量预标注在 worker 线程）——同一 predictor 并发调用不安全，加 threading.Lock。
 
 推理承载（引擎子进程）：_backend_mode() 路由——壳层无 torch 时全部推理
 经 xccv.annotation.sam_worker（引擎子进程，jobs 托管），本模块保留的

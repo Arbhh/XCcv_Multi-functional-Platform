@@ -14,15 +14,15 @@ function partsOf(err: unknown): { code: string; text: string } {
 
 // 消息片段 → 归一 code（与 xccv/error_hints.py _PATTERNS 同源；顺序即优先级）。
 const PATTERNS: [RegExp, string][] = [
-  [/out of memory|显存|CUDA/i, 'gpu_oom'],
+  [/out of memory|显存|CUDA|VRAM/i, 'gpu_oom'],
   [/API Key/i, 'error_401'],
-  [/队列已满/, 'error_429'],
-  [/端口/, 'port_conflict'],
-  [/未加载|权重/, 'model_missing'],
-  [/不存在|No such file/i, 'file_missing'],
-  [/解码|cannot identify image|损坏/i, 'decode_failed'],
-  [/超时|timed out/i, 'timeout'],
-  [/权限|Access is denied/i, 'permission_denied'],
+  [/队列已满|queue is full/i, 'error_429'],
+  [/端口|port \d+ is already in use/i, 'port_conflict'],
+  [/未加载|权重|not loaded|weights .*not found/i, 'model_missing'],
+  [/不存在|No such file|not found/i, 'file_missing'],
+  [/解码|cannot identify image|损坏|decode failed/i, 'decode_failed'],
+  [/超时|timed out|timeout/i, 'timeout'],
+  [/权限|Access is denied|permission denied/i, 'permission_denied'],
 ]
 
 function pick(key: string): { reason: string; steps: string } | null {

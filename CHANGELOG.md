@@ -5,6 +5,50 @@
 
 English changelog: [CHANGELOG_EN.md](CHANGELOG_EN.md)
 
+## [0.8.11] - 2026-12-23
+
+> 主题：桌面壳整体替换为 Tauri + Qt 代码彻底退场 + 单虚拟环境并一。
+
+### 新增
+
+- **Tauri 桌面壳承载全部十个平台**：新增 Tauri 2 + WebView2 桌面壳 `xccv/webapp/src-tauri`（共享核心库 `xccv-shell` + 十个平台应用包），每个平台独立可执行文件并带独立产品名、单实例标识与内嵌图标：`XCcv.exe`（主界面）、`XCcvAnnotation.exe`、`XCcvTraining.exe`、`XCcvTesting.exe`、`XCcvTools.exe`、`XCcvDefectGen.exe`、`XCcvDeploy.exe`、`XCcvModelLoad.exe`、`XCcvCSharp.exe`、`XCcvFlow.exe`；任务管理器名称按平台区分，任务栏与资源管理器使用各平台图标。窗口为无边框并将标题栏交由网页自绘（拖拽区 + 最小化/最大化/关闭；主界面并入顶栏，独立窗口为顶部标题栏，流程画布与缺陷合成页由壳注入同款标题栏）；壳进程启动即拉起并监护 Python 服务（桥宿主或缺陷合成服务），退出时经作业对象整体回收，不留残留进程；同进程多窗口承载训练项目、实验对比与工具箱子窗（已开则激活），部署三模块与流程图编辑器为独立平台进程；推理服务窗关闭缩到托盘（显示 / 灵动岛开关 / 停止服务 / 退出），托盘右键菜单保持展开、左键恢复窗口，托盘退出与停止服务彻底结束平台进程与后台服务；灵动岛为置顶悬浮胶囊（悬停展开快捷面板，位置随共享偏好记忆）；按平台单实例并向已开窗口转发二次启动参数；各平台可执行文件支持 `--selftest` 自检。
+- **回环 WebSocket 桥通道**：新增零 Qt 桥宿主 `xccv/bridge/ws_server.py`，一窗一连接承载请求、响应与事件推送，令牌与页面来源校验、健康探测、跨进程主题/语言联动；前端传输收敛为 WebSocket 与模拟两种，开发态由 Vite 同源代理直连，桌面壳内经 IPC 获取端口令牌连接；桥命令 **111** 条（新增 `flow.canvas`）。
+- **缺陷合成与流程画布零 Qt 入口**：缺陷合成服务新增 `xccv/defectgen/server.py`（端口优先固定以保持浏览器存储来源稳定，会话令牌经地址片段交给页面）；旧版流程画布页的 Python 侧改为 `xccv/modeltools/canvas_bridge.py`（新建/打开/保存/打包校验/选模型/运行/快照/预览经回环桥往返，文件选择与提示框由页面侧完成），页面传输层按壳环境自适应。
+- **发布包附带预编译桌面壳**：发布压缩包在 `xccv/webapp/src-tauri/target/release/` 原路径附带全部十个平台预编译壳可执行文件（前端产物内嵌其中），解压安装即可使用，无需 Node/Rust 工具链；壳可执行文件不入 git 仓库，源码克隆形态由 `install.bat`/`setup_env.py` 检测缺壳后一键构建（先构建前端产物再执行 `cargo build --release --workspace --features custom-protocol`）。
+- **文档体系重撰与双语合并**：项目简介按 V0.8.11 现状全量重撰，中英双语 Markdown 版入仓库（`docs/项目简介.md` / `docs/项目简介_EN.md`），排版 docx 版与桌面可执行文件同口径只随发布压缩包分发、不入 git；使用文档、操作流程手册与跨机部署指引三合一去重为中英双语的 `docs/使用手册.md` / `docs/使用手册_EN.md`（旧六份文档删除）；更新 19 张平台界面截图并重绘端到端流程与总体架构示意图；README、FAQ 与快速上手的文档索引同步。
+
+### 变更
+
+- **单虚拟环境**：依赖清单合并为 `requirements.txt`（移除 `requirements-engine.txt`），`install.bat` / `setup_env.py` 只创建一个 `venv`；`python_path.txt` 为唯一解释器指针（`python_engine_path.txt` 退役）；`app_paths.engine_python()`、环境体检、测试运行器、文档对账、CI 与 README 中英统一为单环境口径；CI 去除 Qt 系统库与无头环境变量；`tools/qt_free_scan.py` 不再保留依赖/安装文件排除清单。
+- **启动链与安装器**：启动脚本与 `launcher.py` 默认拉起对应平台桌面壳（主界面、标注、训练、测试、模型工具、推理服务、缺陷合成、流程图编辑器、模型加载、C# 测试），无头 `service` 入口保留；`setup_env.py` 的 Web 前端与壳构建收敛为按需步骤（预编译壳齐全即零动作，缺壳才构建，`--skip-web` 仅用于无头场景）；`env_check.py` 对前端产物按预编译壳状态给出可选提示。
+- **版本**：0.8.10 → **0.8.11**。
+
+### 修复
+
+- **流程图编辑器按钮点击无反应**：生产壳内容安全策略不允许内联事件属性，旧版流程画布页的页签、顶部按钮、日志/属性/区域绘制按钮点击被全部拦截；改为脚本内 `addEventListener` 绑定，并补静态扫描与浏览器交互回归。
+- **模型工具与百宝箱卡片布局**：卡片网格解除固定三列与固定卡宽（改自适应列宽），宽屏显示更多列、窄窗不横向溢出；为百宝箱及各壳子窗补齐最小窗口尺寸。
+- **全平台英文提示与流程画布可读性**：其它平台宿主在语言偏好变化时刷新翻译缓存，桥响应与事件出口统一补齐动态错误和提示文案；流程画布词表先于节点库到达并在语言切换后重建节点/面板，补齐英文词条；节点按实际字体量测宽度，长英文标题与控件不再相互遮挡；推理服务灵动岛加宽并对长文本、URL 与模型列表做溢出保护。
+- **托盘右键菜单与服务窗焦点**：托盘单击回调按按键过滤（仅左键恢复窗口），右键菜单保持展开、不再一闪而过并直接打开推理服务界面。
+- **全新安装环境无法建立 WebSocket 桥连接**：依赖清单补齐 `websockets`（uvicorn 的 WebSocket 协议实现）；此前清单仅含裸 uvicorn，全新装机上桥宿主虽能启动但握手必然失败，已由解包发布包的全新安装实测闭环。
+- **流程画布在桌面壳中加载报错**：LiteGraph 内置节点注册在加载期用 `Function()` 动态构造节点类，被桌面壳严格内容安全策略拦截并导致页面报错与壳自检失败；改为等价的零 `eval` 构造器（`buildNodeClassFromObject` / `wrapFunctionAsNode`），并补静态守卫锁。
+- **CI 前端任务的 pnpm store 缓存对齐**：新增根级 `.npmrc`（与 `xccv/webapp/.npmrc` 同口径，`store-dir=~/.xccv-pnpm-store`），使 CI 的 pnpm store 缓存探针与实际安装路径一致，缓存保存不再失败。
+
+### 移除
+
+- **Qt 界面与壳物理清除**：删除全部 Qt 窗口/壳模块（主界面、各平台窗口、独立 Qt 标注窗、冻结 Qt 页、`bridge/qt_host.py`/`web_shell.py`/`web_platform.py`、`xccv/vc_runtime.py`、Qt 工具与快照锁、旧图标脚本及遗留备份文件）；启动器只保留桌面壳键与无头 `service`。
+- **`labelme/` 目录移除**：整目录物理删除（含其 GPL 许可文本与第三方声明条目）；标注数据契约保持 labelme 兼容 JSON。
+- **Qt 测试与守卫清理**：测试模块 63→**36**（删除仅覆盖 Qt 的 27 个模块，无 Qt 逻辑保留在既有中性模块）；新增 `tools/qt_free_scan.py` 交付源码零 Qt 残留扫描门并接入 CI 与 `test_arch_closure`；`run_tests`/`env_check` 去除 Qt 预载与探测。
+- **双环境文件退役**：删除 `requirements-engine.txt`、`python_engine_path.txt`；`venv-shell` / `venv-engine` 合并为单一 `venv`。
+- **webapp 兼容垫片与旧传输移除**：删除 `cssCompat.ts`、`bridge/qt.ts`、`bridge/none.ts`；Vite 移除 `chrome80` 降级、经典脚本与 qrc 注入插件（标准 ESM 单入口 + 独立 CSS）；`BridgeKind` 收敛为 `ws | mock`，移除 `unavailable` 状态与 Qt/QWebChannel 词表；流程画布与缺陷合成移除 `window.qt`/QWebChannel/旧内核兼容分支（保留后端解码兜底）。
+- **旧操作文档删除**：使用文档、操作流程手册、推理服务跨机部署指引共六份中英文件由合并后的使用手册取代。
+
+### 验证
+
+- 版本号 `xccv/__init__.py` / `pyproject.toml` / mock / Tauri 工作区（`Cargo.toml` 与十个平台应用配置）一致为 **0.8.11**；
+- 测试规模：Python 测试模块 **36** 个（33 领域模块 + 3 行为锁）；端到端界面回归 **103/103**（18 个 spec）；全量 `run_tests` **36/36 PASS（failed 0）**；`policy_lint` / `qt_free_scan` / `doc_reconcile`（59 算子 / 68 节点 / 14 模型）/ `i18n_audit` / `run_lint` / `check_weight_hashes` / `compileall` 全绿；
+- 桌面壳：十个平台可执行文件构建通过并完成自检；解包发布包的全新安装实测通过（安装后探针 12/12），发行包快路径与源码克隆一键构建路径双路实测通过；
+- 发布交付：发布压缩包成员与源码工程逐文件 SHA-256 对账一致、零密文、bat 全 CRLF、权重与前端产物零成员；文档相对链接自检 0 断链。
+
 ## [0.8.10] - 2026-12-19
 
 > 主题：标注平台 Web 化 + labelme 一次性退役（Web 独立标注工作台成为唯一用户入口）。

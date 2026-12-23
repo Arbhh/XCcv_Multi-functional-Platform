@@ -52,8 +52,10 @@ test('主题切换到深色并同步平台偏好', async ({ page }) => {
 test('本地桥不可达时给出启动指引且首页可用', async ({ page }) => {
   const errors: string[] = []
   page.on('console', (m) => {
-    // 代理返回 502 是预期的"未启动桥服务"形态，只拦截页面脚本异常
-    if (m.type() === 'error' && !/502|Failed to load resource/.test(m.text())) errors.push(m.text())
+    // 代理拒连（HTTP 502 / WebSocket 握手失败）是预期的"未启动桥服务"形态，
+    // 只拦截页面脚本异常
+    if (m.type() === 'error'
+      && !/502|Failed to load resource|WebSocket connection/.test(m.text())) errors.push(m.text())
   })
   page.on('pageerror', (e) => errors.push(String(e)))
   await page.goto('/')
@@ -64,6 +66,6 @@ test('本地桥不可达时给出启动指引且首页可用', async ({ page }) 
   await expect(page.locator('.home-grid .home-card')).toHaveCount(4)
   await expect(page.locator('.home-service-chip')).toHaveCount(1)
   await expect(page.locator('.bridge-status-dot')).toHaveCount(1)
-  await expect(page.locator('.bridge-status-dot')).toHaveAttribute('data-state', /error|unavailable|connecting/)
+  await expect(page.locator('.bridge-status-dot')).toHaveAttribute('data-state', /error|connecting/)
   expect(errors).toEqual([])
 })

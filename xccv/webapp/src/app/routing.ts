@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-/** 哈希路由：file:// 承载的页面不能依赖路径路由，统一用 #/ 前后缀无关的段路径 */
+/** 哈希路由：桌面壳与浏览器统一用 #/ 段路径（页面与资源路径解耦） */
 export function readRoute(): string {
   const raw = window.location.hash.replace(/^#\/?/, '')
   return raw.split(/[/?]/)[0] ?? ''

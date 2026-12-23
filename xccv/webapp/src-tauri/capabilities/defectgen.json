@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "defectgen-page",
+  "description": "Defect synthesis window: the shell loads this page from its loopback web service, so it is a remote origin and gets window controls and shell diagnostics only",
+  "windows": ["defectgen"],
+  "remote": { "urls": ["http://127.0.0.1:*/*"] },
+  "permissions": [
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-title",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "allow-shell-diagnostics"
+  ]
+}

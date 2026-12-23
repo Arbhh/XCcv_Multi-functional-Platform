@@ -10,7 +10,10 @@ body{font-family:"Microsoft YaHei",sans-serif;background:#f4f7fb;color:#1e293b;
      display:flex;flex-direction:column}
 /* 性能架构：画布用 LiteGraph 单 <canvas> 渲染，节点/连线状态
    全部保存在 JS 内存（LGraph）。编辑（增删/连线/拖动/改属性）零后端调用，
-   只有 保存 / 打包 / 运行预览 才 serialize 后走 QWebChannel 桥接。 */
+   只有 保存 / 打包 / 运行预览 才 serialize 后走桥接（传输层见 canvas-bridge.js）。 */
+/* 桌面壳内由壳注入的自绘标题栏：浅色 + 与页面工具条同色分隔线 */
+html.xc-legacy-chrome{--xc-lt-bg:#fff;--xc-lt-fg:#1e293b}
+html.xc-legacy-chrome #xc-legacy-titlebar{box-shadow:0 1px 0 #e2e8f0}
 #topbar{display:flex;align-items:center;gap:8px;padding:8px 12px;
         background:#fff;border-bottom:1px solid #e2e8f0;flex:0 0 auto}
 #topbar .title{font-weight:900;font-size:14px;margin-right:8px}
@@ -103,7 +106,7 @@ body{font-family:"Microsoft YaHei",sans-serif;background:#f4f7fb;color:#1e293b;
    font-weight:700;pointer-events:none}
 .rp-box .rp-read{font-size:11px;color:#334155;margin-top:4px;line-height:1.5}
 .rp-box .rp-tools{display:flex;gap:8px;margin-top:4px}
-/* 放大编辑：全窗口遮罩（QtWebEngine 5.15 不支持 inset 简写，四边分写） */
+/* 放大编辑：全窗口遮罩 */
 #rp-modal{position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(15,23,42,.45);
    z-index:50;display:none;align-items:center;justify-content:center}
 #rp-modal .rp-card{background:#fff;border-radius:12px;padding:10px 14px;width:92vw;height:90vh;
@@ -119,23 +122,23 @@ body{font-family:"Microsoft YaHei",sans-serif;background:#f4f7fb;color:#1e293b;
 <body>
 <div id="topbar">
   <span class="title" id="page-title">流程图画布</span>
-  <button onclick="act('new')">新建</button>
-  <button onclick="act('new_from_template')">从模板创建</button>
-  <button onclick="act('open')">打开</button>
-  <button onclick="saveJson()">保存 JSON</button>
-  <button class="accent" onclick="act('save_xvap', {flow: serialize()})">打包 .xvap</button>
-  <button class="accent green" onclick="runPreview()">运行预览</button>
-  <button onclick="fitView()">适配画布</button>
-  <button onclick="toggleLogs()">运行日志</button>
+  <button data-flow-act="new">新建</button>
+  <button data-flow-act="new_from_template">从模板创建</button>
+  <button data-flow-act="open">打开</button>
+  <button data-flow-cmd="save_json">保存 JSON</button>
+  <button class="accent" data-flow-cmd="save_xvap">打包 .xvap</button>
+  <button class="accent green" data-flow-cmd="run_preview">运行预览</button>
+  <button data-flow-cmd="fit_view">适配画布</button>
+  <button data-flow-cmd="toggle_logs">运行日志</button>
   <span id="status">新建或打开流程后开始编辑</span>
 </div>
 <div id="main">
   <div id="palette">
     <input id="search-box" placeholder="搜索节点…">
     <div id="palette-tabs">
-      <button id="tab-ai" onclick="switchTab('ai')">AI 算子</button>
-      <button id="tab-trad" class="active" onclick="switchTab('trad')">传统算子</button>
-      <button id="tab-common" onclick="switchTab('common')">通用算子</button>
+      <button id="tab-ai" data-flow-tab="ai">AI 算子</button>
+      <button id="tab-trad" class="active" data-flow-tab="trad">传统算子</button>
+      <button id="tab-common" data-flow-tab="common">通用算子</button>
     </div>
     <div id="nodecount">节点 0</div>
     <div id="palette-list"><div id="palette-groups"></div></div>
@@ -148,13 +151,13 @@ body{font-family:"Microsoft YaHei",sans-serif;background:#f4f7fb;color:#1e293b;
     <img id="preview" alt="运行预览">
     <div id="logpanel">
       <div class="log-head"><span id="log-title">运行日志</span>
-        <button onclick="toggleLogs()">×</button></div>
+        <button data-flow-cmd="toggle_logs">×</button></div>
       <pre id="logtext">（尚无日志——运行流程后此处按节点显示执行/警告/错误，
 格式：[级别] 节点名(#id)：消息，可精确定位出错节点）</pre>
     </div>
     <div id="inspector">
       <div class="ins-head"><h4 id="ins-title">节点属性</h4>
-        <button class="ins-close" onclick="hideInspector()">×</button></div>
+        <button class="ins-close" data-flow-cmd="hide_inspector">×</button></div>
       <div class="sub" id="ins-sub"></div>
       <div id="ins-body"></div>
     </div>
@@ -163,12 +166,13 @@ body{font-family:"Microsoft YaHei",sans-serif;background:#f4f7fb;color:#1e293b;
 <div id="rp-modal"><div class="rp-card">
   <div class="rp-card-head"><b>区域绘制（放大编辑）</b>
     <span class="hint">矩形=拖拽；圆=按下定圆心拖出半径；多边形=单击加点、双击/回车/点回首点闭合、右键或 Backspace 撤点；选中后拖动或拖把手改形，Delete 删除</span>
-    <button type="button" onclick="rpCloseBig()">完成</button></div>
+    <button type="button" data-flow-cmd="rp_close_big">完成</button></div>
   <div class="rp-box"></div>
 </div></div>
-<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<script src="xc-titlebar.js"></script>
+<script src="canvas-bridge.js"></script>
 <script>
-// Chromium 87（QtWebEngine 5.15）无原生 roundRect：为 LiteGraph 补齐。
+// 旧内核无原生 roundRect 时补齐。
 // 负/零宽高（加载退化 size 的节点）会让 arcTo 抛 IndexSizeError 中断整个
 // 绘制帧（实测"保存重开节点渲染显示异常"），此处必须防护跳过
 if(window.CanvasRenderingContext2D && !CanvasRenderingContext2D.prototype.roundRect){
@@ -191,24 +195,10 @@ if(window.CanvasRenderingContext2D && !CanvasRenderingContext2D.prototype.roundR
 </script>
 <script>if(!location.search.includes("nolg")) document.write('<script src="litegraph.js"><\/script>');</script>
 <script>
-// ================= 桥接（编辑零后端调用；仅保存/打包/运行预览触发） =================
-let backend = null;
-function act(action, extra){
-  const msg = JSON.stringify(Object.assign({action: action}, extra || {}));
-  if(backend) backend.postMessage(msg);
-  else console.log("XCCV:" + msg);   // 通道就绪前兜底（Qt 侧兼容入口）
-}
-if(window.qt && qt.webChannelTransport){
-  new QWebChannel(qt.webChannelTransport, ch => {
-    backend = ch.objects.backend;
-    backend.eventArrived.connect(payload => {
-      try { handleEvent(JSON.parse(payload)); } catch(e){ console.warn("事件解析失败", e); }
-    });
-    backend.postMessage(JSON.stringify({action: "js_ready"}));
-  });
-}
+// ================= 桥接（传输层见 canvas-bridge.js：桌面壳走回环桥） =================
+// 编辑零后端调用；仅保存/打包/运行预览/选文件触发，统一经全局 act(action, extra) 上行。
 function handleEvent(payload){
-  if(payload.event === "loaded"){ loadFlow(payload.flow); setStatus(((window.__I18N_EN && window.__I18N_EN["已打开 "]) || "已打开 ") + (payload.name || "")); __applyI18N(); }
+  if(payload.event === "loaded"){ loadFlow(payload.flow); setStatus(__fmtTxt("已打开 {name}", {name: payload.name || ""})); __applyI18N(); }
   else if(payload.event === "status"){ setStatus(payload.text); }
   else if(payload.event === "node_library"){ applyNodeLibrary(payload); }
   else if(payload.event === "run_result"){ applyRunResult(payload); }
@@ -228,7 +218,7 @@ function handleEvent(payload){
   else if(payload.event === "preview"){
     const img = document.getElementById("preview");
     img.src = "data:image/png;base64," + payload.png; img.style.display = "block";
-    setStatus(payload.text || "预览已更新"); }
+    setStatus(payload.text || __trTxt("预览已更新")); }
 }
 function setStatus(s){ document.getElementById("status").textContent = s; }
 // ================= 运行日志面板（节点级日志，精确定位到 节点名(#id)） =================
@@ -240,7 +230,7 @@ function toggleLogs(){
 function showLogs(text){
   const p = document.getElementById("logpanel");
   document.getElementById("logtext").textContent =
-      text || "（本次运行无日志——全部节点成功且无警告）";
+      text || __trTxt("（本次运行无日志——全部节点成功且无警告）");
   p.style.display = "flex";
 }
 function applyRunResult(payload){
@@ -252,7 +242,7 @@ function applyRunResult(payload){
   }
   graph.setDirtyCanvas(true, true);
   showLogs(payload.logs || "");
-  setStatus(payload.status || "运行完成");
+  setStatus(payload.status || __trTxt("运行完成"));
   // 快照实时刷新（实测：属性面板开着时快照不更新，需重开才显示）
   if(insNode) act("get_snapshot", {node_id: insNode.id});
 }
@@ -260,7 +250,7 @@ const _base = p => String(p || "").split(/[\\/]/).pop();
 
 // ================= 节点定义（类型串与既有 .json/.xvap 完全兼容） =================
 // 浅蓝主题：color=标题条/描边（加深保证可见度），bgcolor=节点体（白）
-const DEFS = {
+const RAW_DEFS = {
   "xccv/input_image":        {title:"输入图像",     cat:"输入",  color:"#3b82f6", bgcolor:"#ffffff", params:{}},
   "xccv/model_detection":    {title:"目标检测模型", cat:"模型",  color:"#2f95b3", bgcolor:"#ffffff", params:{model_file:"", threshold:0.25, iou_threshold:0.45}},
   "xccv/model_instance_seg": {title:"实例分割模型", cat:"模型",  color:"#2f95b3", bgcolor:"#ffffff", params:{model_file:"", threshold:0.25, iou_threshold:0.45}},
@@ -310,13 +300,13 @@ canvas.default_connection_color = {
 function registerFlowNode(type, def){
   const isModel = !!def.params.model_file || type.startsWith("xccv/model");
   function FlowNode(){
-    if(type !== "xccv/input_image") this.addInput("图像", "image");
-    if(type !== "xccv/output") this.addOutput("图像", "image");
+    if(type !== "xccv/input_image") this.addInput(__trTxt("图像"), "image");
+    if(type !== "xccv/output") this.addOutput(__trTxt("图像"), "image");
     this.properties = JSON.parse(JSON.stringify(def.params));
     for(const [k, v] of Object.entries(def.params)){
       if(k === "model_file"){
         // 显示控件只显示文件名（长路径在节点上放不下）；完整路径存 properties
-        const w = this.addWidget("text", "model_file", "（未选择）");
+        const w = this.addWidget("text", "model_file", __trTxt("（未选择）"));
         w.disabled = true;
       } else if(typeof v === "number"){
         this.addWidget("number", k, v, null, {property: k});
@@ -327,7 +317,7 @@ function registerFlowNode(type, def){
       }
     }
     if(isModel){
-      this.addWidget("button", "pick_model", "选择模型文件…",
+      this.addWidget("button", "pick_model", __trTxt("选择模型文件…"),
           function(_v, _w, node){   // 回调 this 非 node，用第三参
             if(node) act("pick_model", {node_id: node.id});
           });
@@ -339,12 +329,13 @@ function registerFlowNode(type, def){
   FlowNode.prototype.onConfigure = function(){
     // 载入旧流程文件时把 properties 同步回画布控件
     for(const w of (this.widgets || [])){
-      if(w.name === "model_file") w.value = _base(this.properties.model_file) || "（未选择）";
+      if(w.name === "model_file") w.value = _base(this.properties.model_file) || __trTxt("（未选择）");
       else if(this.properties[w.name] !== undefined) w.value = this.properties[w.name];
     }
   };
   LiteGraph.registerNodeType(type, FlowNode);
 }
+const DEFS = JSON.parse(JSON.stringify(RAW_DEFS));
 for(const [type, def] of Object.entries(DEFS)) registerFlowNode(type, def);
 // 内置演示节点不入库（避免右键/搜索出现无关类型）；xccv2/ 为新算子前缀，一并保留
 for(const k of Object.keys(LiteGraph.registered_node_types))
@@ -362,19 +353,16 @@ const CAT_GROUP = {         // 节点库分组（AI 算子 / 传统算子 / 通�
   "逻辑": "传统算子", "检出过滤": "传统算子", "测量": "传统算子", "自定义": "传统算子",
   "通用": "通用算子",
 };
+let RAW_LIBRARY = null;
 function applyNodeLibrary(payload){
+  RAW_LIBRARY = payload;
   for(const [t, info] of Object.entries(payload.port_types || {})){
     PORT_COLORS[t] = info.color;
     PORT_DESC[t] = info.desc || t;
   }
   for(const c of Object.keys(PORT_COLORS))
     if(LGraphCanvas.link_type_colors) LGraphCanvas.link_type_colors[c] = PORT_COLORS[c];
-  for(const raw of (payload.nodes || [])){
-    const def = _trDef(raw);   // i18n：目录标题/描述/参数 label/端口名按语言替换
-    const type = "xccv2/" + def.name;
-    SCHEMA[type] = def;
-    registerSchemaNode(type, def);
-  }
+  rebuildNodeLibrary();
   buildPalette(document.getElementById("search-box").value.trim());
   setStatus(__trTxt("已载入算子库：") + (payload.nodes || []).length
             + " " + __trTxt("个传统算子"));
@@ -386,8 +374,64 @@ function applyNodeLibrary(payload){
   }
 }
 let _pendingFlow = null;
+/** 按当前语言重建节点库：保留服务端原始数据，避免二次翻造成中文回流。 */
+function rebuildNodeLibrary(){
+  if(!RAW_LIBRARY) return;
+  for(const raw of (RAW_LIBRARY.nodes || [])){
+    const def = _trDef(raw);
+    const type = "xccv2/" + def.name;
+    SCHEMA[type] = def;
+    const ctor = LiteGraph.registered_node_types[type];
+    if(ctor){
+      ctor.title = def.title || def.name;
+      ctor.title_color = PORT_COLORS_GROUP[def.category] || "#0ea5e9";
+    } else registerSchemaNode(type, def);
+  }
+  refreshNodeTexts();
+}
+/** 语言切换后同步画布已有节点/端口/控件与属性面板文案。 */
+function refreshNodeTexts(){
+  for(const [type, raw] of Object.entries(RAW_DEFS)){
+    const ctor = LiteGraph.registered_node_types[type];
+    if(!ctor) continue;
+    ctor.title = _tr(raw.title);
+    DEFS[type].title = ctor.title;
+    DEFS[type].cat = _tr(raw.cat);
+  }
+  for(const n of (graph._nodes || [])){
+    const def = SCHEMA[n.type], browse = __trTxt("浏览…");
+    if(def){
+      n.title = def.title || def.name;
+      (def.inputs || []).forEach((p, i) => {
+        if(n.inputs[i]) { n.inputs[i].label = p.label || p.name; n.inputs[i].name = p.label || p.name; }
+      });
+      (def.outputs || []).forEach((p, i) => {
+        if(n.outputs[i]) { n.outputs[i].label = p.label || p.name; n.outputs[i].name = p.label || p.name; }
+      });
+      for(const w of (n.widgets || [])){
+        const spec = def.params[w.name];
+        if(spec && spec.label) w.label = spec.label;
+        if(w.type === "button") w.name = browse;
+      }
+    } else {
+      n.title = _tr(n.title);
+      for(const slot of [...(n.inputs || []), ...(n.outputs || [])]){
+        slot.label = _tr(slot.label || slot.name);
+        slot.name = slot.label;
+      }
+      for(const w of (n.widgets || [])){
+        if(w.name === "model_file" && w.value === "（未选择）") w.value = __trTxt("（未选择）");
+        else if(w.type === "button") w.name = __trTxt("选择模型文件…");
+      }
+    }
+    fitNodeWidth(n);
+  }
+  graph.setDirtyCanvas(true, true);
+  if(insNode && document.getElementById("inspector").style.display === "block") showInspector(insNode);
+}
 function registerSchemaNode(type, def){
   function SchemaNode(){
+    def = SCHEMA[type] || def;
     for(const p of def.inputs) this.addInput(p.label || p.name, p.type);
     for(const p of def.outputs) this.addOutput(p.label || p.name, p.type);
     this.properties = {};
@@ -423,7 +467,7 @@ function registerSchemaNode(type, def){
           w.value = _base(this.properties[k]) || "";
           // folder 型参数选目录，其余选文件；按钮显示文本=第二参 name
           const action = spec.folder ? "pick_param_folder" : "pick_param_file";
-          this.addWidget("button", "浏览…", null, function(_v, _w, node){
+          this.addWidget("button", __trTxt("浏览…"), null, function(_v, _w, node){
             if(node) act(action, {node_id: node.id, key: k});
           });
         }
@@ -441,7 +485,7 @@ function registerSchemaNode(type, def){
     const accepts = (defIn && defIn.accepts) || [];
     if(type && outType && type !== outType && !accepts.includes(outType)){
       const name = t => PORT_DESC[t] || t;
-      setStatus("连线被拒绝：端口类型不匹配（" + name(outType) + " → " + name(type) + "）");
+      setStatus(__fmtTxt("连线被拒绝：端口类型不匹配（{a} → {b}）", {a: name(outType), b: name(type)}));
       return false;
     }
     return true;
@@ -449,7 +493,9 @@ function registerSchemaNode(type, def){
   // 载入流程文件时把 properties 同步回画布控件（w.name=参数键，可直查）。
   // 按【属性值】的类型还原控件值——widgets_values 会因「浏览…」按钮
   // 错位（按钮占一个槽），不可信；path 参数控件只显示文件名（同旧节点）
+  const def0 = def;
   function schemaConfigure(){
+    const def = SCHEMA[this.type] || def0;
     for(const w of (this.widgets || [])){
       const v = this.properties[w.name];
       if(v === undefined) continue;
@@ -579,14 +625,14 @@ function showInspector(node){
   insNode = node;
   const box = document.getElementById("inspector");
   document.getElementById("ins-title").textContent = DEFS[node.type].title;
-  document.getElementById("ins-sub").textContent = "类型: " + node.type + "　id: " + node.id;
+  document.getElementById("ins-sub").textContent = __trTxt("类型: ") + node.type + "　id: " + node.id;
   const body = document.getElementById("ins-body");
   body.innerHTML = "";
   const props = node.properties || {};
   const keys = Object.keys(props);
   if(!keys.length){
     const d = document.createElement("div"); d.className = "hint";
-    d.textContent = "（该节点无参数）"; body.appendChild(d);
+    d.textContent = __trTxt("（该节点无参数）"); body.appendChild(d);
   }
   for(const k of keys){
     const row = document.createElement("div"); row.className = "row";
@@ -594,15 +640,15 @@ function showInspector(node){
     row.appendChild(kEl);
     if(k === "model_file"){
       const vEl = document.createElement("div"); vEl.className = "v";
-      vEl.textContent = props[k] || "（未选择，点击下方按钮选择）";
+      vEl.textContent = props[k] || __trTxt("（未选择，点击下方按钮选择）");
       row.appendChild(vEl);
       const b = document.createElement("button"); b.className = "accent";
-      b.textContent = "选择模型文件…";
+      b.textContent = __trTxt("选择模型文件…");
       b.onclick = () => act("pick_model", {node_id: node.id});
       row.appendChild(b);
     } else if(k === "regions"){
       rpRegionsRow(row, node, k,
-          "多区域以 ; 分隔：x1,y1,x2,y2（矩形）／circle:cx,cy,r（圆）／polygon:x1,y1,x2,y2,x3,y3…（多边形）；数值 >1 为像素，否则 0~1 归一化");
+          __trTxt("多区域以 ; 分隔：x1,y1,x2,y2（矩形）／circle:cx,cy,r（圆）／polygon:x1,y1,x2,y2,x3,y3…（多边形）；数值 >1 为像素，否则 0~1 归一化"));
     } else {
       row.appendChild(propInput(node, k, props[k]));
     }
@@ -626,11 +672,11 @@ function showSchemaInspector(node){
   const box = document.getElementById("inspector");
   document.getElementById("ins-title").textContent = def.name;
   document.getElementById("ins-sub").textContent =
-      (def.desc || "") + "　｜　分类: " + def.category + "　id: " + node.id;
+      (def.desc || "") + __trTxt("　｜　分类: ") + def.category + "　id: " + node.id;
   const body = document.getElementById("ins-body");
   body.innerHTML = "";
   if(RUN_ERRORS[node.id])
-    _insHint(body, "⚠ 上次运行失败：" + RUN_ERRORS[node.id], "#dc2626");
+    _insHint(body, __trTxt("⚠ 上次运行失败：") + RUN_ERRORS[node.id], "#dc2626");
   for(const [k, spec] of Object.entries(def.params)){
     const row = document.createElement("div"); row.className = "row";
     const kEl = document.createElement("div"); kEl.className = "k";
@@ -640,7 +686,7 @@ function showSchemaInspector(node){
     const cur = node.properties[k];
     if(spec.type === "bool"){
       const input = document.createElement("select");
-      input.innerHTML = '<option value="false">否</option><option value="true">是</option>';
+      input.innerHTML = '<option value="false">' + __trTxt("否") + '</option><option value="true">' + __trTxt("是") + '</option>';
       input.value = String(!!cur);
       input.className = "ins-ctl";
       input.onchange = () => { node.properties[k] = input.value === "true";
@@ -668,7 +714,7 @@ function showSchemaInspector(node){
       input.className = "ins-ctl";
       row.appendChild(input);
       const b = document.createElement("button"); b.className = "accent";
-      b.textContent = "浏览…";
+      b.textContent = __trTxt("浏览…");
       const action = spec.folder ? "pick_param_folder" : "pick_param_file";
       b.onclick = () => act(action, {node_id: node.id, key: k});
       row.appendChild(b);
@@ -707,17 +753,17 @@ function showSchemaInspector(node){
   const ops = document.createElement("div"); ops.className = "row";
   ops.style.display = "flex"; ops.style.gap = "6px";
   const bRun = document.createElement("button"); bRun.className = "accent";
-  bRun.textContent = "运行到此节点";
+  bRun.textContent = __trTxt("运行到此节点");
   bRun.onclick = () => act("run_to_node", {flow: serialize(), node_id: node.id});
   const bRe = document.createElement("button");
-  bRe.textContent = "重跑此节点";
+  bRe.textContent = __trTxt("重跑此节点");
   bRe.onclick = () => act("rerun_node", {node_id: node.id});
   ops.appendChild(bRun); ops.appendChild(bRe);
   body.appendChild(ops);
   // 快照查看器：输入/输出图 + 几何要素
   const snap = document.createElement("div"); snap.className = "row";
-  snap.innerHTML = '<div class="k">调试快照（运行后自动生成）</div>' +
-                   '<div id="ins-snap" class="hint">（尚未运行或该节点无图像输出）</div>';
+  snap.innerHTML = '<div class="k">' + __trTxt("调试快照（运行后自动生成）") + '</div>' +
+                   '<div id="ins-snap" class="hint">' + __trTxt("（尚未运行或该节点无图像输出）") + '</div>';
   body.appendChild(snap);
   act("get_snapshot", {node_id: node.id});
   box.style.display = "block";
@@ -735,7 +781,7 @@ function renderSnapshots(images){
   const names = Object.keys(images || {});
   if(!names.length){
     host.className = "hint";
-    host.textContent = "（尚未运行或该节点无图像输出）";
+    host.textContent = __trTxt("（尚未运行或该节点无图像输出）");
     return;
   }
   for(const name of names){
@@ -779,7 +825,7 @@ function loadFlow(flow){
   if(unregistered){
     _pendingFlow = flow;
     act("get_node_library");
-    setStatus("算子库载入中，流程将自动重新打开…");
+    setStatus(__trTxt("算子库载入中，流程将自动重新打开…"));
     return;
   }
   _pendingFlow = null;
@@ -827,8 +873,7 @@ function loadFlow(flow){
   // 中文标签与路径文本才显示得全
   for(const n of graph._nodes){
     if(!n.size || n.size[0] < 60 || n.size[1] < 20) n.size = n.computeSize();
-    if(String(n.type).startsWith("xccv2/") && n.size[0] < 190)
-      n.size[0] = 190;
+    fitNodeWidth(n);
   }
   updateCount();
   fitView();
@@ -836,7 +881,7 @@ function loadFlow(flow){
 }
 function updateCount(){
   document.getElementById("nodecount").textContent =
-      ((window.__I18N_EN && window.__I18N_EN["节点 "]) || "节点 ") + graph._nodes.length;
+      __trTxt("节点 ") + graph._nodes.length;
 }
 graph.onNodeAdded = graph.onNodeRemoved = updateCount;
 
@@ -845,14 +890,9 @@ function hasNewNodes(){
   return graph._nodes.some(n => String(n.type).startsWith("xccv2/"));
 }
 function runPreview(){
+  // 统一走新引擎（运行到此节点/全图）；旧版模型链流程由桥显式回不支持
   const sel = canvas.selected_nodes ? Object.values(canvas.selected_nodes)[0] : null;
-  if(hasNewNodes()){
-    // 含新算子：走新引擎（运行到此节点/全图），节点级日志与快照随会话返回
-    act("run_to_node", {flow: serialize(), node_id: sel ? sel.id : null});
-  } else {
-    // 纯旧版流程文件：走旧链运行预览（新流程不产生此形态）
-    act("run_preview", {flow: serialize(), node_id: sel ? sel.id : null});
-  }
+  act("run_to_node", {flow: serialize(), node_id: sel ? sel.id : null});
 }
 function fitView(){
   // 适配画布：视口对准所有节点的包围盒并居中（打开文件后节点可能在
@@ -880,13 +920,29 @@ function fitView(){
 }
 
 // ================= 节点库：按住拖到画布落点（中心对齐）；轻点=显示功能说明 =================
+/** 按实际字体量测标题/端口/控件标签，保证英文长标题与控件文字不互相遮挡。 */
+function fitNodeWidth(node){
+  if(!node || !node.size) return;
+  const ctx = canvas.canvas.getContext("2d");
+  ctx.font = canvas.title_text_font;
+  const titleW = ctx.measureText(String(node.title || "")).width;
+  ctx.font = canvas.inner_text_font;
+  let inW = 0, outW = 0;
+  for(const slot of (node.inputs || [])) inW = Math.max(inW, ctx.measureText(String(slot.label || slot.name || "")).width);
+  for(const slot of (node.outputs || [])) outW = Math.max(outW, ctx.measureText(String(slot.label || slot.name || "")).width);
+  let widgetW = 0;
+  for(const w of (node.widgets || []))
+    widgetW = Math.max(widgetW, ctx.measureText(String(w.label || w.name || "")).width + 70);
+  node.size[0] = Math.max(node.size[0], Math.ceil(titleW + 48),
+                          Math.ceil(inW + outW + 70), Math.ceil(widgetW), 190);
+  node.setDirtyCanvas(true, true);
+}
 function addNodeAt(type, graphX, graphY){
   const node = LiteGraph.createNode(type);
   graph.add(node);                       // 先入图，size 才会被计算
+  fitNodeWidth(node);
   node.pos = [Math.round(graphX - node.size[0] / 2),
               Math.round(graphY - node.size[1] / 2)];  // 节点中心对齐落点
-  if(String(type).startsWith("xccv2/") && node.size[0] < 190)
-    node.size[0] = 190;                  // 新算子节点加宽：中文标签/路径显示全
   return node;
 }
 // 各节点功能说明（轻点节点库项时显示/取消）
@@ -914,7 +970,7 @@ function titleOf(type){
 function descOf(type){
   if(type.startsWith("xccv2/")){
     const d = SCHEMA[type] || {};
-    return d.desc || "（暂无说明）";
+    return d.desc || __trTxt("（暂无说明）");
   }
   return DESC[type] || "";
 }
@@ -923,7 +979,7 @@ function toggleDesc(type){
   if(descShownType === type){ descShownType = null; box.style.display = "none"; return; }
   descShownType = type;
   box.innerHTML = '<b>' + titleOf(type) + '</b>：' + descOf(type) +
-      '<div style="margin-top:3px;color:#94a3b8">再点一次该项可收起</div>';
+      '<div style="margin-top:3px;color:#94a3b8">' + __trTxt("再点一次该项可收起") + '</div>';
   box.style.display = "block";
 }
 function paletteDrag(ev, type){
@@ -1106,8 +1162,8 @@ function rpEvent(payload){
              dataUrl: payload.data_url || "", tool: "rect", sel: -1,
              items: parsed.items, lost: parsed.lost};
   showInspector(node);
-  setStatus(payload.path ? "已载入绘制底图 " + _base(payload.path)
-                         : "已载入绘制底图");
+  setStatus(payload.path ? __trTxt("已载入绘制底图 ") + _base(payload.path)
+                         : __trTxt("已载入绘制底图"));
 }
 function rpRegionsRow(row, node, key, tip){
   const input = document.createElement("textarea");
@@ -1117,11 +1173,11 @@ function rpRegionsRow(row, node, key, tip){
                            syncNodeWidget(node, key); };
   row.appendChild(input);
   const b = document.createElement("button");
-  b.textContent = "图上绘制区域…";
+  b.textContent = __trTxt("图上绘制区域…");
   b.onclick = () => act("pick_image", {node_id: node.id});
   row.appendChild(b);
   const h = document.createElement("div"); h.className = "hint";
-  h.textContent = (tip || "格式 x1,y1,x2,y2;…（>1 按像素）") + "；下方可在图上直接绘制";
+  h.textContent = (tip || __trTxt("格式 x1,y1,x2,y2;…（>1 按像素）")) + __trTxt("；下方可在图上直接绘制");
   row.appendChild(h);
   const box = document.createElement("div");
   box.className = "rp-box";
@@ -1219,16 +1275,16 @@ function rpRender(){
     }
   });
   const read = box.querySelector(".rp-read");
-  const names = {rect: "矩形", circle: "圆", polygon: "多边形"};
+  const names = {rect: __trTxt("矩形"), circle: __trTxt("圆"), polygon: __trTxt("多边形")};
   const count = rpState.items.length +
-      (rpState.lost.length ? "（另有 " + rpState.lost.length + " 条无法识别的原样保留）" : "");
+      (rpState.lost.length ? __trTxt("（另有 ") + rpState.lost.length + __trTxt(" 条无法识别的原样保留）") : "");
   if(rpState.sel >= 0 && rpState.items[rpState.sel]){
     const it = rpState.items[rpState.sel];
     read.textContent = names[it.shape] + " " + (rpState.sel + 1) + "/" +
-        rpState.items.length + "：" + rpItemStr(it) + "（像素）";
+        rpState.items.length + "：" + rpItemStr(it) + __trTxt("（像素）");
   } else {
-    read.textContent = "已绘制 " + count + " 个区域（当前工具：" +
-        names[rpState.tool] + "）";
+    read.textContent = __trTxt("已绘制 ") + count + __trTxt(" 个区域（当前工具：") +
+        names[rpState.tool] + __trTxt("）");
   }
 }
 function rpMount(host, big){
@@ -1236,22 +1292,22 @@ function rpMount(host, big){
   const showPath = !big;
   host.innerHTML =
     (showPath ? '<div class="rp-pathrow"><div class="rp-path" title="' + rpState.path + '">' +
-      (rpState.path || "（尚未选择底图）") + '</div>' +
-      '<button type="button" id="rp-pick">选择文件</button></div>' : '') +
+      (rpState.path || __trTxt("（尚未选择底图）")) + '</div>' +
+      '<button type="button" id="rp-pick">' + __trTxt("选择文件") + '</button></div>' : '') +
     '<div class="rp-toolbar">' +
       ["rect", "circle", "polygon"].map(t =>
         '<button type="button" data-tool="' + t + '" class="' +
         (rpState.tool === t ? "on" : "") + '">' +
-        ({rect: "矩形", circle: "圆", polygon: "多边形"}[t]) + '</button>').join("") +
-      (showPath ? '<button type="button" id="rp-big">放大编辑</button>' : '') +
+        ({rect: __trTxt("矩形"), circle: __trTxt("圆"), polygon: __trTxt("多边形")}[t]) + '</button>').join("") +
+      (showPath ? '<button type="button" id="rp-big">' + __trTxt("放大编辑") + '</button>' : '') +
     '</div>' +
     '<div class="rp-imgwrap"><div class="rp-imgbox" tabindex="0">' +
-      '<img class="rp-img" draggable="false" alt="绘制底图">' +
+      '<img class="rp-img" draggable="false" alt="' + __trTxt("绘制底图") + '">' +
       '<svg class="rp-svg"></svg></div></div>' +
     '<div class="rp-read"></div>' +
     '<div class="rp-tools">' +
-      '<button type="button" id="rp-del">删除选中</button>' +
-      '<button type="button" id="rp-clear">清空</button></div>';
+      '<button type="button" id="rp-del">' + __trTxt("删除选中") + '</button>' +
+      '<button type="button" id="rp-clear">' + __trTxt("清空") + '</button></div>';
   const img = host.querySelector("img.rp-img");
   img.onload = () => { rpRender(); requestAnimationFrame(rpRender); };  // 布局稳定后再绘一次
   if(rpState.dataUrl) img.src = rpState.dataUrl;
@@ -1538,15 +1594,16 @@ setStatus(__trTxt("新建或打开流程后开始编辑"));
 // ---- 双语层（V0.7.2）：Qt 侧注入 window.__I18N_EN（zh→en 表）后调用 ----
 function __trTxt(s){
   const T = window.__I18N_EN || {};
-  return (s && T[s]) ? T[s] : s;
+  const R = window.__I18N_REV || {};
+  return (s && T[s]) ? T[s] : ((s && R[s]) ? R[s] : s);
 }
-function _tr(s){
-  const T = window.__I18N_EN || {};
-  return (s && T[s]) ? T[s] : s;
+function __fmtTxt(key, vars){
+  return __trTxt(key).replace(/\{(\w+)\}/g, (_, k) => (vars && vars[k] != null) ? vars[k] : "");
 }
+function _tr(s){ return __trTxt(s); }
 function _trDef(d){
-  const T = window.__I18N_EN || {};
-  if(!T || !Object.keys(T).length) return d;
+  if(!Object.keys(window.__I18N_EN || {}).length &&
+     !Object.keys(window.__I18N_REV || {}).length) return d;
   const o = JSON.parse(JSON.stringify(d));
   o.title = _tr(o.title);
   o.desc = _tr(o.desc);
@@ -1558,42 +1615,56 @@ function _trDef(d){
 }
 function __applyI18N(){
   const T = window.__I18N_EN || {};
-  if(!Object.keys(T).length) return;
+  const R = window.__I18N_REV || {};
+  const map = Object.keys(T).length ? T : R;
+  if(!Object.keys(map).length) return;
   const sub = (el) => {
     const t = (el.textContent || "").trim();
-    if (t && T[t]) el.textContent = T[t];
+    if (t && map[t]) el.textContent = map[t];
   };
   document.querySelectorAll("button, span, h4, b").forEach(sub);
   document.querySelectorAll("div").forEach(el => {
     if (el.children.length === 0) sub(el);
   });
   document.querySelectorAll("input[placeholder]").forEach(el => {
-    const v = T[el.placeholder];
+    const v = map[el.placeholder];
     if (v) el.placeholder = v;
   });
   const t = (document.title || "").trim();
-  if (T[t]) document.title = T[t];
+  if (map[t]) document.title = map[t];
   const pt = document.getElementById("page-title");
   if (pt) sub(pt);
-  updateCount();   // 注入晚于首绘，计数文案需随注入刷新
-  try {   // 节点目录标题/分类（建库前改写，拖出的新节点即英文）
-    Object.values(DEFS || {}).forEach(d => {
-      if (d.title && T[d.title.trim()]) d.title = T[d.title.trim()];
-      if (d.cat && T[d.cat]) d.cat = T[d.cat];
-    });
-  } catch(e) {}
-  try {   // 画布已有节点：标题 + 控件标签/占位值
-    (graph._nodes || []).forEach(n => {
-      if (n.title && T[String(n.title).trim()]) n.title = T[String(n.title).trim()];
-      (n.widgets || []).forEach(w => {
-        if (w.label && T[w.label]) w.label = T[w.label];
-        if (typeof w.value === "string" && T[w.value]) w.value = T[w.value];
-      });
-    });
-    canvas.setDirty(true, true);
-  } catch(e) {}
+  if(window.__xcUpdateTitle) window.__xcUpdateTitle(document.title);
+  rebuildNodeLibrary();   // 词表晚于首绘到达时按原库重建英文/中文节点
+  refreshNodeTexts();
+  updateCount();
+  buildPalette(document.getElementById("search-box").value.trim());
 }
+// 生产壳 CSP 不允许内联事件属性，顶部/页签/弹层按钮统一在脚本内绑定点击事件
+(function bindFlowButtons(){
+  document.querySelectorAll("[data-flow-act]").forEach(el => {
+    el.addEventListener("click", () => act(el.getAttribute("data-flow-act")));
+  });
+  document.querySelectorAll("[data-flow-tab]").forEach(el => {
+    el.addEventListener("click", () => switchTab(el.getAttribute("data-flow-tab")));
+  });
+  const commands = {
+    save_json: () => saveJson(),
+    save_xvap: () => act("save_xvap", {flow: serialize()}),
+    run_preview: () => runPreview(),
+    fit_view: () => fitView(),
+    toggle_logs: () => toggleLogs(),
+    hide_inspector: () => hideInspector(),
+    rp_close_big: () => rpCloseBig(),
+  };
+  document.querySelectorAll("[data-flow-cmd]").forEach(el => {
+    const fn = commands[el.getAttribute("data-flow-cmd")];
+    if(fn) el.addEventListener("click", fn);
+  });
+})();
 __applyI18N();
+// 接入桥：桌面壳经 URL 参数 flow_path 带入要打开的流程文件
+window.__canvasStart(new URLSearchParams(location.search).get("flow_path") || "");
 </script>
 </body>
 </html>

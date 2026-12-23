@@ -20,16 +20,15 @@
 !/LICENSE
 !/pyproject.toml
 !/requirements.txt
-!/requirements-engine.txt
 !/constraints.txt
 !/run.py
 !/run_main.bat
 !/install.bat
+!/.npmrc
 !/.github/
 
 # ---- 发布目录（整目录放行，目录内产物按下文排除）----
 !/xccv/
-!/labelme/
 !/tests/
 !/tools/
 !/licenses/
@@ -40,12 +39,10 @@ scripts/*
 !/scripts/run_annotation.bat
 !/scripts/run_defectgen.bat
 !/scripts/run_deploy.bat
-!/scripts/run_flow.bat
 !/scripts/run_modeltools.bat
 !/scripts/run_service.bat
 !/scripts/run_testing.bat
 !/scripts/run_training.bat
-!/scripts/run_tools.py
 
 # ---- docs/：仅放行用户向文档 ----
 !/docs/
@@ -57,18 +54,14 @@ docs/*
 !/docs/result_schema.md
 !/docs/result_schema_EN.md
 !/docs/job_protocol_v1.md
-!/docs/使用文档.md
-!/docs/使用文档_EN.md
-!/docs/XCcv操作流程手册.md
-!/docs/XCcv操作流程手册_EN.md
-!/docs/推理服务跨机部署指引.md
-!/docs/推理服务跨机部署指引_EN.md
+!/docs/使用手册.md
+!/docs/使用手册_EN.md
+!/docs/项目简介.md
+!/docs/项目简介_EN.md
 !/docs/显卡掉频排查指引.md
 !/docs/ONNX模型后端与插件规范.md
 !/docs/images/
 !/docs/examples/
-!/docs/XC视觉多功能平台_项目简介.docx
-!/docs/XC视觉多功能平台_项目简介_EN.docx
 
 # ---- 目录内运行期产物 / 依赖 / 环境 / 系统杂物（任何层级）----
 __pycache__/
@@ -76,14 +69,13 @@ __pycache__/
 *.egg-info/
 node_modules/
 dist/
+target/
 playwright-report/
 test-results/
 .ruff_cache/
 .pytest_cache/
 .mypy_cache/
 venv/
-venv-shell/
-venv-engine/
 .venv/
 platform_data/
 .coverage

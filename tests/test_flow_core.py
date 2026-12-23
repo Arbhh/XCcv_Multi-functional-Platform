@@ -10,12 +10,9 @@
 # == 来源模块：test_flow_ir ==
 """IR 序列化回环与端口类型表测试。"""
 
-import os
 import unittest
 
 import numpy as np
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from xccv.engine.flow.ir import (
     PORT_TYPES,
@@ -115,13 +112,10 @@ class ImageDataTest(unittest.TestCase):
 # == 来源模块：test_flow_executor ==
 """拓扑执行引擎测试（排序/环检测/类型检查/缓存/单节点重跑/错误隔离/零拷贝）。"""
 
-import os
 import tempfile
 import unittest
 from pathlib import Path
 from typing import ClassVar
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from xccv.engine.flow.executor import Executor, FlowError
 from xccv.engine.flow.node_base import ParamSpec, Port, RunContext, VisionNode
@@ -495,15 +489,9 @@ class ErrorIsolationTest(unittest.TestCase):
         self.assertIn("未声明的输出端口", res[9].error)
 
 # == 来源模块：test_flow_registry ==
-"""节点注册表测试（注册唯一性 / 分类枚举 / schema 默认值合法性 / 无 Qt 导入）。"""
+"""节点注册表测试（注册唯一性 / 分类枚举 / schema 默认值合法性）。"""
 
-import os
-import subprocess
-import sys
 import unittest
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
 
 from xccv.engine.flow.node_base import ParamSpec, Port, VisionNode
 from xccv.engine.flow.registry import (
@@ -585,18 +573,6 @@ class RegistryTest(unittest.TestCase):
     def test_unknown_get_returns_none(self):
         self.assertIsNone(get_node_class("no_such_node_xyz"))
 
-
-class NoQtImportTest(unittest.TestCase):
-    def test_engine_flow_imports_no_qt(self):
-        """xccv.engine.flow 包禁止引入 Qt（子进程全新解释器验证）。"""
-        repo = str(__import__("pathlib").Path(__file__).resolve().parents[1])
-        code = ("import sys; import xccv.engine.flow; "
-                "bad=[m for m in sys.modules if m.startswith('PyQt5')]; "
-                "assert not bad, bad; print('NOQT-OK')")
-        r = subprocess.run([sys.executable, "-c", code], cwd=repo,
-                           capture_output=True, text=True, timeout=120, check=False)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("NOQT-OK", r.stdout)
 
 if __name__ == '__main__':
     unittest.main()

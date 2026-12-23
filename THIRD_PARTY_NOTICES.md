@@ -8,7 +8,6 @@ XC视觉多功能平台依赖以下开源组件，在此致谢。各组件归属
 | [PyQtWebEngine](https://www.riverbankcomputing.com/software/pyqtwebengine/) | GPL v3（或商业许可） | 流程画布 / 缺陷样本合成内嵌 Web 界面 | 同上 |
 | [PyTorch](https://pytorch.org/) / [torchvision](https://github.com/pytorch/vision) | BSD-3-Clause | 训练与推理引擎；分类 / R-CNN 家族模型结构 | |
 | [ultralytics](https://github.com/ultralytics/ultralytics) | **AGPL-3.0**（或 Ultralytics 企业许可） | YOLO11 训练与推理、SAM 预测器 | AGPL 传染性较强：与本作品组合分发须整体遵循 AGPL-3.0；闭源商用请联系 Ultralytics |
-| [labelme](https://github.com/wkentaro/labelme) 5.8.1 | **GPL v3** | 数据标注器（vendored 副本） | 见下方 vendored 说明 |
 | [OpenCV](https://github.com/opencv/opencv) (opencv-python) | Apache-2.0 | 图像处理与传统视觉算子 | |
 | [NumPy](https://numpy.org/) | BSD-3-Clause | 数值计算 | |
 | [Pillow](https://python-pillow.org/) | HPND（类 MIT） | 图像读写 | |
@@ -24,9 +23,6 @@ XC视觉多功能平台依赖以下开源组件，在此致谢。各组件归属
 | [python-multipart](https://github.com/kludex/python-multipart) | Apache-2.0 | 推理服务 multipart 表单解析（FastAPI 依赖） | |
 | [pycocotools](https://github.com/ppwwyyxx/cocoapi) | BSD-2-Clause | COCO 指标评估与导出 | |
 | [scikit-image](https://scikit-image.org/) | BSD-3-Clause（含部分 BSD/PSF 组件） | 轮廓简化等图像工具 | |
-| [imgviz](https://github.com/wkentaro/imgviz) | MIT | labelme 依赖 | |
-| [natsort](https://github.com/sethmlarson/natsort) | MIT | labelme 文件排序 | |
-| [PyYAML](https://pyyaml.org/) | MIT | labelme 配置 | |
 | [loguru](https://github.com/Delgan/loguru) | MIT | 日志 | |
 | [CIF](https://github.com/Sunny5250/CIF) | **MIT** | CIF 少样本异常检测后端（代码移植改写） | Copyright (c) 2025 Sunny5250；许可全文见 `licenses/CIF-LICENSE-MIT.txt`；修改部分由本项目按 AGPL-3.0 授权 |
 | [SubspaceAD](https://github.com/CLendering/SubspaceAD) | **Apache-2.0** | SubspaceAD 少样本异常检测后端（代码移植改写） | 许可全文见 `licenses/SubspaceAD-LICENSE-Apache-2.0.txt`；修改文件已标注 |
@@ -39,15 +35,6 @@ XC视觉多功能平台依赖以下开源组件，在此致谢。各组件归属
 > 上表为直接依赖；timm / anomalib / transformers / scikit-learn 的传递依赖
 > （如 tokenizers、safetensors、huggingface-hub、scipy、joblib、omegaconf、
 > torchmetrics 等）在安装时由 pip 解析，其版权与许可随各自发行包提供。
-
-## vendored labelme 说明
-
-`labelme/` 目录为 [labelme v5.8.1](https://github.com/wkentaro/labelme/tree/v5.8.1)
-的源码副本，并包含针对本平台的本地修改（自动保存、类别归类、AI 智能多边形 / 画笔 /
-批量预标注接入等）。按 GPLv3 要求，其许可文本随仓库分发于
-[licenses/labelme-LICENSE-GPLv3.txt](licenses/labelme-LICENSE-GPLv3.txt)；
-逐文件修改清单见 [labelme/MODIFICATIONS.md](labelme/MODIFICATIONS.md)；
-修改部分与本仓库其余代码一并按 AGPL-3.0 授权。
 
 ## 模型权重说明
 

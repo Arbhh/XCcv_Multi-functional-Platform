@@ -16,12 +16,9 @@ detection_to_measure / geometry_to_affine）+ DetectionPlus 包装。
 （沿用 test_augment_batch9 的实测 E2E 模式）。
 """
 
-import os
 import tempfile
 import unittest
 from pathlib import Path
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
 
@@ -272,11 +269,7 @@ class RealModelE2ETest(unittest.TestCase):
 自定义后端经 register_engine 注册后的端到端调用。
 """
 
-import os
 import unittest
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
 
 from xccv.engine.flow.node_base import RunContext
 from xccv.modeltools.flow_session import ensure_ops_registered
@@ -411,11 +404,8 @@ class I18nKeysTest(unittest.TestCase):
 """
 
 import json
-import os
 import unittest
 import zipfile
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import cv2
 

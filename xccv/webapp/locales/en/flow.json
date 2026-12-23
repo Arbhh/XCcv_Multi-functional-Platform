@@ -30,7 +30,7 @@
   "resultTitle": "Inspection Result",
   "verdictOk": "Verdict OK",
   "verdictNg": "Verdict NG",
-  "oldChainUnsupported": "Legacy model-chain flows: use the Qt fallback entry (the Web deployment does not support legacy-chain inference yet)",
+  "oldChainUnsupported": "Legacy model-chain flows are not supported here; rebuild the flow with the new operators in the new canvas",
   "canvasOpened": "Canvas window opened (host window)",
   "canvasFail": "Failed to open canvas: {{err}}",
   "browserNoHost": "No host window in browser dev mode; the canvas opens inside the desktop shell",

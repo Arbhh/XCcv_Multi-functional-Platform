@@ -24,6 +24,9 @@ export const systemApi = {
   bootstrap: () => call<BootstrapInfo>('system.bootstrap'),
   setLang: (lang: 'zh' | 'en') => call<{ lang: string }>('system.set_lang', { lang }),
   setTheme: (theme: 'light' | 'dark') => call<{ theme: string }>('system.set_theme', { theme }),
+  /** 桌面壳界面偏好（灵动岛开关/位置），落 platform_data/ui_prefs.json */
+  setPrefs: (key: 'island_enabled' | 'island_pos', value: unknown) =>
+    call<{ key: string; value: unknown }>('system.set_prefs', { key, value }),
   pickDir: (path?: string) =>
     call<{ path: string | null }>('system.pick_dir', path ? { path } : {}),
   pickFile: (kind: 'weights' | 'image' | 'flow' | 'xcvop', path?: string) =>
@@ -228,10 +231,16 @@ export const flowApi = {
     call<{ flow_path: string; flow_dir: string }>('flow.unpack', { path }),
   /** 新建最小空图流程 JSON */
   newFlow: (dir: string) => call<{ path: string }>('flow.new_flow', { dir }),
-  /** 打开流程画布窗（宿主开 FlowGraphWebWindow；浏览器态无宿主钩子） */
+  /** 打开流程画布窗（桌面壳开同进程子窗；浏览器态无宿主钩子） */
   openCanvas: (flowPath: string) =>
     call<{ opened: boolean; already?: boolean; error?: string }>(
       'flow.open_canvas', { flow_path: flowPath }),
+  /**
+   * 流程画布页动作（画布页自己经回环桥直连，不经本封装；此处仅保证命令族
+   * 契约完整）。结果与通知经 flow.canvas_event 事件下发。
+   */
+  canvas: (action: string, args: Record<string, unknown> = {}) =>
+    call<{ ok: boolean }>('flow.canvas', { action, ...args }),
 }
 
 /** 工作台页与流程页共用同一命令族（别名语义分组） */

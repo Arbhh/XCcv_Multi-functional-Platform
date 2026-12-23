@@ -1,7 +1,7 @@
 /** 桥契约类型：页面与本地应用之间的请求/响应与推送事件。 */
 
-/** 宿主传输形态 */
-export type BridgeKind = 'qt' | 'http' | 'mock' | 'none'
+/** 宿主传输形态（回环 WebSocket 或测试用模拟传输） */
+export type BridgeKind = 'ws' | 'mock'
 
 export interface BridgeError {
   code: string
@@ -19,7 +19,7 @@ export interface BridgeEnvelope<T = unknown> {
 export type EventHandler<T = unknown> = (data: T) => void
 export type Unsubscribe = () => void
 
-export type BridgeState = 'connecting' | 'ready' | 'error' | 'unavailable'
+export type BridgeState = 'connecting' | 'ready' | 'error'
 
 export interface BridgeStatus {
   kind: BridgeKind
@@ -30,16 +30,18 @@ export interface BridgeStatus {
 export interface Bridge {
   readonly kind: BridgeKind
   readonly status: BridgeStatus
-  /** 握手完成（unavailable/error 时立即 resolve，调用 invoke 会得到明确错误） */
+  /** 握手完成（error 时立即 resolve，调用 invoke 会得到明确错误） */
   readonly ready: Promise<void>
   invoke<T = unknown>(cmd: string, args?: Record<string, unknown>, timeoutMs?: number): Promise<T>
   /** 订阅推送事件；返回退订函数 */
   on<T = unknown>(event: string, handler: EventHandler<T>): Unsubscribe
   /** 订阅桥状态变化（订阅即回放当前状态）；返回退订函数 */
   onStatus(listener: (status: BridgeStatus) => void): Unsubscribe
+  /** 本地注入一条推送事件（桌面壳转发的窗口消息），与后端事件同路分发 */
+  emitLocal(event: string, data: unknown): void
 }
 
-/** 传输层接口：各宿主形态（QWebChannel / 开发态 HTTP / 模拟）同形实现 */
+/** 传输层接口：各宿主形态（回环 WebSocket / 模拟）同形实现 */
 export interface Transport {
   readonly kind: BridgeKind
   connect(hooks: TransportHooks): Promise<void>

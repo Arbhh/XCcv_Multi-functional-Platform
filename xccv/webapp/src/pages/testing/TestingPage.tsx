@@ -9,6 +9,7 @@ import StandardPage from './StandardPage'
 import ReviewPage from './ReviewPage'
 import { useTestingStore } from './useTestingStore'
 import { taskLabelText } from '../../bridge/modelLabels'
+import { isShell } from '../../shell/tauri'
 import './testing.css'
 
 type TabKey = 'standard' | 'review'
@@ -34,7 +35,7 @@ export default function TestingPage({ onBack }: { onBack: () => void }) {
   const { t: tc } = useTranslation('common')
   const model = useTestingStore((s) => s.model)
   const [tab, setTab] = useState<TabKey>(readTab)
-  const inShell = typeof window !== 'undefined' && window.location.protocol === 'file:'
+  const inShell = typeof window !== 'undefined' && isShell()
 
   // 推理结果与批量进度都经桥推送；切到复盘页期间标准页的事件也不丢
   useBridgeEvent('testing.result', (d) => useTestingStore.getState().acceptResult(d.path, d.data, d.error))

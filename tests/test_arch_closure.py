@@ -3,16 +3,14 @@
 - detection_flow.load_flow 坏 JSON 分支返回 None（不再 UnboundLocalError）；
 - dataset/tiling._boxes_of 的 bbox 取值不再被无条件覆盖；
 - infer_worker 排队合并回小写 "superseded"（与 bridge 判定一致）；
-- platform_entry 语言重建排除表键名 csharp_test；
+- 平台拉起契约：桌面壳承载键表、缺省参数与壳查找；
 - ML 迁出：掩码 packbits 往返、SAM 掩码载荷往返、会话 worker 归属、
-  requirements 壳层组零 ML、setup_env 壳层缺省与服务引擎解释器拉起、
-  冻结页基线在位且守卫通过。
+  单虚拟环境依赖清单与安装脚本口径。
 """
 
 from __future__ import annotations
 
 import base64
-import json
 import queue as qmod
 import sys
 import tempfile
@@ -103,14 +101,108 @@ class SupersededCaseTest(unittest.TestCase):
 
 
 class PlatformKeyTest(unittest.TestCase):
-    """语言重建排除表与部署族实际单实例键一致（csharp_test）。"""
+    """平台拉起契约：壳承载键表与缺省参数（csharp_test 等无窗键不走壳）。"""
 
-    def test_exclusion_list_uses_real_key(self):
-        src = (REPO / "xccv" / "platform_entry.py").read_text(encoding="utf-8")
-        self.assertIn('("deploy", "model_load", "csharp_test", "defectgen")',
-                      src)
-        launcher = (REPO / "xccv" / "launcher.py").read_text(encoding="utf-8")
-        self.assertIn('"csharp_test"', launcher)
+    def test_shell_keys_and_default_args(self):
+        from xccv import launcher
+
+        for key in ("main", "deploy", "model_load", "csharp_test", "flow",
+                    "annotation", "training", "testing", "tools", "defectgen"):
+            self.assertIn(key, launcher.SHELL_KEYS)
+        self.assertEqual(launcher.PLATFORM_DEFAULT_ARGS["deploy"], ["deploy"])
+        self.assertEqual(launcher.PLATFORM_DEFAULT_ARGS["model_load"],
+                         ["deploy", "models"])
+
+    def test_launch_platform_requires_shell(self):
+        """壳不可用时拉起失败并给出指引（平台窗口只由桌面壳承载）。"""
+        from unittest import mock
+
+        from xccv import launcher
+
+        with mock.patch.object(launcher, "shell_exe", return_value=""), \
+                self.assertRaises(RuntimeError) as ctx:
+            launcher.launch_platform("training")
+        self.assertIn("XCCV_SHELL_EXE", str(ctx.exception))
+
+    def test_shell_launch_uses_shell_for_hosted_keys(self):
+        """一平台一壳可执行文件：按平台键定位对应 exe 并透传业务参数。"""
+        import os
+        import tempfile
+        from unittest import mock
+
+        from xccv import launcher
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            training_exe = root / launcher.SHELL_EXE_NAMES["training"]
+            deploy_exe = root / launcher.SHELL_EXE_NAMES["deploy"]
+            for exe in (training_exe, deploy_exe):
+                exe.write_bytes(b"MZ")
+            with mock.patch.dict(os.environ, {"XCCV_SHELL_EXE": str(training_exe)}), \
+                    mock.patch.object(launcher.subprocess, "Popen") as popen:
+                launcher.shell_launch("training", "项目甲")
+                self.assertEqual(popen.call_args.args[0][:3],
+                                 [str(training_exe), "项目甲"])
+                popen.reset_mock()
+                # 非壳承载键（无壳形态平台）不走壳
+                for key in ("service", "no_such_platform"):
+                    self.assertIsNone(launcher.shell_launch(key))
+                popen.assert_not_called()
+                # 直达页缺省参数随命令行透传，目标平台用专属 exe
+                launcher.shell_launch("deploy")
+                self.assertEqual(popen.call_args.args[0],
+                                 [str(deploy_exe), "deploy"])
+        # 壳不可用：回 None，调用方给出指引
+        with mock.patch.object(launcher, "shell_exe", return_value=""), \
+                mock.patch.object(launcher.subprocess, "Popen") as popen:
+            self.assertIsNone(launcher.shell_launch("main"))
+            popen.assert_not_called()
+        # 开发树查找：release 优先于 debug，环境变量优先于构建产物
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(os.environ, {"XCCV_SHELL_EXE": ""}), \
+                mock.patch.object(launcher, "app_root", return_value=Path(tmp)):
+            target = Path(tmp) / "xccv" / "webapp" / "src-tauri" / "target"
+            name = launcher.SHELL_EXE_NAMES["training"]
+            self.assertEqual(launcher.shell_exe("training"), "")
+            (target / "debug").mkdir(parents=True)
+            (target / "debug" / name).write_bytes(b"MZ")
+            self.assertEqual(launcher.shell_exe("training"),
+                             str(target / "debug" / name))
+            (target / "release").mkdir(parents=True)
+            (target / "release" / name).write_bytes(b"MZ")
+            self.assertEqual(launcher.shell_exe("training"),
+                             str(target / "release" / name))
+
+    def test_one_platform_one_executable_manifest(self):
+        """一平台一 exe：各平台包各自带独立图标/产品名/标识，与启动器映射一致。"""
+        import json
+
+        from xccv import launcher
+
+        root = Path(__file__).resolve().parents[1] / "xccv" / "webapp" / "src-tauri"
+        products = set()
+        for key in launcher.SHELL_KEYS:
+            app_dir = root / "apps" / key
+            self.assertTrue((app_dir / "src" / "main.rs").is_file(), key)
+            self.assertTrue((app_dir / "build.rs").is_file(), key)
+            cargo = (app_dir / "Cargo.toml").read_text(encoding="utf-8")
+            bin_name = launcher.SHELL_EXE_NAMES[key]
+            bin_stem = bin_name[:-4] if bin_name.lower().endswith(".exe") else bin_name
+            self.assertIn(f'name = "{bin_stem}"', cargo)
+            conf = json.loads((app_dir / "tauri.conf.json").read_text(encoding="utf-8"))
+            expected_id = {
+                "model_load": "com.xccv.platform.modelload",
+                "csharp_test": "com.xccv.platform.csharptest",
+            }.get(key, f"com.xccv.platform.{key}")
+            self.assertEqual(conf["identifier"], expected_id)
+            products.add(conf["productName"])
+            icons = conf["bundle"]["icon"]
+            self.assertTrue(any(i.endswith(".ico") for i in icons), key)
+            for icon in icons:
+                self.assertTrue((app_dir / icon).resolve().is_file(), icon)
+            csp = conf["app"]["security"]["csp"]
+            self.assertNotIn("unsafe-inline", csp.split("script-src")[1].split(";")[0])
+        self.assertEqual(len(products), len(launcher.SHELL_KEYS))
 
 
 class RemoteContractTest(unittest.TestCase):
@@ -166,45 +258,65 @@ class RemoteContractTest(unittest.TestCase):
         self.assertTrue(hasattr(InferSession, "gen"))
 
 
-class ShellNoTorchSetupTest(unittest.TestCase):
-    """壳层去 torch 的安装与接线口径。"""
+class QtFreeScanGateTest(unittest.TestCase):
+    """Qt 残留扫描门：交付源码树不得出现 Qt 标识。"""
 
-    def test_requirements_shell_group_has_no_ml(self):
-        req = (REPO / "requirements.txt").read_text(encoding="utf-8")
+    def test_source_tree_has_no_qt_markers(self):
+        import subprocess
+
+        r = subprocess.run(
+            [sys.executable, str(REPO / "tools" / "qt_free_scan.py")],
+            cwd=str(REPO), capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=120, check=False)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("qt-free-scan: OK", r.stdout)
+
+
+class SingleEnvSetupTest(unittest.TestCase):
+    """单虚拟环境：依赖清单合并、安装脚本只建一个 venv、引擎路径提示退役。"""
+
+    def test_requirements_single_group_contents(self):
         import re
 
-        for pkg in ("torch", "torchvision", "ultralytics", "onnxruntime",
-                    "torch-pruning", "timm", "anomalib", "transformers",
-                    "scikit-learn", "scikit-image"):
-            self.assertIsNone(
-                re.search(rf"(?m)^\s*{re.escape(pkg)}\s*[=<>~!]", req),
-                f"壳层组不应包含 {pkg}")
-        eng = (REPO / "requirements-engine.txt").read_text(encoding="utf-8")
-        self.assertIn("ultralytics==8.4.7", eng)
-        self.assertIn("torch==2.7.1", eng)
-        self.assertIn("torchvision==0.22.1", eng)
+        req = (REPO / "requirements.txt").read_text(encoding="utf-8")
+        for pkg in ("ultralytics==8.4.7", "torch-pruning", "onnxruntime",
+                    "scikit-learn", "scikit-image", "timm", "anomalib",
+                    "transformers", "psutil"):
+            self.assertIn(pkg, req)
+        self.assertIsNotNone(re.search(r"(?m)^openvino==", req))
+        self.assertIsNotNone(re.search(r"(?m)^onnx==", req))
+        # torch/torchvision 按官方源单独安装，不作为 requirements 安装行
+        self.assertIsNone(
+            re.search(r"(?m)^\s*(torch|torchvision)\s*[=<>~!]", req))
+        self.assertIn("torch==2.7.1", req)
+        self.assertIn("torchvision==0.22.1", req)
+        self.assertFalse((REPO / "requirements-engine.txt").exists(),
+                         "双环境依赖清单应已合并退役")
 
-    def test_setup_env_defaults_and_service_spawn(self):
+    def test_setup_env_single_venv(self):
         setup = (REPO / "tools" / "setup_env.py").read_text(encoding="utf-8")
-        self.assertIn('default="venv-shell"', setup)
-        self.assertIn("with_torch=False", setup)
-        deploy = (REPO / "xccv" / "deploy_platform.py").read_text(
-            encoding="utf-8")
-        self.assertIn("engine_python(), \"-c\"", deploy)
+        self.assertIn('default="venv"', setup)
+        self.assertIn("requirements.txt", setup)
+        self.assertIn("verify_runtime_chain", setup)
+        self.assertNotIn("--engine-dir", setup)
+        self.assertNotIn("python_engine_path.txt", setup)
+        app_paths = (REPO / "xccv" / "app_paths.py").read_text(encoding="utf-8")
+        self.assertIn("def engine_python", app_paths)
+        self.assertNotIn("python_engine_path.txt", app_paths)
 
-    def test_us023_frozen_pages_registry_valid(self):
-        import importlib.util
-
-        spec = importlib.util.spec_from_file_location(
-            "policy_lint", REPO / "tools" / "policy_lint.py")
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        reg = json.loads((REPO / "tools" / "frozen_pages.json")
-                         .read_text(encoding="utf-8"))
-        pages = reg.get("pages") or {}
-        self.assertIn("xccv/testing/testing_window.py", pages)
-        self.assertIn("xccv/annotation/annotator_window.py", pages)
-        self.assertEqual(mod.check_frozen_pages(), [])
+    def test_install_shell_one_click(self):
+        """发行包预编译壳零动作；源码克隆（exe 不入库）由安装器一键构建。"""
+        setup = (REPO / "tools" / "setup_env.py").read_text(encoding="utf-8")
+        self.assertIn("ensure_shell_exes", setup)
+        self.assertIn("src-tauri", setup)
+        self.assertIn("custom-protocol", setup)
+        env = (REPO / "tools" / "env_check.py").read_text(encoding="utf-8")
+        # 体检按预编译壳在装状态放宽 dist 判定（壳内嵌产物）
+        self.assertIn("shell_count", env)
+        self.assertIn("XCcv*.exe", env)
+        # 解释器可用性与 dist/壳状态分槽：缺壳只影响结论，不覆盖解释器判定
+        self.assertIn("dist_ok", env)
+        self.assertIn("ok and dist_ok", env)
 
 
 if __name__ == "__main__":

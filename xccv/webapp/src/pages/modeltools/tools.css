@@ -47,7 +47,7 @@
 /* ---------- 首页卡片墙 ---------- */
 .tools-card-grid {
   display: grid;
-  grid-template-columns: repeat(3, 340px);
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   grid-gap: 18px;
   margin-top: 24px;
 }
@@ -55,7 +55,7 @@
 .tools-card {
   display: flex;
   flex-direction: column;
-  width: 340px;
+  width: 100%;
   min-width: 0;
   min-height: 152px;
   height: auto;
@@ -217,7 +217,7 @@
 
 .tools-tool-grid {
   display: grid;
-  grid-template-columns: repeat(3, 340px);
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   grid-gap: 14px;
   margin-top: 18px;
   align-content: start;
@@ -319,15 +319,4 @@
 
 .tools-preview-row > * + * {
   margin-left: 16px;
-}
-
-@media (max-width: 1180px) {
-  .tools-card-grid,
-  .tools-tool-grid {
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  }
-
-  .tools-card {
-    width: 100%;
-  }
 }

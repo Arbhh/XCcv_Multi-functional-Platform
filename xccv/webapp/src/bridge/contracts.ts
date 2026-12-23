@@ -11,7 +11,7 @@ export interface BootstrapInfo {
   lang: 'zh' | 'en'
   theme: 'light' | 'dark'
   version: string
-  host: 'qt' | 'dev'
+  host: 'ws' | 'dev'
   app_root: string
   engine_python: string
   engine_ready: boolean
@@ -474,6 +474,8 @@ export interface DeployStatus {
   port: number
   api_key: string
   island_enabled: boolean
+  /** 灵动岛上次位置（逻辑像素 [x, y]；从未拖动过为 null） */
+  island_pos?: [number, number] | null
   gpu_line: string
   gpu_pct: number | null
   gpu_text: string

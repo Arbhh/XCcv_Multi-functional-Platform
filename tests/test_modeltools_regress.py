@@ -1,7 +1,6 @@
-"""模型工具回归：加速缺省路径 / 剪枝中文事件 / 缺陷生成独立平台 /
-百宝箱每工具独立窗 / 桥状态徽章。
+"""模型工具回归：加速缺省路径 / 剪枝中文事件 / 命令契约 / 前端静态契约。
 
-纯逻辑与静态契约：不启动 Qt 窗口、不加载 torch、不跑真实作业。
+纯逻辑与静态契约：不启动窗口、不加载 torch、不跑真实作业。
 """
 
 import ast
@@ -18,7 +17,6 @@ sys.path.insert(0, str(REPO))
 
 from xccv.bridge import catalog
 from xccv.bridge.handlers import modeltools as tools_cmd
-from xccv.modeltools import modeltools_web_window as web_host
 
 _SNAPSHOT = REPO / "xccv" / "webapp" / "src" / "bridge" / "commands.json"
 _MODELTOOLS_PAGE = REPO / "xccv" / "webapp" / "src" / "pages" / "modeltools" / "ToolsPage.tsx"
@@ -105,19 +103,6 @@ class CommandContractTest(unittest.TestCase):
         self.assertIn("defectgen", text)
         spec = catalog.get("tools.open_window")
         self.assertTrue(spec.gui)
-
-
-class HostWindowTest(unittest.TestCase):
-    def test_toolbox_children_registered_as_independent_windows(self):
-        self.assertEqual(len(web_host._TOOLBOX_VIEWS), 5)
-        self.assertTrue(set(web_host._TOOLBOX_VIEWS).issuperset({
-            "label_replace", "label_delete", "dataset_move",
-            "tiling_export", "video_frames"}))
-
-    def test_unknown_tool_is_rejected(self):
-        out = web_host.ModelToolsWebWindow._open_window(
-            SimpleNamespace(), {"tool": "toolbox:unknown"})
-        self.assertFalse(out["opened"])
 
 
 class FrontendContractTest(unittest.TestCase):

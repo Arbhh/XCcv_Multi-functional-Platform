@@ -3,7 +3,7 @@
 被 test_decoupling_guards 以子进程方式运行，也可手工执行：
 
     python -m tests._shell_battery            # 开发解释器 + ML 模块导入阻断器
-    venv-shell\\Scripts\\python.exe -m tests._shell_battery --no-blocker
+    venv\\Scripts\\python.exe -m tests._shell_battery --no-blocker
 
 阻断器在导入 xccv 之前装到 sys.meta_path：torch/torchvision/ultralytics 等
 一律 ModuleNotFoundError，等价于无 torch 的纯壳 venv。临时项目/数据集建在

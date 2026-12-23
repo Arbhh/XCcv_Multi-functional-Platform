@@ -272,7 +272,7 @@ class HandlerContractTest(unittest.TestCase):
             with self.assertRaises(BridgeError) as ctx:
                 flow_cmd.flow_run(be, {"flow_path": str(legacy), "image": "x.jpg"})
             self.assertEqual(ctx.exception.code, "unsupported")
-            self.assertIn("旧链", str(ctx.exception))
+            self.assertIn("旧版模型链", str(ctx.exception))
 
     def test_run_without_image_uses_flow_loader_path(self):
         """未传 image：直接用流程自带读图节点 path 运行（画布编辑器口径）。"""
@@ -304,6 +304,183 @@ class HandlerContractTest(unittest.TestCase):
                 flow_cmd.flow_run(be, {"flow_path": str(flow_file)})
             self.assertEqual(ctx.exception.code, "bad_args")
             self.assertIn("读入图片", str(ctx.exception))
+
+
+class _CanvasBackend:
+    """Minimal backend recording every published event."""
+
+    def __init__(self):
+        self.events = []
+
+    def publish(self, event, data):
+        self.events.append((event, data))
+
+
+class CanvasBridgeTest(unittest.TestCase):
+    """Actions of the legacy canvas page (flow.canvas -> flow.canvas_event)."""
+
+    def setUp(self):
+        from xccv.bridge.errors import BridgeError
+        from xccv.bridge.handlers import flow as flow_cmd
+
+        self.flow_cmd = flow_cmd
+        self.bridge_error = BridgeError
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _act(self, backend, **args):
+        result = self.flow_cmd.flow_canvas(backend, args)
+        events = [data for event, data in backend.events
+                  if event == "flow.canvas_event"]
+        backend.events.clear()
+        return result, events
+
+    def test_command_registered_and_unknown_action(self):
+        from xccv.bridge import catalog
+
+        self.assertEqual(catalog.get("flow.canvas").required, ("action",))
+        with self.assertRaises(self.bridge_error) as ctx:
+            self.flow_cmd.flow_canvas(_CanvasBackend(), {"action": "no_such_action"})
+        self.assertEqual(ctx.exception.code, "bad_args")
+
+    def test_handshake_sends_texts_before_library(self):
+        backend = _CanvasBackend()
+        result, events = self._act(backend, action="js_ready")
+        self.assertTrue(result["ok"])
+        # 词表先到：页面建节点库时即可翻译标题/端口/控件标签，避免中文回流。
+        self.assertEqual([e["event"] for e in events],
+                         ["i18n", "node_library"])
+        self.assertIsInstance(events[0]["table"], dict)
+        self.assertIsInstance(events[0]["reverse"], dict)
+
+    def test_new_then_save_uses_current_file(self):
+        backend = _CanvasBackend()
+        target = self.root / "flow.json"
+        result, events = self._act(backend, action="new", path=str(target))
+        self.assertTrue(result["ok"])
+        self.assertEqual([e["event"] for e in events], ["loaded"])
+        self.assertEqual(json.loads(target.read_text(encoding="utf-8"))["nodes"], [])
+        flow = _invert_flow()
+        result, events = self._act(backend, action="save_json", flow=flow)
+        self.assertTrue(result["ok"])
+        self.assertEqual(json.loads(target.read_text(encoding="utf-8")), flow)
+        self.assertEqual(events[-1]["event"], "status")
+        # One bridge per backend: the current file survives across actions
+        self.assertEqual(backend._flow_canvas_bridge.current_path, target)
+
+    def test_save_asks_for_path_then_uses_stashed_flow(self):
+        backend = _CanvasBackend()
+        flow = _invert_flow()
+        result, events = self._act(backend, action="save_json", flow=flow)
+        self.assertTrue(result["ok"])
+        self.assertEqual(events, [{"event": "need_save_path", "kind": "json",
+                                   "name": "flow.json"}])
+        target = self.root / "picked" / "a.json"
+        target.parent.mkdir()
+        result, _events = self._act(backend, action="save_json", path=str(target))
+        self.assertTrue(result["ok"])
+        self.assertEqual(json.loads(target.read_text(encoding="utf-8")), flow)
+
+    def test_open_missing_file_reports_status(self):
+        from xccv.i18n import tr
+
+        backend = _CanvasBackend()
+        result, events = self._act(backend, action="open",
+                                   path=str(self.root / "missing.json"))
+        self.assertFalse(result["ok"])
+        self.assertEqual(events[-1]["event"], "status")
+        self.assertIn(tr("操作失败"), events[-1]["text"])
+
+    def test_pack_reports_problems_without_file(self):
+        backend = _CanvasBackend()
+        legacy = {"last_node_id": 1, "last_link_id": 0, "links": [],
+                  "nodes": [{"id": 1, "type": "xccv/model_detection",
+                             "properties": {"model_file": ""}}]}
+        result, events = self._act(backend, action="save_xvap", flow=legacy)
+        self.assertFalse(result["ok"])
+        self.assertEqual([e["event"] for e in events], ["problems", "status"])
+        self.assertTrue(events[0]["problems"])
+        self.assertFalse(list(self.root.glob("*.xvap")))
+
+    def test_pack_asks_for_path_then_writes_package(self):
+        backend = _CanvasBackend()
+        result, events = self._act(backend, action="save_xvap", flow=_invert_flow())
+        self.assertTrue(result["ok"])
+        self.assertEqual([e["event"] for e in events], ["need_save_path"])
+        self.assertEqual(events[0]["kind"], "xvap")
+        target = self.root / "packed.xvap"
+        result, events = self._act(backend, action="save_xvap", path=str(target))
+        self.assertTrue(result["ok"])
+        self.assertTrue(target.is_file())
+        self.assertEqual(events[-1]["event"], "status")
+
+    def test_pick_image_sends_data_url(self):
+        img = _write_image(self.root / "img.jpg")
+        backend = _CanvasBackend()
+        _result, events = self._act(backend, action="pick_image", node_id=5,
+                                    path=str(img))
+        self.assertEqual(events[-1]["event"], "image_for_regions")
+        self.assertEqual(events[-1]["node_id"], 5)
+        self.assertTrue(events[-1]["data_url"].startswith("data:image/jpeg;base64,"))
+
+    def test_run_snapshot_and_rerun(self):
+        img = _write_image(self.root / "run.jpg")
+        flow = _invert_flow()
+        flow["nodes"][0]["properties"]["path"] = str(img)
+        backend = _CanvasBackend()
+        result, events = self._act(backend, action="run_to_node", flow=flow,
+                                   node_id=2)
+        self.assertTrue(result["ok"])
+        self.assertEqual(events[-1]["event"], "run_result")
+        self.assertEqual(events[-1]["ok_count"], events[-1]["total"])
+        self.assertTrue(events[-1]["status"])
+        _result, events = self._act(backend, action="get_snapshot", node_id=2)
+        self.assertEqual(events[-1]["event"], "snapshot")
+        _result, events = self._act(backend, action="rerun_node", node_id=2)
+        self.assertEqual(events[-1]["event"], "run_result")
+
+    def test_templates_list(self):
+        backend = _CanvasBackend()
+        _result, events = self._act(backend, action="templates")
+        self.assertEqual(events[-1]["event"], "templates")
+        self.assertTrue(events[-1]["items"])
+
+
+class LegacyCanvasPageTest(unittest.TestCase):
+    """旧版流程画布页按钮事件走脚本绑定（生产壳 CSP 拦截内联事件属性）。"""
+
+    HTML = REPO / "xccv" / "modeltools" / "web" / "index.html"
+
+    def test_no_inline_event_attributes(self):
+        import re
+
+        pattern = re.compile(
+            r"\son(?:click|change|input|keydown|keyup|mousedown|mouseup|"
+            r"pointerdown|pointerup|contextmenu|dblclick|submit|focus|blur)"
+            r"\s*=\s*[\"']", re.I)
+        pages = [self.HTML] + sorted(
+            (REPO / "xccv" / "defectgen" / "web").glob("*.html"))
+        for page in pages:
+            text = page.read_text(encoding="utf-8")
+            self.assertEqual(pattern.findall(text), [],
+                             f"{page}: 内联事件属性会被生产壳 CSP 拦截")
+
+    def test_buttons_bound_in_script(self):
+        text = self.HTML.read_text(encoding="utf-8")
+        for marker in ('data-flow-act="new"', 'data-flow-tab="ai"',
+                       'data-flow-cmd="save_json"',
+                       'data-flow-cmd="toggle_logs"', "bindFlowButtons"):
+            self.assertIn(marker, text)
+        self.assertIn('addEventListener("click"', text)
+
+    def test_litegraph_load_no_eval(self):
+        """LiteGraph 加载期节点注册不得用 Function()（生产壳 CSP script-src 'self'）。"""
+        lg = (REPO / "xccv" / "modeltools" / "web" / "litegraph.js").read_text(encoding="utf-8")
+        self.assertNotIn("Function(ctor_code)", lg)
+        self.assertNotIn("Function(code)", lg)
 
 
 if __name__ == "__main__":

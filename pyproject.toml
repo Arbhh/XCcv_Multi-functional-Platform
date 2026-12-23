@@ -2,14 +2,15 @@
 # 运行环境以 requirements.txt 为准（含 torch 安装源说明），本文件不参与 pip 安装。
 [project]
 name = "xccv-multi-functional-platform"
-version = "0.8.10"
+version = "0.8.11"
 description = "XCcv Multi-functional Platform：离线工业视觉平台（标注 / 训练 / 测试 / 部署服务 / 模型工具 / 流程图 / 缺陷样本合成）"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { file = "LICENSE" }
 authors = [{ name = "Arbhh" }]
-keywords = ["industrial-vision", "defect-detection", "yolo", "labelme", "pyqt5",
-            "anomaly-detection", "ocr", "tensorrt", "fastapi", "inference-service"]
+keywords = ["industrial-vision", "defect-detection", "yolo", "labelme",
+            "anomaly-detection", "ocr", "tensorrt", "fastapi", "inference-service",
+            "tauri"]
 classifiers = [
     "Programming Language :: Python :: 3.11",
     "Operating System :: Microsoft :: Windows",
@@ -20,11 +21,11 @@ classifiers = [
 Repository = "https://github.com/Arbhh/XCcv_Multi-functional-Platform"
 Changelog = "https://github.com/Arbhh/XCcv_Multi-functional-Platform/blob/master/CHANGELOG.md"
 
-# ---- 0.8.5 工程基建批工具配置 ----
+# ---- 工程基建批工具配置 ----
 
 [tool.ruff]
 line-length = 99
-extend-exclude = ["labelme", "runs", "_tools_diff", "_backup", "_sync", "platform_data",
+extend-exclude = ["runs", "_tools_diff", "_backup", "_sync", "platform_data",
                   "docs", "xccv/service/csharp"]
 
 [tool.ruff.lint]
@@ -49,7 +50,7 @@ select = [
 
 [tool.black]
 line-length = 99
-force-exclude = "labelme/|runs/|_tools_diff/|platform_data/|docs/|xccv/service/csharp/"
+force-exclude = "runs/|_tools_diff/|platform_data/|docs/|xccv/service/csharp/"
 
 [tool.mypy]
 python_version = "3.11"

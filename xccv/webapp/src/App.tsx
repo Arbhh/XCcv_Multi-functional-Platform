@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { App as AntdApp, Button, ConfigProvider, Modal, Select, Space, Switch } from 'antd'
 import enUS from 'antd/locale/en_US'
 import zhCN from 'antd/locale/zh_CN'
@@ -23,6 +24,10 @@ import TrainingPage, { ProjectStandalone } from './pages/training/TrainingPage'
 import WorkbenchPage from './pages/workbench/WorkbenchPage'
 import { CompareView } from './pages/grid/CompareView'
 import HomePage from './pages/home/HomePage'
+import { ShellChrome, TitleBar, TitleButtons } from './shell/ShellChrome'
+import IslandPage from './shell/IslandPage'
+import { installShellEvents } from './shell/platformMessage'
+import { installShellErrorReporting, isShell } from './shell/tauri'
 import './App.css'
 import './pages/home/home.css'
 
@@ -59,8 +64,7 @@ export default function App() {
     if (d.route) navigate(d.route)
   })
 
-  // Qt 宿主语言监听器钩子：跨进程 Web 壳（主窗/训练/测试/模型工具）切换
-  // 语言时由宿主 runJavaScript 调用——i18next 原地切换，不重建窗口。
+  // 语言热切换钩子：模拟宿主推送 system.language，供测试与外部注入复用。
   useEffect(() => {
     const w = window as unknown as {
       __xccvSetLang?: (lang: string) => void
@@ -72,8 +76,9 @@ export default function App() {
   }, [])
 
   const dark = prefs.theme === 'dark'
-  // 桌面壳承载：壳层窗口自带标题与任务栏图标，页面不再重复应用壳标题栏
-  const inShell = typeof window !== 'undefined' && window.location.protocol === 'file:'
+  // 桌面壳承载（Tauri 壳）：窗口由壳创建，页面路由锁定在本壳域；
+  // 浏览器开发态保留自由导航
+  const inShell = typeof window !== 'undefined' && isShell()
   // 主窗路由集：主界面（AI 平台分发页）+ 传统平台/流程图/部署平台页内嵌
   // （主界面形态 1:1 对齐 Qt HomeWindow：左侧导航 + 页面栈，
   //  历史上的批次徽章卡片墙已整体移除，不再保留）
@@ -92,6 +97,60 @@ export default function App() {
   // 主窗页（主界面壳）：AI 平台分发页 + 三页内嵌；浏览器开发态同构
   const isMainPage = mainRoutes.includes(routeForRender) && !standaloneDeployView
 
+  // 桌面壳内屏蔽浏览器默认右键菜单（返回/刷新/另存等与平台无关）；
+  // 输入类元素保留文本编辑菜单
+  useEffect(() => {
+    installShellErrorReporting()
+    if (!isShell()) return
+    const handler = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null
+      if (target?.closest('input, textarea, [contenteditable="true"]')) return
+      e.preventDefault()
+    }
+    window.addEventListener('contextmenu', handler)
+    return () => window.removeEventListener('contextmenu', handler)
+  }, [])
+
+  // 等待卡与壳悬浮标题栏共用窗口标题：测试壳带平台前缀；其余路由
+  // app.title 本身即产品全名（双语各自成对）
+  const shellTitle = routeForRender === 'testing'
+    ? `XCcv ${t('domainMeta.testing.title')}`
+    : t('app.title')
+  const viewParam = new URLSearchParams(window.location.search).get('view') ?? ''
+  const projectParam = new URLSearchParams(window.location.search).get('project') ?? ''
+  // 独立窗口标题栏文案：按域与视图取（项目窗带项目名，对齐 Qt 版标题）
+  const standaloneTitle = (() => {
+    if (routeForRender === 'island') return t('titlebar.service')
+    if (viewParam === 'service') return t('titlebar.service')
+    if (viewParam === 'models') return t('titlebar.models')
+    if (viewParam === 'csharp') return t('titlebar.csharp')
+    if (viewParam === 'compare') {
+      const runs = (new URLSearchParams(window.location.search).get('runs') ?? '').split(',').filter(Boolean)
+      return `${t('titlebar.compare', { n: runs.length })}  -  ${t('titlebar.training')}`
+    }
+    if (viewParam === 'project') return `${projectParam}  -  ${t('titlebar.training')}`
+    if (viewParam === 'toolbox') return t('titlebar.toolbox')
+    if (viewParam === 'prune') return t('titlebar.prune')
+    if (viewParam === 'accel') return t('titlebar.accel')
+    return routeForRender === 'annotate'
+      ? t('titlebar.annotate')
+      : routeForRender === 'tools' ? t('titlebar.tools') : t('titlebar.training')
+  })()
+
+  // 桌面壳：单实例二次启动/启动参数转发、窗口间消息、子窗关闭通知
+  useEffect(() => {
+    let off: (() => void) | null = null
+    void installShellEvents((r) => navigate(r)).then((fn) => { off = fn }).catch(() => undefined)
+    return () => off?.()
+  }, [])
+
+  // 桌面壳：窗口标题随界面语言与视图同步（壳创建窗口时按偏好给初值）
+  useEffect(() => {
+    if (!isShell()) return
+    const title = isMainPage ? shellTitle : standaloneTitle
+    void getCurrentWindow().setTitle(title).catch(() => undefined)
+  }, [prefs.lang, standaloneTitle, shellTitle, isMainPage])
+
   return (
     <ConfigProvider
       locale={prefs.lang === 'en' ? enUS : zhCN}
@@ -99,6 +158,11 @@ export default function App() {
     >
       <AntdApp>
         <HandshakeSplash route={routeForRender} />
+        <ShellChrome title={shellTitle} bare={routeForRender === 'island'} />
+        {routeForRender === 'island' ? (
+          // 灵动岛：透明置顶小窗，不套应用壳
+          <IslandPage />
+        ) : (
         <div className={inShell ? 'shell shell-bare' : 'shell'}>
           {!inShell && !isMainPage && (
             <header className="shell-header">
@@ -137,25 +201,29 @@ export default function App() {
               onTheme={(th) => setTheme(th)}
             />
           ) : (
-            <main className="shell-body">
-              {standaloneDeployView ? (
-                <DeployPage />
-              ) : routeForRender === 'annotate' ? (
-                <AnnotatePage />
-              ) : routeForRender === 'tools' ? (
-                <ToolsPage />
-              ) : routeForRender === 'testing' ? (
-                <TestingPage onBack={() => go('')} />
-              ) : standaloneCompare ? (
-                <CompareView standalone />
-              ) : standaloneProject ? (
-                <ProjectStandalone />
-              ) : (
-                <TrainingPage />
-              )}
-            </main>
+            <>
+              {inShell && <TitleBar title={standaloneTitle} />}
+              <main className="shell-body">
+                {standaloneDeployView ? (
+                  <DeployPage />
+                ) : routeForRender === 'annotate' ? (
+                  <AnnotatePage />
+                ) : routeForRender === 'tools' ? (
+                  <ToolsPage />
+                ) : routeForRender === 'testing' ? (
+                  <TestingPage onBack={() => go('')} />
+                ) : standaloneCompare ? (
+                  <CompareView standalone />
+                ) : standaloneProject ? (
+                  <ProjectStandalone />
+                ) : (
+                  <TrainingPage />
+                )}
+              </main>
+            </>
           )}
         </div>
+        )}
       </AntdApp>
     </ConfigProvider>
   )
@@ -201,12 +269,12 @@ function MainShell({ route, go, browser, prefs, onLang, onTheme }: {
   const [settingsLang, setSettingsLang] = useState<Lang>(prefs.lang)
   const [aboutVersion, setAboutVersion] = useState('')
   // 新手引导：首次启动自动弹出（localStorage 标记；设置里可重置）。
-  // 只在桌面壳（file://）自动开——浏览器开发态/自动化（无痕上下文无
-  // localStorage）不弹，避免遮罩拦截页面交互；桌面壳的 QtWebEngine
-  // profile 持久化 localStorage，「首启一次」语义不受影响
+  // 只在桌面壳自动开——浏览器开发态/自动化（无痕上下文无 localStorage）
+  // 不弹，避免遮罩拦截页面交互；桌面壳档案持久化 localStorage，
+  // 「首启一次」语义不受影响
   const [guideOpen, setGuideOpen] = useState(false)
   useEffect(() => {
-    const inShell = window.location.protocol === 'file:'
+    const inShell = isShell()
     if (inShell && route === '' && localStorage.getItem('xcv.guide.done') !== '1') setGuideOpen(true)
   }, [route])
 
@@ -283,17 +351,18 @@ function MainShell({ route, go, browser, prefs, onLang, onTheme }: {
   return (
     <div className="home-shell">
       {/* 顶栏横贯整窗（对齐 Qt HomeWindow：头部=品牌|页标题|弹簧|右侧容器，
-          侧栏在其下方开始——此前侧栏通顶、顶栏只占右侧，品牌字样因此"移位"） */}
-      <header className="home-topbar">
-        <div className="home-brand">
-          <img src="icons/app.png" alt="" />
+          侧栏在其下方开始——此前侧栏通顶、顶栏只占右侧，品牌字样因此"移位"）。
+          桌面壳为无边框窗口：顶栏即窗口拖拽区，右端挂窗口按钮 */}
+      <header className="home-topbar" data-tauri-drag-region>
+        <div className="home-brand" data-tauri-drag-region>
+          <img src="icons/app.png" alt="" draggable={false} />
           <div className="home-brand-text">
             <span className="home-brand-big">XCcv</span>
             <span className="home-brand-small">{t('home.brandSub')}</span>
           </div>
         </div>
-        <span className="home-page-title">{pageTitle}</span>
-        <span className="home-topbar-stretch" />
+        <span className="home-page-title" data-tauri-drag-region>{pageTitle}</span>
+        <span className="home-topbar-stretch" data-tauri-drag-region />
         {browser && (
           <Space size={12} className="shell-tools">
             <BridgeStatusBar />
@@ -337,6 +406,7 @@ function MainShell({ route, go, browser, prefs, onLang, onTheme }: {
           />
           <span>{chip.text}</span>
         </button>
+        <TitleButtons />
       </header>
       <div className="home-lower">
         <aside className="home-side">

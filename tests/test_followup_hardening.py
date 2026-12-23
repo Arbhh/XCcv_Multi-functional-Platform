@@ -75,10 +75,10 @@ class ImageBombGuardTest(unittest.TestCase):
                             side_effect=AssertionError("不应解码")):
                 self.assertIsNone(imread_unicode(p))
 
-    def test_labelme_keeps_pillow_bomb_guard(self):
+    def test_pillow_bomb_guard_kept(self):
+        """解码炸弹护栏：PIL 全图像素上限不得被置 None（历史 labelme 行为）。"""
         import PIL.Image
 
-        import labelme.label_file  # noqa: F401  导入即检查模块级副作用
         self.assertIsNotNone(PIL.Image.MAX_IMAGE_PIXELS)
 
 

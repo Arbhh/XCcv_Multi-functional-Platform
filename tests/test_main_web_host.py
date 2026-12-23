@@ -1,14 +1,13 @@
-"""主窗 Web 壳回归锁：壳承载 + 部署入口并入 + 推理服务状态轮询。
+"""主界面/部署链路回归锁：入口键表 + 推理服务状态轮询 + 壳偏好读写。
 
 覆盖：入口键表（run.py/launcher）、platform 直达缺省参数、
-system.launch_platform 钩子、deploy 状态轮询线程的翻转广播、
-灵动岛偏好读写。全部纯逻辑（不构造 QtWebEngine 窗口）。
+deploy 状态轮询线程的翻转广播、灵动岛偏好读写（system.set_prefs /
+deploy.status）、C# 测试入口的命令登记。全部纯逻辑（不构造窗口）。
 """
 
 from __future__ import annotations
 
 import importlib.util
-import json
 import sys
 import time
 import unittest
@@ -28,62 +27,36 @@ def _load_run_py():
 
 
 class EntryKeysTest(unittest.TestCase):
-    """主界面/部署族入口并入 Web 主窗；Qt 版保留 *_qt 回退键。"""
+    """默认键由桌面壳承载；无头服务是唯一解释器回退键。"""
 
-    def test_run_py_main_and_deploy_point_to_main_web_window(self):
+    def test_run_py_main_and_deploy_point_to_shell(self):
         mod = _load_run_py()
-        self.assertEqual(mod.PLATFORMS["main"], "xccv.main_web_window")
-        self.assertEqual(mod.PLATFORMS["main_qt"], "xccv.app")
-        self.assertEqual(mod.PLATFORMS["deploy"], "xccv.main_web_window")
-        self.assertEqual(mod.PLATFORMS["deploy_qt"], "xccv.deploy_platform")
+        self.assertEqual(mod.SHELL_PLATFORMS["main"], "main")
+        self.assertEqual(mod.SHELL_PLATFORMS["deploy"], "deploy")
+        self.assertEqual(mod.SHELL_PLATFORMS["modeltools"], "tools")
+        self.assertEqual(mod.PLATFORMS, {"service": "xccv.service.main"})
 
     def test_run_py_deploy_default_args(self):
         mod = _load_run_py()
         self.assertEqual(mod.DEFAULT_PLATFORM_ARGS["deploy"], ["deploy"])
 
-    def test_launcher_deploy_family_and_main_qt(self):
-        from xccv.launcher import PLATFORM_DEFAULT_ARGS, PLATFORMS
+    def test_launcher_shell_keys_and_default_args(self):
+        from xccv.launcher import PLATFORM_DEFAULT_ARGS, SHELL_KEYS
 
-        self.assertEqual(PLATFORMS["main"][1], "xccv.main_web_window")
-        self.assertEqual(PLATFORMS["main_qt"][1], "xccv.app")
-        self.assertEqual(PLATFORMS["deploy"][1], "xccv.main_web_window")
-        self.assertEqual(PLATFORMS["model_load"][1], "xccv.main_web_window")
+        for key in ("main", "deploy", "annotation", "training", "testing",
+                    "tools", "defectgen"):
+            self.assertIn(key, SHELL_KEYS)
         self.assertEqual(PLATFORM_DEFAULT_ARGS["deploy"], ["deploy"])
         self.assertEqual(PLATFORM_DEFAULT_ARGS["model_load"], ["deploy", "models"])
 
-    def test_deploy_web_window_retired(self):
-        """独立部署 Web 壳已退役删除（摘键+删文件）。"""
-        self.assertFalse(
-            (REPO / "xccv" / "deploy" / "deploy_web_window.py").is_file())
+    def test_launch_platform_requires_shell(self):
+        """壳不可用：拉起失败并给出指引（平台窗口只由桌面壳承载）。"""
+        from xccv import launcher
 
-
-class LaunchPlatformHookTest(unittest.TestCase):
-    """system.launch_platform 钩子：launcher 透传 + 失败回结构化错误。"""
-
-    def test_hook_launches_platform(self):
-        from xccv.bridge.web_platform import launch_platform_hook
-
-        with mock.patch("xccv.launcher.launch_platform") as lp:
-            out = launch_platform_hook({"key": "testing"})
-        self.assertEqual(out, {"opened": True})
-        lp.assert_called_once_with("testing", None)
-
-    def test_hook_forwards_arg(self):
-        from xccv.bridge.web_platform import launch_platform_hook
-
-        with mock.patch("xccv.launcher.launch_platform") as lp:
-            out = launch_platform_hook({"key": "annotation", "arg": "E:/ds"})
-        self.assertEqual(out, {"opened": True})
-        lp.assert_called_once_with("annotation", "E:/ds")
-
-    def test_hook_reports_failure(self):
-        from xccv.bridge.web_platform import launch_platform_hook
-
-        with mock.patch("xccv.launcher.launch_platform",
-                        side_effect=KeyError("nope")):
-            out = launch_platform_hook({"key": "nope"})
-        self.assertFalse(out["opened"])
-        self.assertTrue(out["error"])
+        with mock.patch.object(launcher, "shell_exe", return_value=""), \
+                self.assertRaises(RuntimeError) as ctx:
+            launcher.launch_platform("deploy")
+        self.assertIn("XCCV_SHELL_EXE", str(ctx.exception))
 
 
 class DeployStatusPollerTest(unittest.TestCase):
@@ -215,25 +188,41 @@ class DeployStatusPollerTest(unittest.TestCase):
             deploy_cmd._gpu_cache = None
 
 
-class IslandPrefTest(unittest.TestCase):
-    """灵动岛开关持久化（ui_prefs.json 的 island_enabled）。"""
+class ShellPrefsTest(unittest.TestCase):
+    """壳界面偏好：system.set_prefs 写入 + deploy 侧读取（island 键）。"""
 
-    def test_pref_roundtrip(self):
+    def test_island_prefs_roundtrip(self):
+        import json
         import tempfile
 
-        from xccv.deploy import service_window as sw
+        from xccv.bridge.handlers import deploy as deploy_cmd
+        from xccv.bridge.handlers import system as system_cmd
 
+        be = mock.Mock()
         with tempfile.TemporaryDirectory() as td:
-            prefs = Path(td) / "ui_prefs.json"
-            with mock.patch.object(sw, "_PREFS_PATH", prefs):
-                self.assertTrue(sw.island_enabled_pref())   # 缺省 True
-                sw.save_island_pref(False)
-                self.assertFalse(sw.island_enabled_pref())
-                self.assertEqual(
-                    json.loads(prefs.read_text(encoding="utf-8"))["island_enabled"],
-                    False)
-                sw.save_island_pref(True)
-                self.assertTrue(sw.island_enabled_pref())
+            root = Path(td)
+            with mock.patch.object(system_cmd, "app_root", return_value=root), \
+                    mock.patch.object(deploy_cmd, "app_root", return_value=root):
+                system_cmd.system_set_prefs(be, {"key": "island_enabled",
+                                                 "value": False})
+                system_cmd.system_set_prefs(be, {"key": "island_pos",
+                                                 "value": [10, 20]})
+                raw = json.loads(
+                    (root / "platform_data" / "ui_prefs.json").read_text(
+                        encoding="utf-8"))
+                self.assertEqual(raw["island_enabled"], False)
+                self.assertEqual(raw["island_pos"], [10, 20])
+                self.assertFalse(deploy_cmd._island_enabled())
+                self.assertEqual(deploy_cmd._shell_prefs().get("island_pos"),
+                                 [10, 20])
+
+    def test_set_prefs_rejects_unknown_key(self):
+        from xccv.bridge.errors import BridgeError
+        from xccv.bridge.handlers import system as system_cmd
+
+        with self.assertRaises(BridgeError) as ctx:
+            system_cmd.system_set_prefs(mock.Mock(), {"key": "nope", "value": 1})
+        self.assertEqual(ctx.exception.code, "bad_args")
 
 
 class DeployIslandCommandTest(unittest.TestCase):
@@ -254,21 +243,39 @@ class DeployIslandCommandTest(unittest.TestCase):
 
 
 class WebLanguageLiveTest(unittest.TestCase):
-    """Web 承载壳语言切换不重建窗口：宿主下发页面全局钩子。"""
-
-    def test_web_shells_opt_out_of_rebuild(self):
-        src = (REPO / "xccv" / "platform_entry.py").read_text(encoding="utf-8")
-        self.assertIn(
-            '_WEB_SHELL_KEYS = ("main", "training", "testing", "tools", "annotation")', src)
-        self.assertIn("_apply_web_language", src)
-        self.assertIn("window.__xccvSetLang", src)
-        self.assertIn("view.page().runJavaScript", src)
+    """webapp 页面暴露语言钩子（桌面壳/E2E 切换入口）。"""
 
     def test_webapp_exposes_language_hook(self):
         app = (REPO / "xccv" / "webapp" / "src" / "App.tsx").read_text(
             encoding="utf-8")
         self.assertIn("__xccvSetLang", app)
         self.assertIn("applyRemoteLang(lang === 'en' ? 'en' : 'zh')", app)
+
+
+class BridgeTextLocalizationTest(unittest.TestCase):
+    """桥响应/事件出口按当前语言翻译动态文案（逐平台弹窗同源）。"""
+
+    def test_dynamic_payload_and_errors_are_localized(self):
+        import os
+
+        from xccv import i18n
+
+        old = os.environ.get("XCCV_UI_LANG")
+        try:
+            with mock.patch.dict(os.environ, {"XCCV_UI_LANG": "en"}):
+                i18n.refresh_lang()
+                self.assertEqual(i18n.localize_text("服务未运行"),
+                                 "The service is not running")
+                data = i18n.localize_payload({
+                    "message": "数据路径不存在：E:/data", "path": "E:/data"})
+                self.assertIn("not found", data["message"])
+                self.assertEqual(data["path"], "E:/data")
+        finally:
+            if old is None:
+                os.environ.pop("XCCV_UI_LANG", None)
+            else:
+                os.environ["XCCV_UI_LANG"] = old
+            i18n.refresh_lang()
 
 
 if __name__ == "__main__":

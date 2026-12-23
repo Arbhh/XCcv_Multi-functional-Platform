@@ -1,4 +1,4 @@
-"""XCcv 一键环境安装器（根目录 install.bat 的逻辑承载，纯 CLI、不依赖 Qt）。
+"""XCcv 一键环境安装器（根目录 install.bat 的逻辑承载，纯 CLI）。
 
 需求：零基础用户双击 bat 即可完成"探测 GPU/驱动 → 选 torch 安装源 → 创建 venv →
 装依赖 → 写 python_path.txt → 环境体检"全流程；失败分支（无 GPU / 无网 / 代理 /
@@ -11,15 +11,14 @@
   torch==2.7.1 + torchvision==0.22.1（与 CI / README / requirements.txt
   版本矩阵一致，单一真相源 tools/versions.json；2.9.1 线实测内存泄漏
   与减速回归已回退固化）；
-- venv 创建于仓库根 venv-shell/（壳层组零 ML；env_check.py 已把它列为
-  兜底候选）；torch 全家只在 --engine-dir 指定的引擎环境安装；
+- 单虚拟环境：在仓库根创建 venv/，同一环境安装全部依赖（桌面壳桥宿主、
+  训练/推理/标注引擎任务子进程共用，不再拆分双环境）；
 - 失败即停（exit 1），已完成的步骤不回滚，重跑可续。
 
 使用：python tools/setup_env.py [--root DIR] [--index NAME|URL] [--offline]
       [--torch VER] [--torchvision VER] [--venv-name NAME] [--skip-check]
-      [--engine-dir NAME] [--engine-only] [--skip-web]
-      （install.bat 默认带 --engine-dir venv-engine：常规 venv 与引擎 venv
-       双环境一次装齐；--engine-only 只补建引擎环境）"""
+      [--skip-web]
+"""
 
 from __future__ import annotations
 
@@ -48,14 +47,14 @@ def _load_versions() -> dict:
 
 _VERSIONS = _load_versions()
 
-# 版本矩阵基准（读 tools/versions.json；doc_reconcile 对 ci.yml /
-# requirements.txt / README 中英五处并列对账）
+# 版本矩阵基准（读 tools/versions.json；doc_reconcile 对 ci.yml / README 中英 /
+# requirements.txt / setup_env.py 并列对账）
 TORCH_VERSION = _VERSIONS["torch"]
 TORCHVISION_VERSION = _VERSIONS["torchvision"]
 ULTRALYTICS_TORCH_UPPER = tuple(
     int(x) for x in str(_VERSIONS["ultralytics_torch_upper"]).split("."))
 # 依赖矩阵锚定的宿主 Python（requirements 固定版本按此打包验证；
-# 更新的 Python 缺少对应安装包，如 onnxruntime==1.19.2 无 3.13/3.14 wheel）
+# 更新的 Python 缺少对应安装包，如 onnxruntime 在 3.13/3.14 上无 wheel）
 HOST_PYTHON = tuple(
     int(x) for x in str(_VERSIONS["python"]).split("."))
 
@@ -75,107 +74,18 @@ MIN_DRIVER_CU = 525
 # Blackwell（RTX 50 系，算力 sm_100/sm_120）必须 cu128 源
 SM_REQUIRED_CU128 = 100
 
-# PyQt5-Qt5 wheel 捆绑的旧版 VC++ 运行库（约 14.26 系列，2020 年）：
-# PyQt5 包导入时会把 Qt5\bin 插到 PATH 最前，GUI 进程先导入 PyQt5 时旧版
-# 运行库抢先入进程，随后延迟 import torch 时 c10.dll（新工具链构建）撞旧版
-# 运行库即 WinError 1114 初始化失败。装完依赖后按文件版本检测，旧于系统
-# System32 侧时改名停用（可回滚），Qt 转用系统新版运行库。
-_QT5_BIN_RUNTIME_DLLS = (
-    "concrt140.dll", "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll",
-    "vcruntime140.dll", "vcruntime140_1.dll",
-)
 
-
-def _dll_file_version(path: Path) -> tuple:
-    """DLL 文件版本四元组；取不到返回空元组（视为未知不处置）。"""
-    import ctypes
-
-    class _VS_FIXEDFILEINFO(ctypes.Structure):
-        _fields_ = [("dwSignature", ctypes.c_uint32),
-                    ("dwStrucVersion", ctypes.c_uint32),
-                    ("dwFileVersionMS", ctypes.c_uint32),
-                    ("dwFileVersionLS", ctypes.c_uint32)]
-
-    try:
-        ver = ctypes.windll.version
-        size = ver.GetFileVersionInfoSizeW(str(path), None)
-        if not size:
-            return ()
-        buf = ctypes.create_string_buffer(size)
-        if not ver.GetFileVersionInfoW(str(path), 0, size, buf):
-            return ()
-        ptr = ctypes.c_void_p()
-        length = ctypes.c_uint()
-        if not ver.VerQueryValueW(buf, "\\", ctypes.byref(ptr),
-                                 ctypes.byref(length)):
-            return ()
-        info = _VS_FIXEDFILEINFO.from_address(ptr.value)
-        return (info.dwFileVersionMS >> 16, info.dwFileVersionMS & 0xFFFF,
-                info.dwFileVersionLS >> 16, info.dwFileVersionLS & 0xFFFF)
-    except Exception:  # noqa: BLE001 版本读取失败按未知处理，不阻塞安装
-        return ()
-
-
-def neutralize_stale_qt5_runtime(venv_dir: Path) -> None:
-    """停用 PyQt5/Qt5/bin 内旧于系统的 VC++ 运行库（改名 .stale-<版本>）。
-
-    版本比较逐段数值化（14.26 < 14.38 < 14.51）；系统侧缺失（精简系统）
-    时不处置——旧版 wheel 库仍是可用兜底；改名非删除，去掉后缀即回滚。
-    幂等：目标名已存在时直接覆盖式替换（重装依赖还原旧 DLL 后重跑可用）。
-    """
-    if os.name != "nt":
-        return
-    qt5_bin = venv_dir / "Lib" / "site-packages" / "PyQt5" / "Qt5" / "bin"
-    if not qt5_bin.is_dir():
-        return
-    system_dir = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
-    renamed = 0
-    for name in _QT5_BIN_RUNTIME_DLLS:
-        wheel_dll = qt5_bin / name
-        if not wheel_dll.is_file():
-            continue
-        wheel_ver = _dll_file_version(wheel_dll)
-        system_ver = _dll_file_version(system_dir / name)
-        if not wheel_ver or not system_ver or wheel_ver >= system_ver:
-            continue
-        target = wheel_dll.with_name(
-            f"{wheel_dll.stem}.stale-{'.'.join(map(str, wheel_ver))}.dll")
-        try:
-            wheel_dll.replace(target)
-            renamed += 1
-        except OSError as exc:
-            print(f"[跳过] {name} 改名失败（{type(exc).__name__}），"
-                  "运行时预载方案仍会兜底")
-    if renamed:
-        print(f"[完成] 已停用 PyQt5 自带旧版 VC++ 运行库 {renamed} 个"
-              "（.stale-<版本> 后缀，可回滚）；Qt 将使用系统新版运行库")
-
-
-def verify_runtime_chain(venv_py: Path, root: Path, runner=None,
-                         with_torch: bool = True,
-                         engine: bool = False) -> None:
-    """安装终验：venv 解释器真实执行导入链（按环境类型）。
+def verify_runtime_chain(venv_py: Path, root: Path, runner=None) -> None:
+    """安装终验：venv 解释器真实执行导入链。
 
     「装完即用」的最后一道闸——pip 静默失败 / 旧运行库冲突 / 缺依赖在此
     暴露并给可操作指引，绝不报成功却装出用不了的环境。
-    - shell 环境（默认，with_torch=False）：import xccv → PyQt5 →
-      QtWebEngine——壳层去 torch 后的导入链；
-      with_torch=True 仅为过渡期兼容保留；
-    - engine 环境（engine=True）：import xccv → torch——引擎 venv 按依赖
-      组设计不装 PyQt5/QtWebEngine，验证不得要求 Qt。
     """
     _step("安装终验（真实导入链）")
-    if engine:
-        code = "import xccv, torch; print('OK engine', torch.__version__)"
-    elif with_torch:
-        code = ("import xccv, PyQt5.QtWidgets, PyQt5.QtWebEngineWidgets, torch; "
-                "print('OK', torch.__version__)")
-    else:
-        code = ("import xccv, PyQt5.QtWidgets, PyQt5.QtWebEngineWidgets; "
-                "print('OK shell')")
+    code = ("import xccv, torch, cv2, fastapi, uvicorn; "
+            "print('OK', torch.__version__)")
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
-    env["QT_QPA_PLATFORM"] = "offscreen"
     run = runner or subprocess.run
     try:
         proc = run([str(venv_py), "-c", code], cwd=str(root), env=env,
@@ -188,46 +98,37 @@ def verify_runtime_chain(venv_py: Path, root: Path, runner=None,
     if proc.returncode == 0 and out.startswith("OK"):
         print(f"[完成] 导入链验证通过（{out}）")
         return
-    if engine:
-        lines = [(f"引擎 venv 解释器执行 import xccv + torch 失败"
-                  f"（退出码 {proc.returncode}）")]
-    else:
-        lines = [f"venv 解释器执行导入链失败（退出码 {proc.returncode}）"]
+    lines = [f"venv 解释器执行导入链失败（退出码 {proc.returncode}）"]
     if err:
         lines.append("错误尾部: " + err.splitlines()[-1][:160])
     if "1114" in err or "c10" in err or "DLL load failed" in err:
         lines.append("症状指向 VC++ 运行库冲突或过旧：请下载安装最新版 "
                      "https://aka.ms/vs/17/release/vc_redist.x64.exe "
                      "（Microsoft VC++ 2015-2022 Redistributable x64）后重跑 install.bat")
-    elif engine:
-        lines.append("多为引擎依赖组（requirements-engine.txt）不完整：重跑 "
-                     "python tools\\setup_env.py --engine-dir venv-engine "
-                     "--engine-only 续装")
     else:
         lines.append("多为依赖不完整或网络中断：重跑 install.bat 续装")
     _fail("安装终验未通过", lines)
 
 
 OFFLINE_GUIDE = """\
-离线安装指引（内网/无网机器，双 venv）：
+离线安装指引（内网/无网机器，单虚拟环境）：
   1. 在任一可联网的 Windows x64 机器（Python 3.11）执行：
        pip download -d wheels/ -r requirements.txt
-       pip download -d wheels/ -r requirements-engine.txt
        pip download -d wheels/ torch=={torch} torchvision=={tv} \
 --index-url {index}
   2. 把整个仓库目录与 wheels/ 目录一并拷贝到离线机；
   3. 在离线机仓库根执行：
-       python -m venv venv-shell
-       venv-shell\\Scripts\\python.exe -m pip install --no-index --find-links wheels/ -r requirements.txt
-       python -m venv venv-engine
-       venv-engine\\Scripts\\python.exe -m pip install --no-index --find-links wheels/ torch=={torch} torchvision=={tv}
-       venv-engine\\Scripts\\python.exe -m pip install --no-index --find-links wheels/ -r requirements-engine.txt
+       python -m venv venv
+       venv\\Scripts\\python.exe -m pip install --no-index --find-links wheels/ \
+torch=={torch} torchvision=={tv}
+       venv\\Scripts\\python.exe -m pip install --no-index --find-links wheels/ \
+-r requirements.txt
   4. 写解释器路径：
-       <仓库根>\\venv-shell\\Scripts\\python.exe  -> python_path.txt
-       <仓库根>\\venv-engine\\Scripts\\python.exe -> python_engine_path.txt
-  4.5 前端产物（Web 平台启动前置）：在联网机 xccv\\webapp 执行
-       pnpm install --frozen-lockfile && pnpm build
-      把 xccv\\webapp\\dist 一并拷到离线机同路径（离线机无需 Node）。
+       <仓库根>\\venv\\Scripts\\python.exe -> python_path.txt
+  4.5 桌面壳（仅离线机需源码构建壳时）：发行包自带预编译壳可跳过本步；
+       联网机装 Node 与 Rust 后在仓库根执行 install.bat 一键构建，
+       或把构建好的 xccv\\webapp\\dist 与
+       xccv\\webapp\\src-tauri\\target\\release 拷到离线机同路径。
   5. 双击 run_main.bat 启动主界面（或运行 tools\\env_check.py 体检）。
   详细说明见 docs/FAQ.md 与 README「安装」一节。
 """
@@ -273,8 +174,7 @@ def check_host_python() -> None:
         # 没有安装包（3.13/3.14 装到依赖段必失败），非 3.11 宿主直接拦截
         _fail("宿主解释器必须为 Python 3.11", [
             (f"当前 {sys.version.split()[0]}；requirements.txt 的固定版本"
-             "按 Python 3.11 打包验证，更新的 Python 缺少对应安装包"
-             "（如 onnxruntime==1.19.2 在 3.13/3.14 上无 wheel），"
+             "按 Python 3.11 打包验证，更新的 Python 缺少对应安装包，"
              "装到依赖段必失败"),
             ("请安装官方 Python 3.11（https://www.python.org/downloads/，"
              "勾选 Add python.exe to PATH）后重跑 install.bat"),
@@ -422,12 +322,12 @@ def ensure_venv(venv_dir: Path) -> Path:
         builder = venv.EnvBuilder(with_pip=True, clear=False)
         builder.create(str(venv_dir))
     except OSError as exc:
-            _fail("虚拟环境创建失败", [
-                f"{type(exc).__name__}: {exc}",
-                (f"请确认 {venv_dir.parent} 目录可写（右键 属性 取消只读；"
-                 "或把仓库移到有写权限的目录，如 D:\\XCcv），"
-                 "杀毒软件拦截时添加目录白名单后重试"),
-            ])
+        _fail("虚拟环境创建失败", [
+            f"{type(exc).__name__}: {exc}",
+            (f"请确认 {venv_dir.parent} 目录可写（右键 属性 取消只读；"
+             "或把仓库移到有写权限的目录，如 D:\\XCcv），"
+             "杀毒软件拦截时添加目录白名单后重试"),
+        ])
     if not py.is_file():
         _fail("虚拟环境创建失败", [
             f"未找到 {py}（venv 模块未产出解释器）",
@@ -472,15 +372,20 @@ def _run_pip(args: list, proxy_hint: str) -> None:
     _fail("依赖安装失败", lines)
 
 
-def install_dependencies(venv_py: Path, root: Path) -> None:
-    """壳层依赖安装：requirements.txt（UI 壳层组，零 ML）。
-
-    壳层去 torch：torch 全家只在引擎环境安装
-    （install_engine_dependencies / setup_engine_venv）。
-    """
-    _step("安装壳层依赖（requirements.txt，UI 壳层组零 ML）")
+def install_dependencies(venv_py: Path, root: Path, index_url: str,
+                         torch_version: str, torchvision_version: str,
+                         local_segment: str = "") -> None:
+    """单虚拟环境依赖安装：PyTorch 与 requirements.txt 装入同一 venv。"""
+    _step(f"安装 PyTorch（torch=={torch_version}{local_segment} "
+          f"torchvision=={torchvision_version}{local_segment}）")
     _run_pip([str(venv_py), "-m", "pip", "install", "--upgrade", "pip"],
              "pip 自升级失败一般不影响后续安装，可忽略后重跑")
+    _run_pip([str(venv_py), "-m", "pip", "install",
+              f"torch=={torch_version}{local_segment}",
+              f"torchvision=={torchvision_version}{local_segment}",
+              "--index-url", index_url],
+             "torch 安装包约 2~3 GB，低速网络建议改用离线安装")
+    _step("安装项目依赖（requirements.txt）")
     _run_pip([str(venv_py), "-m", "pip", "install",
               "-r", str(root / "requirements.txt")],
              "无内网 PyPI 通道的机器请用离线安装（--offline 查看指引）")
@@ -495,64 +400,6 @@ def write_python_path(venv_py: Path, root: Path) -> None:
         _fail("python_path.txt 写入失败", [f"{type(exc).__name__}: {exc}",
                                           f"请确认 {root} 可写"])
     print(f"[完成] 已写入 {cfg} -> {venv_py}")
-
-
-def write_engine_python_path(venv_py: Path, root: Path) -> None:
-    """写 python_engine_path.txt（引擎 venv 解释器；双 venv 拆分）。
-
-    jobs 域任务子进程（训练/剪枝/加速导出）经 app_paths.engine_python()
-    读取本文件，运行于引擎环境（UI 壳层无需装 torch 全家）。
-    """
-    cfg = root / "python_engine_path.txt"
-    try:
-        cfg.write_text(str(venv_py) + "\n", encoding="utf-8")
-    except OSError as exc:
-        _fail("python_engine_path.txt 写入失败",
-              [f"{type(exc).__name__}: {exc}", f"请确认 {root} 可写"])
-    print(f"[完成] 已写入 {cfg} -> {venv_py}")
-
-
-def install_engine_dependencies(venv_py: Path, root: Path, index_url: str,
-                                torch_version: str, torchvision_version: str,
-                                local_segment: str = "") -> None:
-    """引擎 venv 依赖安装：torch 全家 + requirements-engine.txt。"""
-    _step(f"引擎环境安装 PyTorch（torch=={torch_version}{local_segment} "
-          f"torchvision=={torchvision_version}{local_segment}）")
-    _run_pip([str(venv_py), "-m", "pip", "install", "--upgrade", "pip"],
-             "pip 自升级失败一般不影响后续安装，可忽略后重跑")
-    _run_pip([str(venv_py), "-m", "pip", "install",
-              f"torch=={torch_version}{local_segment}",
-              f"torchvision=={torchvision_version}{local_segment}",
-              "--index-url", index_url],
-             "torch 安装包约 2~3 GB，低速网络建议改用离线安装")
-    _step("安装引擎依赖组（requirements-engine.txt）")
-    _run_pip([str(venv_py), "-m", "pip", "install",
-              "-r", str(root / "requirements-engine.txt")],
-             "无内网 PyPI 通道的机器请用离线安装指引")
-
-
-def setup_engine_venv(root: Path, engine_dir: str, index_url: str,
-                      torch_version: str, torchvision_version: str,
-                      local_segment: str = "") -> Path:
-    """创建独立引擎 venv（双 venv 拆分）：torch 全家 + 引擎依赖组。
-
-    与 shell 环境无关（shell 流程照旧）；完成后写 python_engine_path.txt，
-    jobs 域任务子进程即运行于引擎环境（app_paths.engine_python() 解析）。
-    返回引擎 venv 解释器路径（供安装终验）。
-    """
-    print("=" * 62)
-    print("引擎环境安装（双 venv 拆分）")
-    print("=" * 62)
-    engine_py = ensure_venv(root / engine_dir.strip('"').rstrip('\\'))
-    install_engine_dependencies(engine_py, root, index_url,
-                                torch_version, torchvision_version,
-                                local_segment)
-    write_engine_python_path(engine_py, root)
-    print()
-    print(f"引擎环境就绪：{engine_py}")
-    print("jobs 任务子进程（训练/剪枝/加速导出）将运行于本环境"
-          "（app_paths.engine_python 解析 python_engine_path.txt）。")
-    return engine_py
 
 
 def run_env_check(root: Path) -> None:
@@ -579,7 +426,8 @@ def _node_major(node: str) -> int:
 
 
 def build_webapp(root: Path) -> None:
-    """构建 Web 前端产物（webapp/dist）——克隆后各 Web 平台启动的前置。"""
+    """构建 Web 前端产物（webapp/dist）——桌面壳源码构建的内嵌前置
+    （cargo 构建按 ../dist 打包进可执行文件）。"""
     web = root / "xccv" / "webapp"
     dist_index = web / "dist" / "index.html"
     _step("前端构建（webapp）")
@@ -591,13 +439,13 @@ def build_webapp(root: Path) -> None:
         if dist_index.is_file():
             print("[跳过] 未找到 Node.js，沿用仓库内既有 xccv/webapp/dist")
             return
-        _fail("未找到 Node.js（Web 界面构建必需）", [
+        _fail("未找到 Node.js（前端产物构建必需）", [
             ("安装 Node.js LTS（>=18，本项目 .nvmrc=24）："
              "https://nodejs.org/ 或 https://npmmirror.com/mirrors/node/"),
             "安装后重跑 install.bat；或在 xccv/webapp 目录手工执行：",
             "  corepack prepare pnpm@10.34.9 --activate",
             "  pnpm install --frozen-lockfile && pnpm build",
-            "若使用带 xccv/webapp/dist 的发行包，可加 --skip-web 跳过本步",
+            "发行包自带预编译壳时不会走到本步；仅无头场景可用 --skip-web 跳过",
         ])
     major = _node_major(node)
     if major and major < 18:
@@ -641,6 +489,74 @@ def build_webapp(root: Path) -> None:
     print(f"  [OK] Web 构建产物：{dist_index}")
 
 
+def ensure_shell_exes(root: Path, skip: bool) -> None:
+    """桌面壳可执行文件检查 / 一键构建（发行包自带时零动作）。
+
+    发布包（Release zip）按原路径附带全部预编译壳 exe——存在即跳过，安装
+    全程不碰 Node/Rust；源码克隆（exe 不入库）走一键构建：先产出前端产物
+    （cargo 构建时内嵌 ../dist），再 cargo build 出全部平台壳。缺 Rust
+    工具链即失败并给指引（绝不报成功却装出用不了的环境）。
+    """
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    from xccv.launcher import SHELL_EXE_NAMES
+
+    exe_dir = root / "xccv" / "webapp" / "src-tauri" / "target" / "release"
+    expected = sorted(set(SHELL_EXE_NAMES.values()))
+    missing = [n for n in expected if not (exe_dir / n).is_file()]
+    _step("桌面壳可执行文件（预编译装配 / 一键构建）")
+    if not missing:
+        print(f"[跳过] 预编译壳齐全（{len(expected)} 个平台，{exe_dir}）——"
+              "无需 Node/Rust，开箱即用")
+        return
+    if skip:
+        print(f"[warn] 缺 {len(missing)} 个预编译壳且已 --skip-web 跳过构建："
+              "桌面平台将无法启动（仅无头 service 可用）。")
+        return
+    print(f"[构建] 缺 {len(missing)} 个预编译壳（源码克隆形态），开始一键构建…")
+    # 1) 前端产物（cargo 构建按 ../dist 内嵌；含 Node/pnpm 探测与指引）
+    build_webapp(root)
+    # 2) Rust 工具链
+    cargo = shutil.which("cargo")
+    if not cargo:
+        fallback = Path.home() / ".cargo" / "bin" / "cargo.exe"
+        if fallback.is_file():
+            cargo = str(fallback)
+    if not cargo:
+        _fail("未找到 Rust 工具链（cargo，桌面壳构建必需）", [
+            ("安装 rustup（https://rustup.rs 或 https://rsproxy.cn，"
+             "stable + msvc 档，另需 Visual Studio 生成工具的 C++ 组件）"),
+            "安装后重跑 install.bat 自动续建；或手工在 xccv\\webapp\\src-tauri 执行：",
+            "  cargo build --release --workspace --features custom-protocol",
+            "仅用无头推理服务（不开桌面窗口）时，可改用 --skip-web 跳过本步",
+        ])
+    # 3) 工作区构建（10 平台一次产出）
+    src_tauri = root / "xccv" / "webapp" / "src-tauri"
+    print(f"  $ cargo build --release --workspace --features custom-protocol"
+          f"  (in {src_tauri})")
+    try:
+        proc = subprocess.run(
+            [cargo, "build", "--release", "--workspace",
+             "--features", "custom-protocol"],
+            cwd=str(src_tauri), check=False, timeout=3600)
+    except (OSError, subprocess.SubprocessError) as exc:
+        _fail("桌面壳构建启动失败", [f"{type(exc).__name__}: {exc}"])
+    if proc.returncode != 0:
+        _fail("桌面壳构建失败", [
+            "请检查网络（crate 下载可用镜像：cargo 命令加",
+            "  --config \"source.crates-io.replace-with='rsproxy'\"",
+            "  --config \"source.rsproxy.registry='sparse+https://rsproxy.cn/index/'\"",
+            f"）后重跑 install.bat；或手工在 {src_tauri} 执行上述构建命令看完整报错",
+        ])
+    still_missing = [n for n in expected if not (exe_dir / n).is_file()]
+    if still_missing:
+        _fail("桌面壳构建产物缺失", [
+            f"构建完成但 {exe_dir} 下缺少：{', '.join(still_missing)}",
+            "请核对 src-tauri 工作区成员（apps/<key>）是否完整",
+        ])
+    print(f"  [OK] 预编译壳就绪：{len(expected)} 个平台（{exe_dir}）")
+
+
 def print_offline_guide(index_name: str) -> None:
     """离线机安装指引：在联网机 pip download，离线机 --no-index 安装。"""
     _step("离线安装指引")
@@ -656,9 +572,9 @@ def main(argv: list | None = None) -> int:
                     "依赖安装 / 环境体检）")
     ap.add_argument("--root", default=str(ROOT_DEFAULT),
                     help="仓库根目录（默认为本脚本上级目录）")
-    ap.add_argument("--venv-name", default="venv-shell",
-                    help="壳层虚拟环境目录名（默认 venv-shell，置于仓库根；"
-                         "壳层去 torch——torch 全家在引擎环境）")
+    ap.add_argument("--venv-name", default="venv",
+                    help="虚拟环境目录名（默认 venv，置于仓库根；"
+                         "同一环境安装全部依赖）")
     ap.add_argument("--index", default="",
                     help="torch 安装源：cu128 / cu126 / cpu 或完整 URL"
                          "（缺省按 GPU 自动选择）")
@@ -668,19 +584,11 @@ def main(argv: list | None = None) -> int:
                     help=f"torchvision 版本（默认 {TORCHVISION_VERSION}）")
     ap.add_argument("--offline", action="store_true",
                     help="只打印离线安装指引，不做任何安装动作")
-    ap.add_argument("--engine-dir", default="",
-                    help="创建独立引擎 venv（双 venv 拆分，install.bat 默认"
-                         "随装）：目录置于仓库根，装 torch 全家 + "
-                         "requirements-engine.txt，写 python_engine_path.txt；"
-                         "jobs 任务子进程（训练/剪枝/加速导出）运行于该环境")
-    ap.add_argument("--engine-only", action="store_true",
-                    help="只安装引擎环境（跳过常规 venv 安装）——为已有安装"
-                         "补建引擎环境时使用，需与 --engine-dir 同跑")
     ap.add_argument("--skip-check", action="store_true",
                     help="最后不运行 env_check.py 体检")
     ap.add_argument("--skip-web", action="store_true",
-                    help="跳过 Web 前端构建（适用于发行包已自带 xccv/webapp/dist，"
-                         "或无 Node 环境的手工场景）")
+                    help="跳过前端产物与桌面壳构建（发行包自带预编译壳时无需此参数；"
+                         "仅无头 service 场景使用）")
     args = ap.parse_args(argv)
 
     # 防御性清洗：命令行展开可能让尾反斜杠转义闭引号（如 --root "E:\dir\"），
@@ -707,9 +615,6 @@ def main(argv: list | None = None) -> int:
         print_offline_guide(index_name)
         return 0
 
-    # 双 venv 拆分：--engine-dir 默认随常规安装一并创建引擎环境（install.bat
-    # 薄入口直接带上该参数）；--engine-only 跳过常规安装，只为已有安装补建
-    # 引擎环境。jobs 任务子进程经 app_paths.engine_python() 自动运行于引擎环境。
     gpu = None
     if not args.index:
         _step("GPU 探测")
@@ -728,29 +633,20 @@ def main(argv: list | None = None) -> int:
     if not args.index:
         print(f"（选择原因：{reason}）")
 
-    engine_py: Path | None = None
-    if not args.engine_only:
-        venv_py = ensure_venv(root / args.venv_name)
-        install_dependencies(venv_py, root)
-        _step("处置 PyQt5 自带旧版运行库")
-        neutralize_stale_qt5_runtime(root / args.venv_name)
-        write_python_path(venv_py, root)
-    if args.engine_dir:
-        engine_py = setup_engine_venv(root, args.engine_dir, index_url,
-                                      args.torch, args.torchvision, segment)
+    venv_py = ensure_venv(root / args.venv_name)
+    install_dependencies(venv_py, root, index_url, args.torch,
+                         args.torchvision, segment)
+    write_python_path(venv_py, root)
     if not args.skip_web:
-        # 克隆即用：install.bat 一并装前端依赖并产出 xccv/webapp/dist——Web 承载
-        # 的主界面/训练/测试/模型工具没有产物会在启动时直接 FileNotFound。
-        build_webapp(root)
-    elif not (root / "xccv" / "webapp" / "dist" / "index.html").is_file():
-        print("[warn] 已跳过前端构建且 xccv/webapp/dist 缺失："
-              "Web 平台将无法启动（发行包应自带 dist）。")
+        # 预编译壳齐全（发行包形态）即零动作；源码克隆（exe 不入库）一键构建：
+        # 前端产物 → cargo 工作区构建，全部平台壳开箱即用。
+        ensure_shell_exes(root, skip=args.skip_web)
+    elif not (root / "xccv" / "webapp" / "src-tauri" / "target" / "release"
+              / "XCcv.exe").is_file():
+        print("[warn] 已跳过前端与桌面壳构建且预编译壳缺失："
+              "桌面平台将无法启动（仅无头 service 可用）。")
     if not args.skip_check:
-        if not args.engine_only:
-            # 壳层去 torch：导入链不得要求 torch
-            verify_runtime_chain(venv_py, root, with_torch=False)
-        if engine_py is not None:
-            verify_runtime_chain(engine_py, root, engine=True)
+        verify_runtime_chain(venv_py, root)
         run_env_check(root)
     print()
     print("全部完成：双击 run_main.bat 打开主界面；权重可按需运行")
