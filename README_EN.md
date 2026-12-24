@@ -210,25 +210,58 @@ monitoring in
 FAQs on environment, weights, annotation, training and deployment in
 [docs/FAQ_EN.md](docs/FAQ_EN.md) (中文: [docs/FAQ.md](docs/FAQ.md)).
 
-### Optional: weights and sample data
+### Optional: feature example
 
-> **This repository ships no model weights and no sample data.** Weights follow their
-> publishers' licenses and must be obtained by the user; sample data is distributed as a
-> separate data package. The repo and source package contain only code, docs and UI icons.
+The [KolektorSDD](https://www.vicos.si/Downloads/KolektorSDD) dataset walks through the full
+annotation → training → testing workflow. It contains 399 commutator surface photos from a real
+production line: 52 with visible surface cracks and 347 defect-free, at about 500×1240–1270 px,
+and is a common benchmark for industrial surface-defect detection. Neither the dataset nor model
+weights are distributed with this repository; obtain them from the publisher's page.
 
-| Resource | How to obtain | Where to put it |
-|---|---|---|
-| SAM family (AI-assisted annotation) | `python tools/download_weights.py --family sam` (license notes printed along) | `xccv/engine/weights/sam/` |
-| DINO ViT-B/8 + DINOv2 (CIF / SubspaceAD) | `python tools/download_weights.py --family dino`; mainland networks may set `HF_ENDPOINT=https://hf-mirror.com` | `xccv/engine/weights/dino/`, `xccv/engine/weights/dinov2/` (or `XCCV_DINO_CKPT` / `XCCV_DINOV2_CKPT`) |
-| YOLO COCO / torchvision baselines | `python tools/download_weights.py --family yolo` (reuses the training-pipeline multi-source download and checks) | family subfolders under `xccv/engine/weights/` (`--list` shows targets) |
-| Defect-synthesis sample data (~33 MB) | Download `XCcv-Platform-testdata-0.8.0.zip` | Extract under `xccv/defectgen/` (yields `testdata/`) |
-| maskrcnn18 slim initial weights | Build with `python tools/build_maskrcnn18_init.py`, or convert mmdet weights with `tools/convert_mmdet_r18.py` | `xccv/engine/weights/` |
+> Compliance note: KolektorSDD is licensed under
+> [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) for non-commercial use
+> only, with attribution and share-alike requirements; contact the publisher for commercial use.
+> When using the dataset, cite Tabernik et al., *Segmentation-Based Deep-Learning Approach for
+> Surface-Defect Detection*, Journal of Intelligent Manufacturing, 2019,
+> DOI: 10.1007/s10845-019-01476-x.
 
-When a resource is missing, the affected features show clear guidance and everything else
-keeps working. All model weights live in the engine weights folder
-`xccv/engine/weights/` (installed state: `<install root>/weights/`);
-`.gitignore` excludes its runtime artifacts, `xccv/defectgen/testdata/` and
-`*.pt / *.pth / *.onnx / *.engine / *.ovir / *.xva / *.xcs`.
+**Annotation**: import images and trace crack contours with polygon, rectangle and other tools;
+annotations are saved automatically as labelme-compatible JSON.
+
+![Annotating crack defects](docs/examples/gif/标注平台.gif)
+
+**Training**: create an instance-segmentation project, choose Mask R-CNN, configure image
+augmentation and training parameters, then start training and watch the loss and evaluation
+curves live.
+
+![Creating a training project](docs/examples/gif/训练平台-新建项目.gif)
+
+![Image augmentation preview](docs/examples/gif/训练平台-图像增强策略.gif)
+
+![Training parameters](docs/examples/gif/训练平台-训练参数.png)
+
+![Training visualization](docs/examples/gif/训练平台-训练可视化.png)
+
+Reference setup: one defect class, "crack", fine-tuned from a pretrained model for 20 epochs with
+batch size 4 and learning rate 0.005, using 80% of the images for training and 20% for validation;
+images are resized to 500×1244, with random scaling, brightness, contrast and mild noise each
+applied at 50% probability, and a 6× data multiplier; mixed precision and TF32 speed up training,
+the detection head uses AdamW, and training stops early after 10 epochs without improvement. A
+full 20-epoch run takes about 8 minutes on an RTX 2080 Ti.
+
+Reference results: with a small position tolerance, defect detection accuracy is about 90.1%;
+under a strict overlap requirement, the average is about 45.5%; contour segmentation accuracy is
+about 90.1%, with contour alignment quality of about 29.8%. Detection levels off by epoch 3, and
+later epochs mainly tighten the boxes and contours. For reference only; results vary with data and
+hardware.
+
+**Testing**: load the trained result for single-image or batch inference, adjust thresholds on the
+standard page to inspect boxes and masks, or switch to the project review page to group results by
+correct, missed and false-positive detections and feed corrections back.
+
+![Standard inference interface](docs/examples/gif/测试平台-标准界面.gif)
+
+![Project review interface](docs/examples/gif/测试平台-项目复盘.gif)
 
 ## Repository Layout
 

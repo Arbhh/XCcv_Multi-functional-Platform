@@ -16,6 +16,7 @@ English changelog: [CHANGELOG_EN.md](CHANGELOG_EN.md)
 - **缺陷合成与流程画布零 Qt 入口**：缺陷合成服务新增 `xccv/defectgen/server.py`（端口优先固定以保持浏览器存储来源稳定，会话令牌经地址片段交给页面）；旧版流程画布页的 Python 侧改为 `xccv/modeltools/canvas_bridge.py`（新建/打开/保存/打包校验/选模型/运行/快照/预览经回环桥往返，文件选择与提示框由页面侧完成），页面传输层按壳环境自适应。
 - **发布包附带预编译桌面壳**：发布压缩包在 `xccv/webapp/src-tauri/target/release/` 原路径附带全部十个平台预编译壳可执行文件（前端产物内嵌其中），解压安装即可使用，无需 Node/Rust 工具链；壳可执行文件不入 git 仓库，源码克隆形态由 `install.bat`/`setup_env.py` 检测缺壳后一键构建（先构建前端产物再执行 `cargo build --release --workspace --features custom-protocol`）。
 - **文档体系重撰与双语合并**：项目简介按 V0.8.11 现状全量重撰，中英双语 Markdown 版入仓库（`docs/项目简介.md` / `docs/项目简介_EN.md`），排版 docx 版与桌面可执行文件同口径只随发布压缩包分发、不入 git；使用文档、操作流程手册与跨机部署指引三合一去重为中英双语的 `docs/使用手册.md` / `docs/使用手册_EN.md`（旧六份文档删除）；更新 19 张平台界面截图并重绘端到端流程与总体架构示意图；README、FAQ 与快速上手的文档索引同步。
+- **功能示例**：README 中英新增公开数据集 KolektorSDD 的标注 → 训练 → 测试完整闭环示例（数据获取与许可、参考训练参数与参考效果、操作 GIF 演示），`CITATIONS.md` 补充该数据集的学术引用；示例配图压缩后入库以控制仓库体积。
 
 ### 变更
 
