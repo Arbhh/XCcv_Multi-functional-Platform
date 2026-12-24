@@ -183,23 +183,35 @@ scripts\run_defectgen.bat    :: 缺陷样本合成
 安装环境、权重获取、标注、训练、部署等问题见
 [docs/FAQ.md](docs/FAQ.md)（English: [docs/FAQ_EN.md](docs/FAQ_EN.md)）。
 
-### 可选：权重与示例数据
+### 可选：功能示例
 
-> **本仓库不分发任何模型权重与示例数据**。权重按各自发布方许可由使用者自行获取；
-> 示例数据以独立数据包分发。仓库与源码包内只有代码、文档与界面图标。
+以公开数据集 [KolektorSDD](https://www.vicos.si/Downloads/KolektorSDD) 走一遍标注 → 训练 → 测试的完整闭环。数据集取自真实产线的换向器表面照片，共 399 张，其中 52 张带表面裂纹、347 张为良品，原图约 500×1240~1270 像素，是工业表面缺陷检测的常用基准。数据集与模型权重均不随仓库分发，请从发布方页面自行获取。
 
-| 资源 | 获取方式 | 放置位置 |
-|---|---|---|
-| SAM 系列（AI 智能标注） | `python tools/download_weights.py --family sam` 一键下载（许可声明随输出） | `xccv/engine/weights/sam/` |
-| DINO ViT-B/8 + DINOv2（CIF / SubspaceAD） | `python tools/download_weights.py --family dino` 一键下载；国内网络可设 `HF_ENDPOINT=https://hf-mirror.com` | `xccv/engine/weights/dino/`、`xccv/engine/weights/dinov2/`（或环境变量 `XCCV_DINO_CKPT` / `XCCV_DINOV2_CKPT`） |
-| YOLO COCO / torchvision 基准权重 | `python tools/download_weights.py --family yolo`（复用训练链路的多源下载与校验） | `xccv/engine/weights/` 各族子目录（`--list` 查看落点） |
-| 缺陷合成示例数据（约 33 MB） | 下载 `XCcv-Platform-testdata-0.8.0.zip` | 解压到 `xccv/defectgen/`（得到 `testdata/`） |
-| maskrcnn18 slim 初始权重 | `python tools/build_maskrcnn18_init.py` 自建；或 `tools/convert_mmdet_r18.py` 转换 mmdet 权重 | `xccv/engine/weights/` |
+> 合规提示：KolektorSDD 采用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 许可，仅限非商业用途，需署名并以相同方式共享；商业使用请联系发布方。使用该数据集请引用 Tabernik 等人的论文 *Segmentation-Based Deep-Learning Approach for Surface-Defect Detection*，Journal of Intelligent Manufacturing，2019，DOI: 10.1007/s10845-019-01476-x。
 
-缺失时相关功能给出明确指引，其余功能不受影响。全部模型权重统一存放于引擎
-权重目录 `xccv/engine/weights/`（安装态为 `<安装根>/weights/`）；
-`.gitignore` 已排除该目录运行时产物、`xccv/defectgen/testdata/` 与
-`*.pt / *.pth / *.onnx / *.engine / *.ovir / *.xva / *.xcs`。
+**标注**：导入图片后沿裂纹画轮廓，支持多边形、矩形等工具，标注结果自动保存为 labelme 兼容 JSON。
+
+![标注裂纹缺陷](docs/examples/gif/标注平台.gif)
+
+**训练**：新建实例分割项目，选择 Mask R-CNN 模型，配置图像增强与训练参数后开始训练，实时查看损失和评估曲线。
+
+![新建训练项目](docs/examples/gif/训练平台-新建项目.gif)
+
+![图像增强预览](docs/examples/gif/训练平台-图像增强策略.gif)
+
+![训练参数设置](docs/examples/gif/训练平台-训练参数.png)
+
+![训练过程可视化](docs/examples/gif/训练平台-训练可视化.png)
+
+参考设置：只识别一类缺陷「裂纹」，在预训练模型上微调 20 轮，每批 4 张，学习率 0.005，8 成图片训练、2 成验证；图片统一缩放到 500×1244，随机缩放、调亮调暗、调对比度、加轻微噪声各以一半概率生效，数据倍增扩充 6 倍；开启混合精度与 TF32 提速，检测头用 AdamW 优化，连续 10 轮没有提升就自动提前结束。在 RTX 2080 Ti 上跑满 20 轮约 8 分钟。
+
+参考效果：允许少量位置偏差时，缺陷检出准确率约 90.1%；要求框与真实缺陷高度重合时，平均约 45.5%；缺陷轮廓分割准确度约 90.1%，轮廓贴合质量约 29.8%。第 3 轮检出水平就基本到位，后续轮次主要把框和轮廓修得更准。以上仅供参考，换数据或硬件结果会不同。
+
+**测试**：加载训练结果后单图或批量推理，在标准页调节阈值查看检出框与掩膜，也可切到项目复盘页按正确、漏检、过检分组排查并回流复判。
+
+![标准推理界面](docs/examples/gif/测试平台-标准界面.gif)
+
+![项目复盘界面](docs/examples/gif/测试平台-项目复盘.gif)
 
 ## 目录结构
 

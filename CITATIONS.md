@@ -1,7 +1,8 @@
 # Citations / 引用
 
-本项目包含以下论文算法的平台实现或移植。若在研究或衍生工作中使用相关能力，
-请按学术惯例引用对应论文。引用不改变代码许可；代码与权重许可见
+本项目包含以下论文算法的平台实现或移植，以及功能示例所用公开数据集的引用。
+若在研究或衍生工作中使用相关能力或数据，请按学术惯例引用对应论文。
+引用不改变代码许可；代码与权重许可见
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## CIF（少样本异常检测后端）
@@ -74,3 +75,20 @@
   year={2022}
 }
 ```
+
+## KolektorSDD（功能示例数据集）
+
+```bibtex
+@article{Tabernik2019JIM,
+  author = {Tabernik, Domen and {\v{S}}ela, Samo and Skvar{\v{c}}, Jure and Sko{\v{c}}aj, Danijel},
+  journal = {Journal of Intelligent Manufacturing},
+  title = {{Segmentation-Based Deep-Learning Approach for Surface-Defect Detection}},
+  year = {2019},
+  month = {May},
+  day = {15},
+  doi = {10.1007/s10845-019-01476-x}
+}
+```
+
+来源：<https://www.vicos.si/Downloads/KolektorSDD>。许可 CC BY-NC-SA 4.0，
+仅限非商业用途；商业使用请联系发布方。
