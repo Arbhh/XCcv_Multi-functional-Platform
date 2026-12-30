@@ -1,6 +1,6 @@
 # XCcv Multi-functional Platform · Project Report
 
-> All-in-one offline desktop platform for industrial vision · Document version 0.9.0 · December 29, 2026
+> All-in-one offline desktop platform for industrial vision · Document version 0.9.1 · December 30, 2026
 
 > The typeset docx edition ships with the release package (not tracked in git); this file is the same-source Markdown edition.
 

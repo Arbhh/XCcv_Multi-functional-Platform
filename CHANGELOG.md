@@ -5,6 +5,12 @@
 
 English changelog: [CHANGELOG_EN.md](CHANGELOG_EN.md)
 
+## [0.9.1] - 2026-12-30
+
+### 修复
+
+- **`xccv-engine` 命令行版本输出**：`xccv-engine version` / `--version` 误显示 `0.0.0`（仍按旧发行名 `xccv-engine` 查找元数据，单一发行包后发行名为 `xccv`、引擎版本与主包同源）；改为读取包内版本单源，输出与 `xccv` 一致（`0.9.1`），并补版本一致断言锁。
+
 ## [0.9.0] - 2026-12-29
 
 > 主题：Linux 原生运行支持 + 打包现代化（pip/wheel 单一发行包）+ 全库评阅加固收口。

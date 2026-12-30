@@ -6,6 +6,12 @@ Notable changes to the XCcv Multi-functional Platform. The format follows
 
 Chinese changelog: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.9.1] - 2026-12-30
+
+### Fixed
+
+- **`xccv-engine` CLI version output**: `xccv-engine version` / `--version` showed `0.0.0` (it still looked up the legacy `xccv-engine` distribution name, while the single distribution is named `xccv` and the engine version is single-sourced from the main package); it now reads the in-package single-source version, matching `xccv` (`0.9.1`), with a version-parity assertion lock added.
+
 ## [0.9.0] - 2026-12-29
 
 > Theme: native Linux support + packaging modernization (single pip/wheel distribution) + a full-repo hardening pass from an external review.
