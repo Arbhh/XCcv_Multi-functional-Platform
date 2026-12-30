@@ -51,7 +51,9 @@ class CompareValue(VisionNode):
         th = float(params["threshold"])
         hys = float(params.get("hysteresis") or 0.0)
         if hys > 0 and params["op"] in ("gt", "ge"):
-            key = f"hysteresis:{self.NAME}"
+            node_scope = getattr(ctx, "node_id", None)
+            key = (f"hysteresis:{self.NAME}:{node_scope}"
+                   if node_scope is not None else f"hysteresis:{self.NAME}")
             prev = bool(ctx.get(key, False))
             eff = th + hys if not prev else th - hys
             passed = op(value, eff)

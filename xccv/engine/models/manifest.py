@@ -78,9 +78,10 @@ def build_run_manifest(cfg, metrics: dict) -> dict:
     from ..dataset.prepare import dataset_fingerprint
 
     try:
-        import xccv as _app
+        # 版本单源：应用包 __init__（经引擎包转发，导入顺序见 xccv/__init__）
+        from .. import __version__ as _engine_version
 
-        version = getattr(_app, "__version__", "")
+        version = str(_engine_version)
     except Exception:  # noqa: BLE001  版本探测：包不可导入时记空串
         version = ""
     final = metrics.get("final") or {}

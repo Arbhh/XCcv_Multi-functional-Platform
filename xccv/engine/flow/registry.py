@@ -4,13 +4,15 @@
 list_nodes() 下发给前端的节点库数据自洽（的 schema 面板数据源）。
 """
 
+import threading
+
 from .ir import PORT_TYPES
 
 _REGISTRY: dict = {}
+_NODE_LOCK = threading.RLock()
 
 
-def register_node(cls):
-    """类装饰器：注册节点类。NAME 重复 / 缺 CATEGORY / 定义不完整即抛错。"""
+def _add_locked(cls) -> None:
     name = getattr(cls, "NAME", "")
     if not name or not isinstance(name, str):
         raise ValueError(f"{cls.__name__} 缺少合法的 NAME")
@@ -28,22 +30,41 @@ def register_node(cls):
         if err:
             raise ValueError(f"节点 {name} 参数 {key} 默认值非法：{err}")
     _REGISTRY[name] = cls
+
+
+def register_node(cls):
+    """类装饰器：注册节点类。NAME 重复 / 缺 CATEGORY / 定义不完整即抛错。"""
+    with _NODE_LOCK:
+        _add_locked(cls)
     return cls
+
+
+def replace_registered(prefix: str, classes: list) -> None:
+    """原子替换某命名空间下的全部节点（热重载不出现空窗）。"""
+    with _NODE_LOCK:
+        for name in [n for n in _REGISTRY if n.startswith(prefix)]:
+            _REGISTRY.pop(name, None)
+        for cls in classes:
+            _add_locked(cls)
 
 
 def get_node_class(name: str):
     """按注册名取节点类；未注册返回 None。"""
-    return _REGISTRY.get(name)
+    with _NODE_LOCK:
+        return _REGISTRY.get(name)
 
 
 def unregister_node(name: str) -> bool:
     """注销节点（自定义算子热重载用）；内置算子不应调用。"""
-    return _REGISTRY.pop(name, None) is not None
+    with _NODE_LOCK:
+        return _REGISTRY.pop(name, None) is not None
 
 
 def registered_names(prefix: str = "") -> list:
     """已注册名（可按前缀过滤，如 "custom/"）。"""
-    return sorted(n for n in _REGISTRY if n.startswith(prefix))
+    with _NODE_LOCK:
+        names = list(_REGISTRY)
+    return sorted(n for n in names if n.startswith(prefix))
 
 
 def node_title(cls) -> str:
@@ -71,8 +92,9 @@ def list_nodes(category=None) -> list:
     params 为 {键: {label,type,default,range,options,tooltip}} schema。
     """
     out = []
-    for name in sorted(_REGISTRY):
-        cls = _REGISTRY[name]
+    with _NODE_LOCK:
+        snapshot = sorted(_REGISTRY.items())
+    for name, cls in snapshot:
         if category is not None and cls.CATEGORY != category:
             continue
         doc = (cls.__doc__ or "").strip().splitlines()
@@ -98,5 +120,7 @@ def list_nodes(category=None) -> list:
 
 def all_categories() -> list:
     """已注册节点的分类清单（节点库分组用，排序去重）。"""
-    return sorted({cls.CATEGORY for cls in _REGISTRY.values()})
+    with _NODE_LOCK:
+        cats = {cls.CATEGORY for cls in _REGISTRY.values()}
+    return sorted(cats)
 

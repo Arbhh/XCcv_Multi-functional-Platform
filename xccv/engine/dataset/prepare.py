@@ -11,6 +11,7 @@
 
 import hashlib
 import logging
+import os
 import random
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,25 +34,69 @@ FAMILY_TASKS = {
 }
 
 
-def dataset_fingerprint(dataset_dir: Path) -> str:
-    """数据集内容指纹（v2）：sha1(排序后的 相对路径+大小)，前缀 "v2:"。
+_SMALL_FILE_HASH_LIMIT = 256 * 1024
 
-    不含 mtime——拷贝目录（mtime 被重置）不再误报「数据已修改」。
-    旧口径（含 mtime 的裸哈希）与新口径无法精确比对，对比视图对旧
-    记录给「口径变更」提示而非「已修改」。
-    只读元数据不解码图片，万张图秒级完成；训练完成时写入 metrics.json，
-    对比视图据此提示数据集是否与训练时一致。
+# 需求：数据集根若误含目录连接点（Windows junction，如 pnpm 的
+# node_modules 链接网）或符号链接目录，无界 rglob 会成环悬挂——
+# Python 3.11 的 os.path.islink 不识别 junction，rglob 无法自防。
+# 实现：os.scandir 手工深度优先，凡带 reparse point 的目录一律不下钻。
+# 使用：dataset_fingerprint 的唯一遍历入口（遍历顺序不影响指纹——
+# 条目最终排序后哈希）。
+_REPARSE_POINT = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT（Windows）
+
+
+def _iter_dataset_files(root: Path):
+    """深度优先枚举数据集文件；连接点/符号链接目录不跟随（防环）。"""
+    stack = [root]
+    while stack:
+        try:
+            entries = list(os.scandir(stack.pop()))
+        except OSError:
+            continue
+        for e in entries:
+            try:
+                if e.is_dir(follow_symlinks=False):
+                    st = e.stat(follow_symlinks=False)
+                    if getattr(st, "st_file_attributes", 0) & _REPARSE_POINT \
+                            or e.is_symlink():
+                        continue
+                    stack.append(Path(e.path))
+                elif e.is_file() and not e.name.startswith("."):
+                    yield Path(e.path)
+            except OSError:
+                continue
+
+
+def dataset_fingerprint(dataset_dir: Path) -> str:
+    """数据集内容指纹（v3）：sha1(排序后的 相对路径+大小[+小文件内容哈希])，前缀 "v3:"。
+
+    小文件（≤256 KB，如标注 JSON）附带内容 SHA-1，同尺寸内容修改可识别；
+    大文件（图片/权重）只记路径与大小以保持万张图秒级速度。不含 mtime——
+    拷贝目录（mtime 被重置）不再误报「数据已修改」。旧口径记录（v2/裸哈希）
+    在对比视图给「口径变更」提示而非「已修改」。
+    只读元数据不解码图片，训练完成时写入 metrics.json，对比视图据此提示
+    数据集是否与训练时一致。
     """
     root = Path(dataset_dir)
     items = []
-    for p in root.rglob("*"):
-        if p.is_file() and not p.name.startswith("."):
+    for p in _iter_dataset_files(root):
+        try:
             st = p.stat()
-            items.append((p.relative_to(root).as_posix(), st.st_size))
+        except OSError:
+            continue
+        rel = p.relative_to(root).as_posix()
+        entry = f"{rel}\n{st.st_size}\n"
+        if st.st_size <= _SMALL_FILE_HASH_LIMIT:
+            try:
+                entry += hashlib.sha1(p.read_bytes()).hexdigest()
+            except OSError:
+                entry += "-"
+            entry += "\n"
+        items.append(entry)
     digest = hashlib.sha1()
-    for rel, size in sorted(items):
-        digest.update(f"{rel}\n{size}\n".encode("utf-8", "surrogateescape"))
-    return "v2:" + digest.hexdigest()
+    for entry in sorted(items):
+        digest.update(entry.encode("utf-8", "surrogateescape"))
+    return "v3:" + digest.hexdigest()
 
 
 @dataclass

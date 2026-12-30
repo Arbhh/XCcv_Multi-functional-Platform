@@ -11,11 +11,13 @@ from ..io_utils import read_json
 from .base import IMAGE_EXTS, Sample, Shape, image_size
 from .ignore import IGNORE_LABEL
 
+log = logging.getLogger(__name__)
+
 # labelme 中参与本平台任务的形状，其余（line/point 等）忽略
 SUPPORTED_SHAPE_TYPES = {"rectangle", "polygon"}
 
 
-def read_labelme_json(json_path: Path) -> Sample:
+def read_labelme_json(json_path: Path, dataset_dir: Path | None = None) -> Sample:
     """读取单个 labelme json。"""
     data = read_json(json_path)
     shapes = [
@@ -27,7 +29,8 @@ def read_labelme_json(json_path: Path) -> Sample:
         for s in data.get("shapes", [])
         if s.get("shape_type") in SUPPORTED_SHAPE_TYPES and s.get("label")
     ]
-    image_path = _resolve_image(json_path, str(data.get("imagePath", "")))
+    image_path = _resolve_image(
+        json_path, str(data.get("imagePath", "")), dataset_dir)
     width = int(data.get("imageWidth") or 0)
     height = int(data.get("imageHeight") or 0)
     if width <= 0 or height <= 0:
@@ -35,12 +38,30 @@ def read_labelme_json(json_path: Path) -> Sample:
     return Sample(image_path=image_path, width=width, height=height, shapes=shapes)
 
 
-def _resolve_image(json_path: Path, image_path_field: str) -> Path:
-    """labelme 的 imagePath 通常是同目录文件名；缺失时按同名图片猜测。"""
+def _resolve_image(json_path: Path, image_path_field: str,
+                   dataset_dir: Path | None = None) -> Path:
+    """labelme 的 imagePath 通常是同目录文件名；缺失时按同名图片猜测。
+
+    imagePath 须为数据集根目录（未给出时为 json 同目录）内的图片文件——
+    绝对路径 / ../ 越界指向数据集外时忽略该字段并告警，回退同名图片猜测。
+    """
+    json_path = Path(json_path)
+    boundary = Path(dataset_dir) if dataset_dir is not None else json_path.parent
+    root = boundary.resolve()
     if image_path_field:
-        p = json_path.parent / image_path_field
-        if p.exists():
-            return p
+        cand = Path(image_path_field)
+        if not cand.is_absolute():
+            p = json_path.parent / cand
+            try:
+                inside = p.resolve().is_relative_to(root)
+            except (OSError, ValueError):
+                inside = False
+            if inside and p.is_file() and p.suffix.lower() in IMAGE_EXTS:
+                return p
+            if p.exists():
+                log.warning("labelme imagePath 越出数据集或非图片，已忽略: %s", image_path_field)
+        else:
+            log.warning("labelme imagePath 为绝对路径，已忽略: %s", image_path_field)
     for ext in (".jpg", ".png", ".jpeg", ".bmp", ".webp"):
         p = json_path.with_suffix(ext)
         if p.exists():
@@ -52,6 +73,7 @@ def scan_labelme_dataset(dataset_dir: Path) -> tuple[list[Sample], list[str], bo
     """扫描检测/分割数据集（递归含子文件夹），返回 (样本列表, 类别列表, classes.txt是否已存在)。
 
     类别优先读数据集根目录的 classes.txt（每行一个类名）；文件不存在时由全部标注汇总。
+    单个坏标注（损坏 JSON / 非成对坐标等）记日志跳过，不中断整个数据集扫描。
     """
     dataset_dir = Path(dataset_dir)
     samples: list[Sample] = []
@@ -63,7 +85,11 @@ def scan_labelme_dataset(dataset_dir: Path) -> tuple[list[Sample], list[str], bo
             continue  # 跳过隐藏目录
         json_path = img.with_suffix(".json")
         if json_path.exists():
-            sample = read_labelme_json(json_path)
+            try:
+                sample = read_labelme_json(json_path, dataset_dir)
+            except Exception as e:  # noqa: BLE001  坏标注不拖垮整数据集
+                log.warning("跳过无法读取的标注 %s: %s", json_path.name, e)
+                continue
             sample.image_path = img  # 以实际图片文件为准
             samples.append(sample)
 

@@ -13,7 +13,7 @@ LOOSE_EMPTY = {"map_loose": 0.0, "map10": 0.0, "map25": 0.0, "mar_loose": 0.0}
 
 def sane(x: float) -> float:
     # pycocotools 对无有效评估组合返回哨兵值 -1，展示口径统一归零
-    # （G7 收口：公共实现，R-CNN 评估器复用，不再各写一份）
+    # （公共实现：R-CNN 评估器复用，不再各写一份）
     return round(max(0.0, float(x)), 4)
 
 
@@ -25,8 +25,8 @@ def loose_bbox_metrics(coco_gt, dets, per_class: bool = False,
                        coco_dt=None) -> dict:
     """对内存/文件 COCO GT 与检出列表计算宽松口径指标。
 
-    coco_dt：调用方已构造的 loadRes 产物可直接传入（G7 收口：R-CNN
-    评估器同一批 dets 不再二次 loadRes）；缺省行为不变。
+    coco_dt：调用方已构造的 loadRes 产物可直接传入（R-CNN
+    评估器对同一批 dets 复用，不再二次 loadRes）；缺省行为不变。
     空 GT 图集/无检出/无有效评估组合返回全零档（per_class=True 时附空的
     per_class_ap50）；pycocotools 异常向上抛，由调用方决定处置。
     """

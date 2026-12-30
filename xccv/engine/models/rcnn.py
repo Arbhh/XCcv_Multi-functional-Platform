@@ -10,7 +10,6 @@ import cv2
 import numpy as np
 import torch
 import torch.nn.functional as F
-import torchvision
 from pycocotools import mask as maskUtils
 from pycocotools.coco import COCO
 from pycocotools.cocoeval import COCOeval
@@ -26,7 +25,7 @@ from ..dataset.transforms import maybe_apply_ops
 from ..io_utils import imread_unicode
 from ..metrics.detection import detection_confusion_matrix
 from ..metrics.loose import loose_bbox_metrics
-from ..metrics.loose import sane as _sane  # 哨兵归零公共实现（G7 收口）
+from ..metrics.loose import sane as _sane  # 哨兵归零公共实现（loose.sane）
 from .base import BaseModel, Prediction, TrainConfig, TrainReporter, negative_fp_stats
 from .modules import CBAM, replace_convs_with_dcn
 
@@ -344,25 +343,20 @@ def _apply_rcnn_loss_patches(with_dice: bool):
             loss_bce = _RCNN_LOSS_ORIG["maskrcnn_loss"](
                 mask_logits, mask_proposals, gt_masks, gt_labels, gt_matched_idxs)
             # 逐正样本投影 gt 掩码到 28×28，并保持与 mask_logits 行序一致
-            targets, labels_t = [], []
+            targets, labels_list = [], []
+            size = mask_logits.shape[-1]
             for masks_img, labels_img, props_img, idxs_img in zip(
                     gt_masks, gt_labels, mask_proposals, gt_matched_idxs):
-                for pos_i, gt_idx in enumerate(idxs_img.tolist()):
-                    if not (0 <= gt_idx < masks_img.shape[0]):
-                        continue
-                    box = props_img[pos_i]
-                    mask = masks_img[gt_idx]
-                    rois = torch.tensor([0.0] + box.tolist(), dtype=box.dtype,
-                                        device=box.device).unsqueeze(0)
-                    proj = torchvision.ops.roi_align(
-                        mask[None, None].to(dtype=torch.float32), rois,
-                        (mask_logits.shape[-1],) * 2, 1.0, 0, True)[0, 0]
-                    targets.append(proj)
-                    labels_t.append(labels_img[gt_idx])
+                proj, used = project_masks_on_boxes(
+                    masks_img, props_img, idxs_img, size)
+                if not used:
+                    continue
+                targets.append(proj)
+                labels_list.extend(labels_img[gt_idx] for gt_idx in used)
             if not targets:
                 return loss_bce
-            targets_t = torch.stack(targets)
-            labels_t = torch.stack(labels_t)
+            targets_t = torch.cat(targets)
+            labels_t = torch.stack(labels_list)
             rows = torch.arange(targets_t.shape[0], device=targets_t.device)
             probs = torch.sigmoid(mask_logits[rows, labels_t])
             inter = (probs * targets_t).sum(dim=(1, 2))
@@ -386,21 +380,32 @@ def _restore_rcnn_loss_patches():
 
 
 def project_masks_on_boxes(gt_masks, proposals, matched_idxs, discretization_size):
-    """把 gt 掩码按 proposal 框投影到 M×M 网格（与 torchvision 内部逻辑一致）。"""
+    """Project gt masks onto M×M grids aligned with proposals.
+
+    Returns ``(stacked_masks, used_gt_indices)``; out-of-range match indices
+    are skipped (same rows order as proposals).
+    """
     from torchvision.ops import roi_align
 
     if gt_masks.numel() == 0:
-        return torch.zeros((0, discretization_size, discretization_size),
-                           dtype=torch.float32)
-    matched_boxes = torch.index_select(proposals, 0, matched_idxs)
-    out = []
-    for mask, box in zip(gt_masks, matched_boxes):
+        return (torch.zeros((0, discretization_size, discretization_size),
+                            dtype=torch.float32), [])
+    out, used = [], []
+    for pos_i, gt_idx in enumerate(matched_idxs.tolist()):
+        if not (0 <= gt_idx < gt_masks.shape[0]):
+            continue
+        box = proposals[pos_i]
+        mask = gt_masks[gt_idx]
         rois = torch.tensor([0.0] + box.tolist(), dtype=box.dtype,
                             device=box.device).unsqueeze(0)
         out.append(roi_align(mask[None, None].to(dtype=torch.float32), rois,
                              (discretization_size, discretization_size),
                              1.0, 0, True)[0, 0])
-    return torch.stack(out)
+        used.append(gt_idx)
+    if not out:
+        return (torch.zeros((0, discretization_size, discretization_size),
+                            dtype=torch.float32, device=gt_masks.device), [])
+    return torch.stack(out), used
 
 
 def app_paths_fallback() -> str:
@@ -988,6 +993,8 @@ class RCNNModel(BaseModel):
                 nan_steps = 0
                 comp_totals: dict = {}
                 for bi, (imgs, targets) in enumerate(loader, start=1):
+                    if reporter.stop_requested:
+                        break  # 界面请求停止：不再等整轮结束（CPU 长轮次会拖过停止宽限）
                     reporter.on_train_progress(epoch, bi, n_batches)  # 轮内进度上报
                     imgs = [im.to(self.device) for im in imgs]
                     tgts = [{k: v.to(self.device) for k, v in t.items()} for t in targets]
@@ -1011,6 +1018,8 @@ class RCNNModel(BaseModel):
                         sched.step()  # 预热/退火按有效更新步推进（NaN 步不计）
                     for k, v in loss_dict.items():
                         comp_totals[k] = comp_totals.get(k, 0.0) + float(v)
+                if reporter.stop_requested:
+                    break  # 丢弃未完成轮次，按已完成轮次收尾
                 total_nan_steps += nan_steps
                 if nan_steps:
                     log.warning("第 %d 轮共 %d/%d 步损失非有限（已跳过）",
@@ -1078,19 +1087,35 @@ class RCNNModel(BaseModel):
                 best_ckpt["pruned_v2"] = {"scheme": "shape-transplant"}
             torch.save(best_ckpt, best_pt)
 
-            final = self._eval_coco(vloader)
-            final.update(negative_fp_stats(
-                lambda im: self.predict(im, conf=0.25), data.val_samples))
+            stopped = reporter.stop_requested
+            if stopped:
+                # 停止路径不重跑逐图统计（CPU 上可能远超停止宽限）；终值
+                # 沿用最近一次已评估轮次，界面按已停止展示。整训从未评估
+                # 过（首轮评估前即停）时补一次轻量 COCO 评估给出实测终值
+                # ——否则近随机权重按 best 展示且终值全空（旧缺陷）。
+                last_eval = next(
+                    (h for h in reversed(history) if "map50" in h), {})
+                final = {k: v for k, v in last_eval.items() if k != "epoch"}
+                if not final:
+                    final = self._eval_coco(vloader)
+            else:
+                final = self._eval_coco(vloader)
+                final.update(negative_fp_stats(
+                    lambda im: self.predict(im, conf=0.25), data.val_samples))
             if ckpt_patches:
                 _restore_grad_checkpoint(ckpt_patches)  # 保存 net_module 前摘除闭包补丁
             if cfg.industrial_opt:
                 _restore_rcnn_loss_patches()  # 恢复原生损失，避免影响后续基线训练
-            log.info("R-CNN 训练完成: arch=%s 选优口径=%s 最优=%.4f 最终 bbox mAP@50=%.4f 掩码 mAP@50=%s "
-                     "非有限步=%d", self.arch,
-                     "mask" if self.with_masks else "bbox", best if best >= 0 else -1.0,
-                     final["map50"], final.get("mask_map50", "-"), total_nan_steps)
+            if stopped:
+                log.info("R-CNN 训练已停止: arch=%s 已完成轮次=%d 最优=%s",
+                         self.arch, len(history), best if best >= 0 else "-")
+            else:
+                log.info("R-CNN 训练完成: arch=%s 选优口径=%s 最优=%.4f 最终 bbox mAP@50=%.4f 掩码 mAP@50=%s "
+                         "非有限步=%d", self.arch,
+                         "mask" if self.with_masks else "bbox", best if best >= 0 else -1.0,
+                         final["map50"], final.get("mask_map50", "-"), total_nan_steps)
             return {
-                "best_val_map50": best if best >= 0 else final["map50"],
+                "best_val_map50": best if best >= 0 else final.get("map50", 0.0),
                 "final": final,
                 "industrial_opt": cfg.industrial_opt,
                 "rcnn_optimizer": str(getattr(cfg, "rcnn_optimizer", "adamw")),
@@ -1107,7 +1132,8 @@ class RCNNModel(BaseModel):
                 "early_stopped": early_stopped,
                 "neg_train_images": int(getattr(data, "neg_train_count", 0)),
                 "history": history,
-                "confusion_matrix": self._confusion_matrix(data),
+                "confusion_matrix": ([] if stopped
+                                     else self._confusion_matrix(data)),
                 "classes": data.classes,
             }
         finally:
@@ -1170,8 +1196,8 @@ class RCNNModel(BaseModel):
         # 宽松口径：IoU 阈值 {0.10,0.25,0.50} 三档 AP 平均（比 COCO 的
         # [0.50:0.95] 十档平均宽松得多，工业缺陷框匹配更宽容）；
         # COCO 标准口径照常并存。逐类 AP@50 取宽松数组 IoU 0.50 档
-        # （与标准 map50 同口径）；coco_dt 传已构造产物（G7：同一批
-        # dets 不再二次 loadRes）。
+        # （与标准 map50 同口径）；coco_dt 传已构造产物（同一批
+        # dets 复用，不再二次 loadRes）。
         out.update(loose_bbox_metrics(coco_gt, dets, per_class=True,
                                       coco_dt=coco_dt))
         return out

@@ -281,6 +281,9 @@ class OpOnList(VisionNode):
         cls = get_node_class(name)
         if cls is None:
             raise ValueError(f"逐图执行算子：未找到算子「{name}」（请填写算子库中的英文注册名）")
+        if getattr(cls, "HANDLES_LIST", False):
+            raise ValueError(f"逐图执行算子：「{name}」是集合类节点，不能作为逐图执行目标"
+                             "（会递归调用自身）")
         img_slots = [p for p in cls.INPUTS if p.required and p.type == "image"]
         other_required = [p for p in cls.INPUTS if p.required and p.type != "image"]
         if len(img_slots) != 1 or other_required:
@@ -443,7 +446,7 @@ def geometry_box_mask(geo: Geometry, W: int, H: int, want_mask: bool):
         box = [cx - r, cy - r, cx + r, cy + r]
         if want_mask and W and H:
             mask = np.zeros((H, W), np.uint8)
-            cv2.circle(mask, (round(cx), round(cy)), round(r), 1, -1)
+            cv2.circle(mask, (round(cx), round(cy)), round(r), 1, -1)  # type: ignore[call-overload]
     elif geo.kind in ("rotated_rect", "polygon"):
         if geo.kind == "rotated_rect":
             pts = cv2.boxPoints(((d[0], d[1]), (max(d[2], 1.0), max(d[3], 1.0)), d[4]))
@@ -453,7 +456,7 @@ def geometry_box_mask(geo: Geometry, W: int, H: int, want_mask: bool):
                float(pts[:, 0].max()), float(pts[:, 1].max())]
         if want_mask and W and H:
             mask = np.zeros((H, W), np.uint8)
-            cv2.fillPoly(mask, [np.round(pts).astype(np.int32)], 1)
+            cv2.fillPoly(mask, [np.round(pts).astype(np.int32)], 1)  # type: ignore[call-overload]
     else:   # point / line：外接框（至少 2px），无掩码
         pts = d.reshape(-1, 2)
         box = [float(pts[:, 0].min()) - 1, float(pts[:, 1].min()) - 1,

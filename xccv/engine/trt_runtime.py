@@ -170,9 +170,10 @@ class TrtEngine:
     """TensorRT 静态引擎封装：反序列化 + 一次性显存缓冲 + 同步推理。"""
 
     def __init__(self, path):
-        # DLL 搜索路径必须先布置（weights\tensorrt / venv\bin 候选）：TRT
-        # 绑定只查 PATH 与 ..\tensorrt.libs，裸 import 在"DLL 不在系统
-        # PATH"的机器上直接 FileNotFoundError
+        # Runtime library search path must be set up first (TENSORRT_DIR /
+        # weights/tensorrt / venv bin / tensorrt_libs on POSIX): the TRT
+        # binding only searches PATH and bundled libs, so a bare import fails
+        # when the library lives elsewhere.
         _ensure_trt_dll_search_path()
         try:
             import tensorrt as trt
@@ -434,6 +435,10 @@ class TrtRcnnModel(BaseModel):
         heads = self._heads
         images, _ = heads.transform([x.to(self.device)], None)
         proposals, _ = heads.rpn(images, features, None)
+        # conf/iou 与 .pt 侧同口径落到 RoI 头（旧缺陷：iou 形参从未生效，
+        # 引擎路径固定用头构造期的默认 NMS 阈值，与 torch 检测结果不一致）
+        heads.roi_heads.score_thresh = conf
+        heads.roi_heads.nms_thresh = iou
         detections, _ = heads.roi_heads(features, proposals, images.image_sizes, None)
         det = detections[0]
 

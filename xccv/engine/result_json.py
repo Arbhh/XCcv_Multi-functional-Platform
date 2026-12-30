@@ -393,10 +393,14 @@ def batch_summary(results: list, costs_ms: list | None = None) -> dict:
 
 def save_result_json(path, payload: dict) -> None:
     """UTF-8 落盘（ensure_ascii=False，中文类别名直接可读；严格 JSON 禁 NaN）。"""
+    from .io_utils import _atomic_write_text
+
     clean = _sanitize_json(payload)
-    Path(path).write_text(
-        json.dumps(clean, ensure_ascii=False, indent=1, allow_nan=False),
-        encoding="utf-8")
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _atomic_write_text(
+        path,
+        json.dumps(clean, ensure_ascii=False, indent=1, allow_nan=False))
 
 
 # ---- 顶层判定 verdict（只增不改，key 恒存在，无判定 = null）----

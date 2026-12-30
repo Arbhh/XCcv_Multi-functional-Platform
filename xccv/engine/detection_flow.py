@@ -64,7 +64,6 @@ NODE_LIBRARY: list[FlowNode] = [
 ]
 
 _NODE_BY_OP = {n.op: n for n in NODE_LIBRARY}
-_INT_OPS = {"bbox_size", "bbox_area", "mask_area", "count_check"}
 
 
 def new_flow() -> dict:
@@ -100,48 +99,6 @@ def _mask_of(pred: "Prediction", i: int, w: int, h: int) -> np.ndarray | None:
     return np.asarray(m)
 
 
-def _parse_regions(value, w: int, h: int) -> list:
-    """【旧接口，仅矩形】把 region 参数解析成归一化 [x1,y1,x2,y2] 列表。
-
-    运行期判定改用 ``flow.regions``（矩形/圆/多边形三形状，
-    旧串逐位兼容）；本函数保留供外部旧调用方，带形状前缀的条目在此跳过。
-
-    接受两种形态：
-    - 列表 [[x1,y1,x2,y2], ...]（程序内生成，归一化坐标）；
-    - 字符串 "x1,y1,x2,y2;x1,y1,x2,y2"（编辑器文本输入）。
-    坐标 >1 视为像素坐标，按图像尺寸归一化。
-    """
-    out: list = []
-    if isinstance(value, str):
-        entries = [s for s in value.split(";") if s.strip()]
-    elif isinstance(value, (list, tuple)):
-        entries = list(value)
-    else:
-        return out
-    for e in entries:
-        try:
-            if isinstance(e, str):
-                nums = [float(v) for v in e.replace("，", ",").split(",") if v.strip()]
-            elif isinstance(e, (list, tuple)):
-                nums = [float(v) for v in e]
-            else:
-                continue
-            if len(nums) != 4:
-                continue
-            x1, y1, x2, y2 = nums
-            if max(abs(x1), abs(y1), abs(x2), abs(y2)) > 1.0 + 1e-9:
-                x1, x2 = x1 / w, x2 / w
-                y1, y2 = y1 / h, y2 / h
-            if x1 > x2:
-                x1, x2 = x2, x1
-            if y1 > y2:
-                y1, y2 = y2, y1
-            out.append([x1, y1, x2, y2])
-        except (TypeError, ValueError):
-            continue  # 单条区域格式损坏只影响该条，不让整条流程崩溃
-    return out
-
-
 def _in_any_region(cx: float, cy: float, regions, w: int, h: int) -> bool:
     """检出中心点是否落在任一区域（矩形/圆/多边形，见 flow.regions）。"""
     from .flow.regions import any_contains
@@ -171,13 +128,16 @@ def _flt_class(pred, idx, p, keep, classes, *ctx):
 
 
 def _flt_bbox_size(pred, idx, p, keep, *ctx):
+    # 参数统一强转：流程参数可能以字符串落盘，原始比较会整条过滤链抛错
+    w_lo = float(p.get("w_min") or 0)
+    w_hi = float(p.get("w_max") or 0)
+    h_lo = float(p.get("h_min") or 0)
+    h_hi = float(p.get("h_max") or 0)
     for i in idx:
         x1, y1, x2, y2 = pred.boxes[i]
         bw, bh = x2 - x1, y2 - y1
-        if ((p.get("w_min") and bw < p["w_min"]) or
-                (p.get("w_max") and bw > p["w_max"]) or
-                (p.get("h_min") and bh < p["h_min"]) or
-                (p.get("h_max") and bh > p["h_max"])):
+        if ((w_lo and bw < w_lo) or (w_hi and bw > w_hi) or
+                (h_lo and bh < h_lo) or (h_hi and bh > h_hi)):
             keep[i] = False
 
 
@@ -380,7 +340,7 @@ def load_flow(path) -> dict | None:
             and "op" not in nodes[0] and "type" in nodes[0]:
         data = graph_to_chain(data)
     flow = normalize_flow(data)
-    return flow or None
+    return flow if flow.get("nodes") else None
 
 
 def save_flow(path, flow: dict) -> None:

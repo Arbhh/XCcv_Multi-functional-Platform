@@ -33,8 +33,9 @@ def _result_dir(ctx, params) -> Path:
     if out:
         return Path(out)
     flow_dir = ctx.get("flow_dir")
-    base = Path(flow_dir) if flow_dir else Path.cwd()
-    return base / "流程结果"
+    if not flow_dir:
+        raise ValueError("输出目录未配置：请设置 out_dir 参数或 flow_dir 会话键")
+    return Path(flow_dir) / "流程结果"
 
 
 def collect_flow_outputs(ex_results) -> tuple:
@@ -300,6 +301,56 @@ def parse_csv_columns(text) -> list:
     return cols
 
 
+def _csv_lock(path: Path):
+    """CSV 目标文件跨平台建议锁（锁独立锁文件，Windows 下目标文件可原子替换）。"""
+    import hashlib
+    import os
+    import tempfile
+    import time
+    from contextlib import contextmanager
+
+    @contextmanager
+    def _ctx():
+        lock_dir = Path(tempfile.gettempdir()) / "xccv_locks"
+        lock_dir.mkdir(parents=True, exist_ok=True)
+        key = hashlib.sha1(str(Path(path).resolve()).encode("utf-8")).hexdigest()[:24]
+        lock_path = lock_dir / f"{key}.lock"
+        fd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT, 0o666)
+        try:
+            if os.fstat(fd).st_size == 0:
+                os.write(fd, b"\0")
+            if os.name == "nt":
+                import msvcrt
+
+                deadline = time.monotonic() + 30.0
+                while True:
+                    try:
+                        os.lseek(fd, 0, os.SEEK_SET)
+                        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                        break
+                    except OSError:
+                        if time.monotonic() >= deadline:
+                            raise
+                        time.sleep(0.05)
+                try:
+                    yield
+                finally:
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+    return _ctx()
+
+
 @register_node
 class CsvSink(VisionNode):
     """保存表格：检出/测量/判定按行写 CSV（utf-8-sig，Excel 打开中文不乱码）。
@@ -391,23 +442,38 @@ class CsvSink(VisionNode):
             ctx.warn("保存表格：没有可写的数据（未连接输入或无检出），跳过")
             return {}
         mode = "a" if params["append"] else "w"
-        write_header = True
-        if mode == "a" and path.exists() and path.stat().st_size > 0:
-            with open(path, encoding="utf-8-sig", newline="") as f:
-                first = next(csv.reader(f), [])
-            if first == cols:
-                write_header = False
-            else:  # 表头自愈：旧文件备份后重建
-                bak = path.with_name(
-                    f"{path.stem}.bak_{datetime.now():%Y%m%d_%H%M%S}{path.suffix}")
-                path.rename(bak)
-                ctx.warn(f"保存表格：表头与列配置不一致，旧文件已备份为 {bak.name}")
-        with open(path, mode, encoding="utf-8-sig" if write_header else "utf-8",
-                  newline="") as f:
-            w = csv.writer(f)
-            if write_header:
-                w.writerow(cols)
-            for r in rows:
-                w.writerow(["" if r.get(c) is None else r.get(c, "") for c in cols])
+        with _csv_lock(path):
+            write_header = True
+            append_existing = False
+            if mode == "a" and path.exists() and path.stat().st_size > 0:
+                with open(path, encoding="utf-8-sig", newline="") as f:
+                    first = next(csv.reader(f), [])
+                if first == cols:
+                    write_header = False
+                    append_existing = True
+                else:  # 表头自愈：旧文件备份后重建
+                    import shutil
+
+                    bak = path.with_name(
+                        f"{path.stem}.bak_{datetime.now():%Y%m%d_%H%M%S_%f}{path.suffix}")
+                    shutil.copy2(path, bak)
+                    ctx.warn(f"保存表格：表头与列配置不一致，旧文件已备份为 {bak.name}")
+            if append_existing:
+                with open(path, "a", encoding="utf-8", newline="") as f:
+                    w = csv.writer(f)
+                    for r in rows:
+                        w.writerow(["" if r.get(c) is None else r.get(c, "") for c in cols])
+            else:
+                import io as _io
+
+                from ...io_utils import _atomic_write_text
+
+                buf = _io.StringIO()
+                w = csv.writer(buf, lineterminator="\n")
+                if write_header:
+                    w.writerow(cols)
+                for r in rows:
+                    w.writerow(["" if r.get(c) is None else r.get(c, "") for c in cols])
+                _atomic_write_text(path, ("\ufeff" if write_header else "") + buf.getvalue())
         ctx.node_log(0, self.NAME, f"表格已写入 {len(rows)} 行：{path}")
         return {}

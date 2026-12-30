@@ -36,7 +36,7 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-_EMIT_LOCK = threading.Lock()   # CR#4：看门狗线程与主线程共用 stdout——整行原子写出
+_EMIT_LOCK = threading.Lock()   # 看门狗线程与主线程共用 stdout——整行原子写出
 
 
 def _emit(**kw) -> None:
@@ -74,11 +74,11 @@ def _install_memory_guard(limit_mb: int = 0) -> None:
     （低内存工控机下调低阈值）。
     """
     limit_mb = int(os.environ.get("XCCV_PRUNE_MEM_LIMIT_MB")
-                   or limit_mb or 8192)   # CR#5：阈值可配置
+                   or limit_mb or 8192)   # 阈值可配置
     try:
         import psutil
     except ImportError:
-        # CR#5：兜底缺席必须留痕——静默跳过 = 兜底不存在
+        # 兜底缺席必须留痕——静默跳过 = 兜底不存在
         _emit(event="phase", name="watchdog",
               detail="psutil 不可用：内存自保看门狗未启用")
         return
@@ -100,7 +100,7 @@ def _install_memory_guard(limit_mb: int = 0) -> None:
                         "该结构请改用受支持的剪枝路径或关闭相应结构后重试"))
                     _flush_and_exit(3)
             except Exception as e:  # noqa: BLE001
-                # CR#1：瞬时异常（如句柄竞态）容忍重试；连续失败才放弃
+                # 瞬时异常（如句柄竞态）容忍重试；连续失败才放弃
                 # 兜底，且放弃前必须留痕——静默失效 = 兜底不存在
                 fails += 1
                 if fails >= 5:
@@ -170,8 +170,8 @@ def main() -> int:
             result = prune_checkpoint(args.src, args.dst, args.ratio,
                                       progress=progress)
         else:
-            from xccv.engine.models.pruning import pretrain_prune
-            from xccv.training.dataset_stats import collect_stats
+            from .dataset.stats import collect_stats
+            from .models.pruning import pretrain_prune
 
             _emit(event="phase", name="start",
                   detail=f"pre model={args.model_name} ratio={args.ratio:g}")

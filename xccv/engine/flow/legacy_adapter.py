@@ -1,11 +1,11 @@
-"""旧流程体系适配层（）。
+"""旧流程体系适配层。
 
 - sniff_format：流程 JSON 三格式嗅探（链式 / 旧图格式 / 新 IR 图格式）；
 - chain_to_xcv_graph：过滤链 → 新 IR 图（8 个薄委托过滤节点串行）；
 - 8 个过滤节点：run() 内**薄委托** df.apply_flow 的单步语义，零逻辑复制
   （detection_flow.apply_flow 本体不改）；新旧引擎同链输出的 Prediction
   完全一致由等价性测试锁定；
-- apply_flow_safe：apply_flow 的分类安全包装——Q2 修复：分类 Prediction
+- apply_flow_safe：apply_flow 的分类安全包装——分类 Prediction
   （无框、有 probs）不再经过 apply_flow（它只回传 labels/scores/boxes，
   probs 会丢失导致分类流程图无结果输出），原样直通。
 

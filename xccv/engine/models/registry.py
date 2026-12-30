@@ -10,6 +10,7 @@ import logging
 import os
 import tempfile
 import time
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +57,30 @@ def _is_legacy_container(path: Path) -> bool:
     try:
         with open(path, "rb") as f:
             return f.read(len(_LEGACY_MAGIC)) == _LEGACY_MAGIC
+    except OSError:
+        return False
+
+
+def _looks_like_torch_pickle(path: Path) -> bool:
+    """torch/ultralytics 权重容器识别（YOLO 回退路径的放行闸门）。
+
+    PyTorch ≥1.6 权重为 zip 容器（含 data.pkl/model.pkl 记录）；旧版为
+    pickle 流（0x80 协议魔数开头）。只有确为 torch pickle 容器的文件才
+    允许走 weights_only=False 的 YOLO 重试，其余（损坏包/任意数据改名/
+    其他格式）一律拒绝——被安全加载器拒绝的文件不得再进完整反序列化。
+    """
+    try:
+        with zipfile.ZipFile(path) as zf:
+            return any(n.endswith(".pkl") for n in zf.namelist())
+    except zipfile.BadZipFile:
+        pass
+    except OSError:
+        return False
+    except Exception:  # noqa: BLE001 — 非常规容器按拒绝处理
+        return False
+    try:
+        with open(path, "rb") as f:
+            return f.read(1) == b"\x80"
     except OSError:
         return False
 
@@ -116,7 +141,7 @@ def load_model(weights_path: Path | str, device: str = "auto") -> BaseModel:
         from ..onnx_runtime import load_onnx_model
 
         return load_onnx_model(path, device=device)
-    if path.suffix == ENGINE_SUFFIX and not torch.cuda.is_available():
+    if path.suffix.lower() == ENGINE_SUFFIX and not torch.cuda.is_available():
         # TensorRT 引擎必须有 CUDA 设备；装了 tensorrt 但无 GPU 时
         # trt.Runtime 构造会以 pybind11 TypeError 失败，先验设备再加载。
         from ..trt_runtime import _TRT_UNAVAILABLE_MSG, TrtUnavailableError
@@ -133,7 +158,7 @@ def load_model(weights_path: Path | str, device: str = "auto") -> BaseModel:
     # TensorRT 导出引擎：元数据/检测头权重内嵌容器（XCVE 元数据头），按 kind
     # 路由；YOLO 引擎经临时文件由 ultralytics 原生加载；无元数据的引擎按
     # YOLO 处理
-    if path.suffix == ENGINE_SUFFIX:
+    if path.suffix.lower() == ENGINE_SUFFIX:
         from ..model_export import unpack_engine_blob
         from ..trt_runtime import (
             TrtComputeMismatchError,
@@ -192,7 +217,7 @@ def load_model(weights_path: Path | str, device: str = "auto") -> BaseModel:
 
     # OpenVINO 导出 IR 容器：按 kind 路由（与 .engine 分支同构）；
     # 加载只需 openvino 运行库，CPU 即可用（无 GPU 先验拦截）。
-    if path.suffix == OVIR_SUFFIX:
+    if path.suffix.lower() == OVIR_SUFFIX:
         from ..model_export import unpack_engine_blob, yolo_ovir_metadata_fallback
         from ..ov_runtime import _OV_UNAVAILABLE_MSG, OvUnavailableError
 
@@ -262,8 +287,15 @@ def load_model(weights_path: Path | str, device: str = "auto") -> BaseModel:
         ckpt = load_ckpt(path)
     except Exception as e:
         # 自有格式被拒（旧剪枝产物/来源不明）或非自有格式（ultralytics 上游
-        # ckpt 含整网对象）——统一转入 YOLO 重试；YOLO 也失败时合并给出
-        # 含安全指引的错误
+        # ckpt 含整网对象）。仅当文件确为 torch pickle 容器（ultralytics
+        # 权重形态）才允许转 YOLO 重试——该路径 weights_only=False 完整
+        # 反序列化，其余文件（损坏包/改名数据/未知格式）一律拒绝并给出
+        # 安全指引，不得因任何加载异常就回落反序列化（旧缺陷）。
+        if not _looks_like_torch_pickle(path):
+            raise ValueError(
+                f"权重文件无法加载（安全加载拒绝，且文件不是 torch 权重容器）：{path}\n"
+                "平台仅支持平台训练产物（best.pt 等）与官方预训练权重；"
+                "外部来源权重请先核实来源可信，或转换为受支持的格式。") from e
         log.warning("权重文件安全加载失败，按 ultralytics YOLO 权重重试", exc_info=True)
         ckpt = None
         _safe_load_error = e

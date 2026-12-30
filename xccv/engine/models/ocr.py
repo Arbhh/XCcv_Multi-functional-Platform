@@ -173,22 +173,27 @@ class OcrModel(BaseModel):
         rng = np.random.default_rng(cfg.seed)
         started = datetime.now()
         cache: dict = {}
+        truncated_targets = 0
 
         def _line_img(path, points):
             key = (str(path), tuple(tuple(p) for p in points))
             if key not in cache:
                 img = imread_unicode(path)
-                cache.clear() if len(cache) > 64 else None
+                if len(cache) >= 64:
+                    cache.clear()
                 cache[key] = (img if img is not None
                               else np.zeros((_LINE_H, _LINE_W, 3), np.uint8))
             img = cache[key]
             return _crop_line(img, list(points))
 
         n = len(train_lines)
+        exact, cer, char_acc = 0.0, 0.0, 0.0
         for epoch in range(1, max(1, cfg.epochs) + 1):
             order = rng.permutation(n)
             total_loss, n_batches = 0.0, 0
             for bi, i in enumerate(order, start=1):
+                if reporter is not None and reporter.stop_requested:
+                    break  # 界面请求停止：不再等整轮结束（CPU 长轮次会拖过停止宽限）
                 path, points, target = train_lines[int(i)]
                 x = _to_tensor(_line_img(path, points)).unsqueeze(0).to(self.device)
                 logits = net(x)                          # (T,1,C)
@@ -197,6 +202,7 @@ class OcrModel(BaseModel):
                 if t_len > in_len:                       # 行太短放不下目标：截断目标
                     target = target[:in_len]
                     t_len = in_len
+                    truncated_targets += 1
                 t = torch.tensor([target], dtype=torch.long)             # (1,L)
                 loss = self._ctc(logits, t, torch.full((1,), in_len, dtype=torch.long),
                                  torch.full((1,), t_len, dtype=torch.long))
@@ -207,6 +213,8 @@ class OcrModel(BaseModel):
                 n_batches += 1
                 if reporter is not None:
                     reporter.on_train_progress(epoch, bi, n)
+            if reporter is not None and reporter.stop_requested:
+                break  # 丢弃未完成轮次，沿用上次评估值收尾
             exact, cer, char_acc = self._eval_lines(
                 [(p, pt, self._encode(t)) for t, p, pt in val_texts]
                 or [(p, pt, tg) for p, pt, tg in train_lines[:min(32, n)]])
@@ -222,14 +230,15 @@ class OcrModel(BaseModel):
                 self._best_state = {k: v.detach().cpu().clone()
                                     for k, v in net.state_dict().items()}
             sched.step()
-            if reporter is not None and reporter.stop_requested:
-                break
         if getattr(self, "_best_state", None) is not None:
             net.load_state_dict(self._best_state)
 
         # 收尾：最优权重评估值 + 权重落盘（明文 best.pt）
         best_pt = Path(cfg.output_dir) / "best.pt"
         torch.save(self._ckpt(), best_pt)
+        if truncated_targets:
+            log.warning("%d OCR training targets truncated to fit input length",
+                        truncated_targets)
         metrics = {
             "final_val_top1": round(best_exact, 4) if best_exact >= 0 else None,
             "best_val_top1": round(best_exact, 4) if best_exact >= 0 else None,
@@ -238,11 +247,11 @@ class OcrModel(BaseModel):
             "charset": "".join(self.charset),
             "classes": self._text_class,
             "history": history,
+            "truncated_targets": truncated_targets,
             "start_time": started.strftime("%Y-%m-%d %H:%M:%S"),
             "end_time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "status": "completed",
         }
-        reporter.on_finish(True)
         return metrics
 
     def _eval_lines(self, lines: list) -> tuple:

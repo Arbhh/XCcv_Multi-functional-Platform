@@ -142,9 +142,9 @@ class AnomalyModel(BaseModel):
                  use_pretrained: bool = True):
         super().__init__(num_classes, device)
         self.task = TaskType.ANOMALY
-        # 图像分 = OK 分布标定 z（无上界），conf→z=1/conf−1
+        # 图像分 = OK 分布标定 z（可为负、无上下界），conf→z=1/conf−1
         self.score_semantics = {
-            "key": "z", "name": "图像分数", "range": [0.0, None],
+            "key": "z", "name": "图像分数", "range": [None, None],
             "higher": "分数越高越异常（OK 分布 z 标定）",
         }
         self.image_size = self.default_image_size
@@ -184,13 +184,18 @@ class AnomalyModel(BaseModel):
         flat = feats.reshape(c, -1).t()                       # (h*w, C) fp32
         if self.memory is None:
             raise RuntimeError("异常检测模型未训练（记忆库为空）")
-        mem = self.memory.to(flat.device)                     # (M, C) fp16
-        # 分块最近邻（防大图 × 大库一次性 cdist 爆显存）
+        mem_f = self.memory.to(flat.device).float()           # (M, C) 提升一次
+        # 双向分块最近邻：查询块 × 库块逐对求 running min，峰值矩阵恒为
+        # chunk×chunk（防大图 × 大库 cdist 一次性爆显存）
         chunk = max(1, 4096)
         mins = []
         for i in range(0, flat.shape[0], chunk):
-            d = torch.cdist(flat[i:i + chunk].float(), mem.float())
-            mins.append(d.min(dim=1).values)
+            q = flat[i:i + chunk].float()
+            best = None
+            for j in range(0, mem_f.shape[0], chunk):
+                m = torch.cdist(q, mem_f[j:j + chunk]).min(dim=1).values
+                best = m if best is None else torch.minimum(best, m)
+            mins.append(best)
         dist = torch.cat(mins).reshape(h, w)
         k = max(1, round(h * w * _TOPK_RATIO))
         img_score = float(dist.flatten().topk(k).values.mean())
@@ -226,25 +231,34 @@ class AnomalyModel(BaseModel):
         started = datetime.now()
         rng = np.random.default_rng(cfg.seed)
 
-        # 1) 抽取 OK patch（随机留出 _CALIB_RATIO 做标定，不入库）
+        # 1) 按图留出标定图：整张 OK 图不入记忆库，专供标定。同图 patch
+        # 相邻网格感受野高度重叠，旧「图内随机切 patch」的标定距离偏乐观，
+        # 推理 z 阈值整体失准——标定集与库必须按图隔离。
         patches: list = []
         calib: list = []
         n_img = len(pool)
-        for i, s in enumerate(pool, start=1):
+        n_cal_img = max(1, round(n_img * _CALIB_RATIO)) if n_img >= 2 else 0
+        n_cal_img = min(n_cal_img, n_img - 1)   # 至少留 1 张建库
+        order = rng.permutation(n_img)
+        calib_pos = set(order[:n_cal_img].tolist())
+        bank_imgs = [pool[i] for i in range(n_img) if i not in calib_pos]
+        calib_imgs = [pool[i] for i in sorted(calib_pos)]
+        for i, s in enumerate(bank_imgs, start=1):
             img = imread_unicode(s.image_path)
             if img is None:
                 continue
             feats = self.tap.extract(self._prepare(img))[0]     # (C,h,w)
-            vec = feats.reshape(feats.shape[0], -1).t()         # (h*w, C)
-            n = vec.shape[0]
-            keep = max(1, int(n * (1.0 - _CALIB_RATIO)))
-            idx = rng.permutation(n)
-            patches.append(vec[idx[:keep]])
-            calib.append(vec[idx[keep:]])
+            patches.append(feats.reshape(feats.shape[0], -1).t())   # (h*w, C)
             if reporter is not None:
-                reporter.on_train_progress(1, i, n_img)
+                reporter.on_train_progress(1, i, len(bank_imgs))
             if i % 50 == 0:
-                log.info("异常检测特征抽取 %d/%d", i, n_img)
+                log.info("异常检测特征抽取 %d/%d", i, len(bank_imgs))
+        for s in calib_imgs:   # 标定图全量 patch 不入库
+            img = imread_unicode(s.image_path)
+            if img is None:
+                continue
+            feats = self.tap.extract(self._prepare(img))[0]
+            calib.append(feats.reshape(feats.shape[0], -1).t())
         if not patches:
             raise ValueError("OK 图特征抽取失败（图片全部无法读取）")
         all_p = torch.cat(patches)
@@ -252,9 +266,9 @@ class AnomalyModel(BaseModel):
             sel = rng.choice(all_p.shape[0], _MEMORY_CAP, replace=False)
             all_p = all_p[sel]
         self.memory = all_p.cpu().to(torch.float16)
-        log.info("记忆库构建完成: %d patch（%s 维，留出标定 %.0f%%）",
+        log.info("记忆库构建完成: %d patch（%s 维，按图留出 %d/%d 张标定）",
                  self.memory.shape[0], self.memory.shape[1],
-                 _CALIB_RATIO * 100)
+                 len(calib_imgs), n_img)
 
         # 2) 留出 OK patch 距离标定（mu/sigma）
         calib_d = self._calib_dists(torch.cat(calib)) if calib else None
@@ -263,10 +277,12 @@ class AnomalyModel(BaseModel):
             self.dist_sigma = max(float(np.std(calib_d)), 1e-6)
         else:
             self.dist_mu, self.dist_sigma = 0.0, 1.0
-        # 图像级分数标定：留出 OK 图的 topk 均值分布
+        # 图像级分数标定：优先用留出图（未见图）的 topk 均值分布；留出图
+        # 少于 5 张不足以估计分布时回退入库图近似（小样本数据集保底）
         ok_scores = []
-        _n_cal = min(len(pool), 200)
-        for _ci, s in enumerate(pool[:_n_cal], start=1):
+        score_pool = calib_imgs if len(calib_imgs) >= 5 else bank_imgs
+        _n_cal = min(len(score_pool), 200)
+        for _ci, s in enumerate(score_pool[:_n_cal], start=1):
             img = imread_unicode(s.image_path)
             if img is None:
                 continue
@@ -323,17 +339,20 @@ class AnomalyModel(BaseModel):
         metrics["end_time"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         metrics["status"] = "completed"
         reporter.on_epoch(1, {"auroc": auroc})
-        reporter.on_finish(True)
         return metrics
 
     def _calib_dists(self, calib: torch.Tensor, chunk: int = 8192) -> np.ndarray:
         if self.memory is None:
             raise RuntimeError("异常检测模型未训练（记忆库为空）")
-        mem = self.memory.to(calib.device)
+        mem_f = self.memory.to(calib.device).float()
         out = []
         for i in range(0, calib.shape[0], chunk):
-            d = torch.cdist(calib[i:i + chunk].float(), mem.float())
-            out.append(d.min(dim=1).values.cpu().numpy())
+            q = calib[i:i + chunk].float()
+            best = None
+            for j in range(0, mem_f.shape[0], chunk):
+                m = torch.cdist(q, mem_f[j:j + chunk]).min(dim=1).values
+                best = m if best is None else torch.minimum(best, m)
+            out.append(best.cpu().numpy())
         return np.concatenate(out) if out else np.array([])
 
     # ---- 推理 ----

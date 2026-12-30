@@ -230,7 +230,7 @@ def load_state_dict_compat(net: nn.Module, state_dict: dict) -> list[str]:
 class FocalLoss(nn.Module):
     """多分类 Focal Loss（γ=2；α 可为类别权重张量，应对类别不均衡）。
 
-    计算顺序契约（2026-12-02 缺陷修复）：先按**无权** CE 求 p_t 与调制因子
+    计算顺序契约：先按**无权** CE 求 p_t 与调制因子
     (1-p_t)^γ，类权重只作最后的外乘——旧实现把权重塞进 nll_loss，使
     p_t = p^(w_c)、调制因子退化为 (1-p^(w_c))^γ：高权重类的高置信像素几乎
     不降权，focal 在启用类别权重时退化为加权 CE（难易样本边界被权重扭曲）。
@@ -249,81 +249,6 @@ class FocalLoss(nn.Module):
         if self.class_weights is not None:
             focal = focal * self.class_weights[targets]          # 类权重后乘
         return focal.mean()
-
-
-class VarifocalBCE(nn.Module):
-    """与 ultralytics BCEWithLogitsLoss 同签名的 Varifocal 逐元素损失。
-
-    正样本以 gt_score（IoU 感知质量）加权，负样本以 α·p^γ 降权。
-    用于替换 v8DetectionLoss.bce，外层 .sum()/target_scores_sum 逻辑不变。
-    """
-
-    def __init__(self, gamma: float = 2.0, alpha: float = 0.75):
-        super().__init__()
-        self.gamma = gamma
-        self.alpha = alpha
-        self.bce = nn.BCEWithLogitsLoss(reduction="none")
-
-    def forward(self, pred_scores, target_scores):
-        target = target_scores.to(pred_scores.dtype)
-        label = (target > 0).to(pred_scores.dtype)
-        weight = label * target + (1 - label) * self.alpha * pred_scores.detach().sigmoid().pow(self.gamma)
-        return self.bce(pred_scores, target) * weight
-
-
-# ============================================================
-# 损失：Focaler-WIoU v3（简化实现）边界框损失（YOLO 用）
-# ============================================================
-class FocalerWIoUBboxLoss(nn.Module):
-    """复刻 ultralytics BboxLoss 接口；IoU 项替换为 Focaler-WIoU v3（简化实现）。
-
-    L = (1 − IoU) · R_WIoU · r_v3 · weight
-      R_WIoU = exp(中心距离项)（W/H 与梯度解耦）
-      r_v3   = β/(δ·α^(β−δ)) 单调聚焦系数（α=1.9, δ=3.0）
-    DFL 项与原生实现一致。
-    """
-
-    def __init__(self, reg_max: int = 16, alpha: float = 1.9, delta: float = 3.0):
-        super().__init__()
-        from ultralytics.utils.loss import DFLoss
-        from ultralytics.utils.metrics import bbox_iou
-        from ultralytics.utils.tal import bbox2dist
-
-        self.dfl_loss = DFLoss(reg_max) if reg_max > 1 else None
-        self.alpha = alpha
-        self.delta = delta
-        self._bbox_iou = bbox_iou
-        self._bbox2dist = bbox2dist
-
-    def forward(self, pred_dist, pred_bboxes, anchor_points, target_bboxes,
-                target_scores, target_scores_sum, fg_mask, imgsz, stride):
-        weight = target_scores.sum(-1)[fg_mask].unsqueeze(-1)
-        pb = pred_bboxes[fg_mask]    # (K, 4) 前景预测框
-        tb = target_bboxes[fg_mask]  # (K, 4) 前景目标框
-        iou = self._bbox_iou(pb, tb, xywh=False, CIoU=False)
-
-        gt_w = (tb[:, 2] - tb[:, 0]).clamp(min=1)
-        gt_h = (tb[:, 3] - tb[:, 1]).clamp(min=1)
-        cx_p = (pb[:, 0] + pb[:, 2]) / 2
-        cy_p = (pb[:, 1] + pb[:, 3]) / 2
-        cx_g = (tb[:, 0] + tb[:, 2]) / 2
-        cy_g = (tb[:, 1] + tb[:, 3]) / 2
-        wdist = ((cx_p - cx_g) ** 2 + (cy_p - cy_g) ** 2) / ((gt_w ** 2 + gt_h ** 2) * 2 + 1e-7)
-        r_wiou = torch.exp(wdist.detach())                       # 距离项与梯度解耦
-
-        iou_loss = (1 - iou).detach()
-        beta = (iou_loss / iou_loss.mean().clamp(min=1e-7)).clamp(max=5)
-        r_v3 = (beta / (self.delta * self.alpha ** (beta - self.delta))).clamp(0.5, 2.8)
-
-        loss_iou = ((1 - iou) * r_wiou * r_v3 * weight).sum() / target_scores_sum
-
-        if self.dfl_loss:
-            target_ltrb = self._bbox2dist(anchor_points, target_bboxes, self.dfl_loss.reg_max - 1)
-            loss_dfl = (self.dfl_loss(pred_dist[fg_mask].view(-1, self.dfl_loss.reg_max),
-                                      target_ltrb[fg_mask]) * weight).sum() / target_scores_sum
-        else:
-            loss_dfl = torch.tensor(0.0, device=pred_bboxes.device)
-        return loss_iou, loss_dfl
 
 
 class NWDCIoUBboxLoss(nn.Module):

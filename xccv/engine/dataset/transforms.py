@@ -183,7 +183,12 @@ def gaussian_noise(image: np.ndarray, shapes: list[Shape], sigma: float = 3, rng
     sigma = abs(float(sigma))
     if sigma <= 0:
         return image, shapes
-    noise = np.random.normal(0.0, sigma, image.shape)
+    rng = rng or random
+    if hasattr(rng, "standard_normal"):
+        noise = rng.standard_normal(image.shape) * sigma
+    else:
+        seed = rng.randrange(1 << 32) if hasattr(rng, "randrange") else 0
+        noise = np.random.default_rng(seed).normal(0.0, sigma, image.shape)
     out = np.clip(image.astype(np.float32) + noise, 0, 255).astype(np.uint8)
     return out, shapes
 
@@ -226,7 +231,11 @@ AUGMENT_OPS: dict[str, tuple] = {
 def apply_ops(image: np.ndarray, shapes: list[Shape], ops: dict, rng=None):
     """按给定策略依次应用增强。ops 形如 {"random_brightness": {"max_delta": 40}, ...}。"""
     for name, params in ops.items():
-        fn, defaults = AUGMENT_OPS[name]
+        entry = AUGMENT_OPS.get(name)
+        if entry is None:
+            raise ValueError(
+                f"未知增强算子：{name}（可选：{', '.join(AUGMENT_OPS)}）")
+        fn, defaults = entry
         image, shapes = fn(image, shapes, **{**defaults, **(params or {})}, rng=rng)
     return image, shapes
 
@@ -271,10 +280,14 @@ def preview_apply_ops(image: np.ndarray, ops: dict, probs: dict | None = None,
     out = image
     applied: list[str] = []
     for name, params in (ops or {}).items():
+        entry = AUGMENT_OPS.get(name)
+        if entry is None:
+            raise ValueError(
+                f"未知增强算子：{name}（可选：{', '.join(AUGMENT_OPS)}）")
         if name not in always and rng.random() >= float(
                 probs.get(name, AUGMENT_PROB)):
             continue
-        fn, defaults = AUGMENT_OPS[name]
+        fn, defaults = entry
         out, _shapes = fn(out, [], **{**defaults, **(params or {})}, rng=rng)
         applied.append(name)
     return out, applied

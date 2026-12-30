@@ -452,6 +452,8 @@ class RelabelMap(VisionNode):
         boxes = [] if det.boxes is None else list(det.boxes)
         scores = [] if det.scores is None else list(det.scores)
         masks = getattr(det, "masks", None)
+        limit = min(len(labels), len(boxes), len(scores))
+        labels, boxes, scores = labels[:limit], boxes[:limit], scores[:limit]
         keep_idx, new_labels, originals = [], [], []
         for i, lid in enumerate(labels):
             name = name_of(int(lid))
@@ -468,8 +470,8 @@ class RelabelMap(VisionNode):
         probs = getattr(det, "probs", None)
         pred = Prediction(
             labels=new_labels,
-            scores=[float(scores[i]) for i in keep_idx if i < len(scores)],
-            boxes=[[float(v) for v in boxes[i]] for i in keep_idx if i < len(boxes)],
+            scores=[float(scores[i]) for i in keep_idx],
+            boxes=[[float(v) for v in boxes[i]] for i in keep_idx],
             masks=None if masks is None else [masks[i] for i in keep_idx if i < len(masks)],
             probs=None if probs is None else list(probs),
             texts=None if texts is None else [texts[i] for i in keep_idx if i < len(texts)])
@@ -504,14 +506,16 @@ def _subset(det, idx) -> "object":
     masks = getattr(det, "masks", None)
     probs = getattr(det, "probs", None)
     texts = getattr(det, "texts", None)
-    return Prediction(labels=[int(labels[i]) for i in idx],
-                      scores=[float(scores[i]) for i in idx],
-                      boxes=[[float(v) for v in boxes[i]] for i in idx],
+    n = min(len(labels), len(boxes), len(scores))
+    ids = [i for i in idx if 0 <= i < n]
+    return Prediction(labels=[int(labels[i]) for i in ids],
+                      scores=[float(scores[i]) for i in ids],
+                      boxes=[[float(v) for v in boxes[i]] for i in ids],
                       masks=None if masks is None else
-                      [masks[i] for i in idx if i < len(masks)],
+                      [masks[i] for i in ids if i < len(masks)],
                       probs=None if probs is None else list(probs),
                       texts=None if texts is None else
-                      [texts[i] for i in idx if i < len(texts)])
+                      [texts[i] for i in ids if i < len(texts)])
 
 
 def _box_iou(a, b) -> float:
@@ -560,8 +564,12 @@ class FilterOverlap(VisionNode):
         order = sorted(range(len(boxes)), key=lambda i: -key[i] if i < len(key) else 0.0)
         thr = float(params["iou"])
         kept: list = []
+
+        def _label(i: int) -> int:
+            return labels[i] if i < len(labels) else -1
+
         for i in order:
-            if all(not (params["class_agnostic"] or labels[i] == labels[j])
+            if all(not (params["class_agnostic"] or _label(i) == _label(j))
                    or _box_iou(boxes[i], boxes[j]) <= thr for j in kept):
                 kept.append(i)
         kept.sort()

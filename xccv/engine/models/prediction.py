@@ -16,7 +16,7 @@ class Prediction:
 
     分类任务填 labels/scores/probs；检测任务填 boxes/scores/labels；
     分割任务再填 masks（与 boxes 一一对应的布尔掩码）。
-    OCR 任务（A2，V0.7）填 boxes/scores + texts（与 boxes 一一对应的
+    OCR 任务（V0.7 起）填 boxes/scores + texts（与 boxes 一一对应的
     识别文本；additive 契约，统一 JSON detections 同名透出）。
     """
 

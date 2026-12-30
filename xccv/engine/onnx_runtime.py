@@ -453,9 +453,14 @@ class OnnxDetectionModel:
         n_cls = self.num_classes
         if fmt == "yolov8":
             expected = 4 + n_cls
-            if arr.shape[0] == expected and arr.shape[1] != expected:
+            a0, a1 = arr.shape
+            if a1 == expected and a0 != expected:
+                pass                        # 已是 (N, 4+nc)
+            elif a0 == expected:
+                # (4+nc, N)；两维相等（N == 4+nc）时 ultralytics 实际输出为
+                # (4+nc, N) 通道优先，同样转置
                 arr = arr.T
-            elif arr.shape[1] != expected:
+            else:
                 raise ValueError(
                     f"yolov8 输出形状 {raw.shape} 与类别数 {n_cls} 不匹配"
                     f"（应为 [1, {expected}, N] 或 [1, N, {expected}]）")
@@ -468,9 +473,12 @@ class OnnxDetectionModel:
             return boxes, scores, labels.astype(int)
         if fmt == "yolov5":
             expected = 5 + n_cls
-            if arr.shape[0] == expected and arr.shape[1] != expected:
+            a0, a1 = arr.shape
+            if a1 == expected and a0 != expected:
+                pass                        # 已是 (N, 5+nc)
+            elif a0 == expected:
                 arr = arr.T
-            elif arr.shape[1] != expected:
+            else:
                 raise ValueError(
                     f"yolov5 输出形状 {raw.shape} 与类别数 {n_cls} 不匹配"
                     f"（应为 [1, {expected}, N] 或 [1, N, {expected}]）")
@@ -493,8 +501,10 @@ class OnnxDetectionModel:
         labels = np.rint(arr[:, 5]).astype(int)
         return boxes, scores, labels
 
-    def predict(self, image_bgr: np.ndarray, conf: float = 0.25,
-                iou: float = 0.20) -> Prediction:
+    def predict(self, image_bgr: np.ndarray, conf: float | None = None,
+                iou: float | None = None) -> Prediction:
+        # conf/iou 缺省为 None → 取插件清单值；非 None 默认（0.25/0.20）会
+        # 永久绕过清单与运行时覆盖（旧缺陷）
         if self._session is None:
             raise RuntimeError("ONNX 模型尚未加载")
         h0, w0 = image_bgr.shape[:2]

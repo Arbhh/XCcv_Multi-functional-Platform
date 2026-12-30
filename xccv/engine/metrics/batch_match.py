@@ -364,6 +364,21 @@ def collect_match_stats(results: list, iou_thr: float = 0.5, task=None,
     for r in results:
         path = Path(str(r.get("path") or r.get("file") or ""))
         dets = r.get("detections") or []
+        invalid_dets = 0
+        valid_dets = []
+        for d in dets:
+            bbox = d.get("bbox") if isinstance(d, dict) else None
+            try:
+                len_ok = bbox is not None and len(bbox) == 4
+            except TypeError:
+                len_ok = False
+            if not len_ok:
+                invalid_dets += 1
+                continue
+            valid_dets.append(d)
+        if invalid_dets:
+            log.warning("检出结果缺少合法 bbox，已跳过 %d 条：%s", invalid_dets, path)
+        dets = valid_dets
         json_path = path.with_suffix(".json")
         # GT JSON 不可读≠已审无缺陷——从统计排除并单列（此前按空 GT
         # 评估，检出全记 OK 误检）

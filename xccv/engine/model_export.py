@@ -84,9 +84,12 @@ def unpack_engine_blob(payload: bytes) -> tuple[dict | None, bytes, bytes]:
     try:
         meta = json.loads(payload[off:off + n_meta].decode("utf-8"))
     except Exception:
-        log.warning("引擎容器元数据解析失败（按无头引擎处理）", exc_info=True)
+        log.warning("引擎容器元数据解析失败（跳过元数据头按无头引擎处理）",
+                    exc_info=True)
     if not isinstance(meta, dict) or "kind" not in meta:
-        return None, payload, b""
+        # 元数据损坏/缺字段时仍须跳过完整的 XCVE 头，否则引擎段会把
+        # 12 字节头一起交给运行时导致误报"引擎损坏"
+        return None, payload[off + n_meta + n_extra:], b""
     off += n_meta
     extra = payload[off:off + n_extra]
     return meta, payload[off + n_extra:], extra
@@ -95,14 +98,15 @@ _TRT_DLL_READY = False
 
 
 def _ensure_trt_dll_search_path() -> None:
-    """把 TensorRT 运行库目录加入 DLL 搜索路径（Windows 绑定加载必需）。
+    """Put the TensorRT runtime library directory on the loader search path.
 
-    依次尝试：环境变量 TENSORRT_DIR → 运行根 weights\\tensorrt → python
-    环境 bin\\（sys.prefix）。只扩充本进程的搜索路径，不修改外部目录。
+    Windows: TENSORRT_DIR -> <weights>/tensorrt -> <venv>/bin (nvinfer_10.dll).
+    POSIX: TENSORRT_DIR -> <weights>/tensorrt -> <venv>/bin -> the tensorrt_libs
+    package directory (libnvinfer.so, preloaded with ctypes). Only this
+    process's search path is extended; nothing outside is modified.
     """
     global _TRT_DLL_READY
-    if _TRT_DLL_READY or not sys.platform.startswith("win"):
-        _TRT_DLL_READY = True
+    if _TRT_DLL_READY:
         return
     candidates = []
     env_dir = os.environ.get("TENSORRT_DIR")
@@ -115,13 +119,42 @@ def _ensure_trt_dll_search_path() -> None:
     except Exception:  # noqa: BLE001  探测面：无 weights 目录等常态
         log.debug("TensorRT 候选目录探测失败")
     candidates.append(Path(sys.prefix) / "bin")
-    for d in candidates:
-        if (d / "nvinfer_10.dll").is_file():
-            os.environ["PATH"] = f"{d}{os.pathsep}{os.environ.get('PATH', '')}"
+    is_windows = sys.platform.startswith("win")
+    if is_windows:
+        for d in candidates:
+            if (d / "nvinfer_10.dll").is_file():
+                os.environ["PATH"] = f"{d}{os.pathsep}{os.environ.get('PATH', '')}"
+                try:
+                    os.add_dll_directory(str(d))
+                except Exception:  # noqa: BLE001  老 OS 不支持 add_dll_directory
+                    log.debug("TensorRT 运行库目录注册失败")
+                log.info("TensorRT 运行库目录: %s", d)
+                break
+    else:
+        # TensorRT pip wheels ship libnvinfer.so inside the tensorrt_libs package.
+        try:
+            import importlib.util
+
+            spec = importlib.util.find_spec("tensorrt_libs")
+            if spec and spec.submodule_search_locations:
+                candidates.extend(Path(p) for p in spec.submodule_search_locations)
+        except Exception:  # noqa: BLE001  tensorrt_libs 未安装属常态
+            log.debug("tensorrt_libs 探测失败")
+        for d in candidates:
+            if not d.is_dir():
+                continue
+            libs = sorted(d.glob("libnvinfer.so*"))
+            if not libs:
+                continue
+            os.environ["LD_LIBRARY_PATH"] = (
+                f"{d}{os.pathsep}{os.environ.get('LD_LIBRARY_PATH', '')}")
             try:
-                os.add_dll_directory(str(d))
-            except Exception:  # noqa: BLE001  老 OS 不支持 add_dll_directory
-                log.debug("TensorRT 运行库目录注册失败")
+                import ctypes
+
+                ctypes.CDLL(str(libs[0]), mode=ctypes.RTLD_GLOBAL)
+            except OSError:
+                log.debug("TensorRT 运行库预加载失败: %s", libs[0])
+                continue
             log.info("TensorRT 运行库目录: %s", d)
             break
     _TRT_DLL_READY = True
@@ -141,10 +174,12 @@ def tensorrt_available() -> bool:
 
 def _require_tensorrt():
     if not tensorrt_available():
+        lib_hint = ("nvinfer_10.dll" if sys.platform.startswith("win")
+                    else "libnvinfer.so")
         raise RuntimeError(
             "未检测到 TensorRT 运行库。请在当前环境安装与 CUDA 版本匹配的"
             " TensorRT（pip install tensorrt），或设置 TENSORRT_DIR 指向含"
-            f" nvinfer_10.dll 的目录（当前环境：{sys.executable}）")
+            f" {lib_hint} 的目录（当前环境：{sys.executable}）")
 
 
 def _resolve_gpu_device(device: str) -> str:
