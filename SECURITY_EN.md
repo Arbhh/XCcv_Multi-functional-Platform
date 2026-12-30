@@ -4,9 +4,9 @@
 
 | Version | Support Status |
 |---|---|
-| 0.8.x | ✅ Supported |
-| 0.7.x | ⚠️ Security fixes only |
-| 0.6.x and earlier | ❌ End of support |
+| 0.9.x | ✅ Supported |
+| 0.8.x | ⚠️ Security fixes only |
+| 0.7.x and earlier | ❌ End of support |
 
 ## Reporting a Vulnerability
 

@@ -62,13 +62,18 @@ On Ubuntu 22.04 / 24.04 (x86_64):
 
 ```bash
 sudo apt-get update
+sudo apt-get install -y software-properties-common
+sudo add-apt-repository -y ppa:deadsnakes/ppa
+sudo apt-get update
 sudo apt-get install -y python3.11 python3.11-venv libgl1 libglib2.0-0 fonts-noto-cjk
 # Building the desktop shells from source also needs (release packages skip this):
 sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev \
   libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev patchelf
 bash install.sh     # creates venv, installs dependencies, writes python_path.txt, checks the env
-./run_main.sh       # launches the workbench; other platforms: scripts/run_*.sh
+bash run_main.sh    # launches the workbench; other platforms: bash scripts/run_*.sh
 ```
+
+> Ubuntu 22.04's official `python3.11` is rc1 and 24.04 ships only 3.12, so use the deadsnakes PPA as above (or install 3.11 with a tool such as `uv python install 3.11` and point `XCCV_PY` at it).
 
 The release package ships prebuilt Linux desktop shells (`xccv/webapp/src-tauri/target/release/XCcv*`), so extracting it and running `bash install.sh` is enough — no Node/Rust needed; a source checkout builds the frontend and shells in one click: Node.js is auto-downloaded at the pinned v24.24.0 when missing, Rust installs on a y/n prompt when missing, and when the C compiler / Tauri dev libraries are missing `install.sh` lists them and offers an apt-get install prompt (`linker 'cc' not found` means `build-essential` is missing). Register the inference service as a systemd unit with `sudo bash xccv/service/install_service.sh`. Linux known differences: the C# test demo needs the Windows .NET Framework and has no entry; a tray left click opens the menu directly (including "Show inference service window"); desktops without a compositor fall back to an opaque capsule window for the status island. Each platform shell registers a `<exe>.desktop` entry under `~/.local/share/applications/` and installs its icon under `~/.local/share/icons/hicolor/512x512/apps/` on launch (unchanged files are not rewritten), so the taskbar/dock shows the platform icon and name.
 

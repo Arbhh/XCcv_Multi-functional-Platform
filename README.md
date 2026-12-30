@@ -127,7 +127,11 @@ python tools\env_check.py
 **Linux 安装（Ubuntu 22.04 / 24.04）**：
 
 ```bash
-# 1) 系统依赖：Python 3.11 + OpenCV 运行库 + 中文字体
+# 1) 系统依赖：Python 3.11（Ubuntu 22.04/24.04 官方源均不提供可用 3.11，
+#    22.04 为 rc1、24.04 仅 3.12；统一走 deadsnakes PPA）+ OpenCV 运行库 + 中文字体
+sudo apt-get update
+sudo apt-get install -y software-properties-common
+sudo add-apt-repository -y ppa:deadsnakes/ppa
 sudo apt-get update
 sudo apt-get install -y python3.11 python3.11-venv libgl1 libglib2.0-0 fonts-noto-cjk
 #    从源码构建桌面壳还需 C 编译器与 Tauri 开发库（发布包带预编译壳可跳过）：
@@ -137,8 +141,8 @@ sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev \
 # 2) 一键安装（等价于 Windows 的 install.bat）：创建 venv、装依赖、写 python_path.txt、体检
 bash install.sh
 
-# 3) 启动主界面（其余平台入口在 scripts/run_*.sh）
-./run_main.sh
+# 3) 启动主界面（其余平台入口在 scripts/run_*.sh，用 bash 调用避免克隆态执行位缺失）
+bash run_main.sh
 ```
 
 发布包自带预编译的 Linux 桌面壳（`xccv/webapp/src-tauri/target/release/XCcv*`），
@@ -158,8 +162,8 @@ Python wheel 分发（单一发行包，产物随 CI `wheels` job 构建并附 s
 
 - `xccv-<版本>-py3-none-any.whl`：平台全量包——算法引擎（模型推理/训练/导出
   API 与 `xccv-engine` 命令行随包提供）+ 各平台后端与 `xccv` 命令行；
-  基础依赖随包自动安装，深度学习栈（`xccv[torch]`）与服务栈（`xccv[web]`）
-  按 extras 按需安装。
+  基础依赖随包自动安装，深度学习栈（`xccv[torch]`，**不含 torch/torchvision**——须按
+  显卡选官方源先装，见版本矩阵）与服务栈（`xccv[web]`）按 extras 按需安装。
 
 ```bash
 pip install xccv-<版本>-py3-none-any.whl
@@ -199,7 +203,7 @@ pip 形态定位为引擎使用、推理服务、无头桥宿主与浏览器开�
 > **单虚拟环境**：`install.bat` 创建仓库根 `venv` 并写入 `python_path.txt`，桥宿主、
 > 训练/剪枝/加速导出等任务子进程共用同一解释器（经 `app_paths.engine_python()` 解析）。
 
-双击根目录 `run_main.bat`（Windows）或运行 `./run_main.sh`（Linux），等价于 `python run.py main`，打开主界面，按卡片进入各平台：
+双击根目录 `run_main.bat`（Windows）或运行 `bash run_main.sh`（Linux），等价于 `python run.py main`，打开主界面，按卡片进入各平台：
 
 1. **标注**：新建项目 → 导入图片 → 绘制矩形 / 多边形（可选按 S 使用 AI 智能多边形）；
 2. **训练**：选择项目与模型（分类 / 检测 / 分割 / 异常检测 / OCR）→ 快速配置或专家模式 → 开始训练，实时查看曲线与逐类指标；

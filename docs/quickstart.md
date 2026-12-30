@@ -4,7 +4,7 @@
 
 > 首次运行：双击根目录 `install.bat`（Linux 执行 `bash install.sh`）。发布包自带全部平台预编译桌面壳与内嵌前端，
 > 装完依赖即可使用；源码克隆版由安装器检测缺壳后一键构建（缺 Node 时自动下载版本矩阵固定版本 v24.24.0，
-> 缺 Rust 时询问 y/n 是否自动安装；也可提前自装 Node.js 与 Rust 工具链）。启动主界面：Windows 双击 `run_main.bat`，Linux 运行 `./run_main.sh`。
+> 缺 Rust 时询问 y/n 是否自动安装；也可提前自装 Node.js 与 Rust 工具链）。启动主界面：Windows 双击 `run_main.bat`，Linux 运行 `bash run_main.sh`。
 
 （English version: [quickstart_EN.md](quickstart_EN.md)）
 

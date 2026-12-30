@@ -55,6 +55,12 @@ English changelog: [CHANGELOG_EN.md](CHANGELOG_EN.md)
   - **错误指引**：CUDA 相关错误归因优先级修正（先匹配具体症状，避免一切 CUDA 报错都被建议"减小 batch_size"）。
 - **收口清理**：交付源码注释统一"需求 / 实现 / 使用"三段式，清零内部开发编号与过程性注释；退役数据集统计兼容层（实现唯一定位于引擎包）；清理退役目录白名单残留与工具链陈旧引用。
 - **`xccv-engine` 命令行版本输出**：`xccv-engine version` / `--version` 误显示 `0.0.0`（仍按旧发行名 `xccv-engine` 查找元数据，单一发行包后发行名为 `xccv`、引擎版本与主包同源）；改为读取包内版本单源，输出与 `xccv` 一致，并补版本一致断言锁。
+- **服务 / 桥 / 引擎 / 壳增补加固**：
+  - **服务面**：上传流程拒绝携带任意路径型参数（按节点定义的 path 参数类型识别 + 未注册节点按 `path`/`*_dir`/`*_path` 命名兜底，模型引用收口到本次解包目录内）；流程 / 模型加载锁等待超时返回 429（附 Retry-After）；服务 WebSocket 握手首帧限时（防未鉴权连接占满连接槽）；systemd 单元模板变量加引号、日志改 journald，服务安装脚本校验用户/端口参数并以服务用户身份创建运行目录（防 root 目录权限导致的重启循环）；
+  - **桥与缺陷合成**：桥下行队列背压优先保留终态事件与 EOF 哨兵（仅剩哨兵时放弃本次入队并告警）；桥 / 缺陷合成状态文件以 O_EXCL + 0600 原子落盘（消除短暂可读窗口）；缺陷合成 SAM 分段缓存与推理整体加锁（消除并发双载），重负载端点改同步处理、并发交线程池承担；
+  - **引擎与流程**：`.xvap` 包名净化防解包写穿（`..xvap` 等非法名拒绝并报错）；内嵌模型导入提示贯通服务与流程页浮出；自定义算子守卫补齐（`import *`、下划线成员、模块型成员导入与守卫内槽全拦截，裸模块不可回取）；自定义算子超时后清空输入引用、游离标记写入会话共享键表（复合算子子上下文同样生效）；`xccv-engine` CLI 参数校验收紧（imgsz 解析、conf/iou 阈值 0..1、`--half` 布尔解析）；视频抽帧结束必释放采集句柄；原子写支持多线程并发（临时名含线程/随机段，Windows 共享冲突短重试）；目录遍历统一入口不跟随目录连接点与符号链接目录（防环悬挂）；CSV 锁目录按用户隔离（0700 + O_NOFOLLOW + 归属校验 + 双端 30s 超时）；TensorRT 运行库按依赖序预载；
+  - **桌面壳与前端**：宿主平台识别改用桥自举权威值（不再依赖浏览器 UA，修复自动化浏览器环境下的误隐藏）；流程壳恢复 `withGlobalTauri` 并在页面加载日志剥离 URL 片段（会话令牌不落日志）；服务进程退出后按进程组回收（防引擎工作进程残留）；服务状态文件优先落 `XDG_RUNTIME_DIR` 并带随机段防预置冲突；壳日志首写失败后自动重开；自检模式不再写桌面快捷方式；灵动岛窗口拖拽缩放后同步输入区域；托盘菜单重建入队串行（消除与安装竞态）；流程解包完成浮出导入提示；模型工具预览丢弃过期响应（参数已变不回填）；自定义算子组合 JSON 报错文案本地化；
+  - **CI 与打包工程**：工作流补最小权限声明与并发取消；Rust 工具链钉版（`rust-toolchain.toml` = 1.100.1）；linux-shell 依赖全钉版并补 `python-multipart`；wheelhouse 步骤去重；sdist / wheel 构建零容忍排除点文件 / 日志 / 密钥类文件（git 受控清单优先）并输出 SHA256SUMS.txt；Linux 发布包 gzip 头 mtime=0（字节可复现）；SECURITY 支持线由版本单源自动派生；`xccv[torch]` extra 不再裸钉 torch/torchvision（按显卡官方源安装，见 README 版本矩阵）。
 
 ### 移除
 
@@ -80,6 +86,7 @@ English changelog: [CHANGELOG_EN.md](CHANGELOG_EN.md)
 - **缺陷合成与流程画布零 Qt 入口**：缺陷合成服务新增 `xccv/defectgen/server.py`（端口优先固定以保持浏览器存储来源稳定，会话令牌经地址片段交给页面）；旧版流程画布页的 Python 侧改为 `xccv/modeltools/canvas_bridge.py`（新建/打开/保存/打包校验/选模型/运行/快照/预览经回环桥往返，文件选择与提示框由页面侧完成），页面传输层按壳环境自适应。
 - **发布包附带预编译桌面壳**：发布压缩包在 `xccv/webapp/src-tauri/target/release/` 原路径附带全部十个平台预编译壳可执行文件（前端产物内嵌其中），解压安装即可使用，无需 Node/Rust 工具链；壳可执行文件不入 git 仓库，源码克隆形态由 `install.bat`/`setup_env.py` 检测缺壳后一键构建（先构建前端产物再执行 `cargo build --release --workspace --features custom-protocol`）。
 - **文档体系重撰与双语合并**：项目简介按 V0.8.11 现状全量重撰，中英双语 Markdown 版入仓库（`docs/项目简介.md` / `docs/项目简介_EN.md`），排版 docx 版与桌面可执行文件同口径只随发布压缩包分发、不入 git；使用文档、操作流程手册与跨机部署指引三合一去重为中英双语的 `docs/使用手册.md` / `docs/使用手册_EN.md`（旧六份文档删除）；更新 19 张平台界面截图并重绘端到端流程与总体架构示意图；README、FAQ 与快速上手的文档索引同步。
+- **功能示例**：README 中英新增公开数据集 KolektorSDD 的标注 → 训练 → 测试完整闭环示例（数据获取与许可、参考训练参数与参考效果、操作 GIF 演示），`CITATIONS.md` 补充该数据集的学术引用；示例配图压缩后入库以控制仓库体积。
 
 ### 变更
 
@@ -95,6 +102,7 @@ English changelog: [CHANGELOG_EN.md](CHANGELOG_EN.md)
 - **托盘右键菜单与服务窗焦点**：托盘单击回调按按键过滤（仅左键恢复窗口），右键菜单保持展开、不再一闪而过并直接打开推理服务界面。
 - **全新安装环境无法建立 WebSocket 桥连接**：依赖清单补齐 `websockets`（uvicorn 的 WebSocket 协议实现）；此前清单仅含裸 uvicorn，全新装机上桥宿主虽能启动但握手必然失败，已由解包发布包的全新安装实测闭环。
 - **流程画布在桌面壳中加载报错**：LiteGraph 内置节点注册在加载期用 `Function()` 动态构造节点类，被桌面壳严格内容安全策略拦截并导致页面报错与壳自检失败；改为等价的零 `eval` 构造器（`buildNodeClassFromObject` / `wrapFunctionAsNode`），并补静态守卫锁。
+- **CI 前端任务的 pnpm store 缓存对齐**：新增根级 `.npmrc`（与 `xccv/webapp/.npmrc` 同口径，`store-dir=~/.xccv-pnpm-store`），使 CI 的 pnpm store 缓存探针与实际安装路径一致，缓存保存不再失败。
 
 ### 移除
 
@@ -107,7 +115,7 @@ English changelog: [CHANGELOG_EN.md](CHANGELOG_EN.md)
 
 ### 验证
 
-- 版本号 `xccv/__init__.py` / `pyproject.toml` / mock / Tauri 工作区（`Cargo.toml` 与十个平台应用配置）一致为 **0.8.11**；
+- 版本号 `xccv/__init__.py` / `pyproject.toml` / mock / Tauri 工作区（`Cargo.toml` 与十个平台应用配置）一致为 **0.8.11**；前端构建 dist `index-Cd-_15rs.js`；
 - 测试规模：Python 测试模块 **36** 个（33 领域模块 + 3 行为锁）；端到端界面回归 **103/103**（18 个 spec）；全量 `run_tests` **36/36 PASS（failed 0）**；`policy_lint` / `qt_free_scan` / `doc_reconcile`（59 算子 / 68 节点 / 14 模型）/ `i18n_audit` / `run_lint` / `check_weight_hashes` / `compileall` 全绿；
 - 桌面壳：十个平台可执行文件构建通过并完成自检；解包发布包的全新安装实测通过（安装后探针 12/12），发行包快路径与源码克隆一键构建路径双路实测通过；
 - 发布交付：发布压缩包成员与源码工程逐文件 SHA-256 对账一致、零密文、bat 全 CRLF、权重与前端产物零成员；文档相对链接自检 0 断链。
@@ -136,6 +144,7 @@ English changelog: [CHANGELOG_EN.md](CHANGELOG_EN.md)
   - **轮廓简化参数**：`sam.decode` 支持 `max_points`/`tolerance`/`largest_only` 并返回多轮廓 `polygons`；`auto_annotate` 增 `mask_to_polygons_ai`/`largest_component`/`simplify_polygon`/`payload_to_shapes`；修复 SAM 引擎子进程请求图像 RGB→BGR 编码通道序（`sam_session._png_b64`）。
 - **界面与体验**：全局禁用界面文字选中（双击/拖动不再选中界面文字，含标注文件树 shift+拖动；输入框/可编辑区保留选中）；文件树 A/D 切换或定位到未展开目录内图片时自动展开祖先目录并高亮当前行；移除画布空态操作说明、标签/类别筛选提示行、工具栏快捷键括号等冗余文案。
 - **冻结 Qt 页与发布形态**：`xccv/annotation/annotator_window.py`（隐藏 Qt 回退页）登记入 `tools/frozen_pages.json`，冻结 Qt 页共 **七页**（testing / training / deploy / modeltools / data_grid / compare / annotation，只修不增）；`labelme/` 保留为 GPLv3 格式兼容层与测试参照（V0.8.11 移除）。
+- **画布引擎决策门**：Canvas 2D 实测（dist 产物，1280×780）：切图→可交互 97ms、平移 60.2fps、缩放 60.1fps、4K 合成连续绘制 60fps → 维持自研 Canvas 2D，不引入 OpenSeadragon。
 - **测试规模**：Python 领域测试模块 59 个（另有 `tests/modules` 4 个行为锁模块，共 63 模块；新增 `tests/test_annot_bridge.py`）；E2E 新增 `e2e/annotate.spec.ts` 29 例，全量 **101/101**；`tests/test_webapp_style.py` 纳入 `annotate.css`（零写死颜色、字号≥15px）。
 
 ### 修复

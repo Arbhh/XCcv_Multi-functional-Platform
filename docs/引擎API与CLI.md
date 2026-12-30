@@ -16,9 +16,10 @@
   `import xccv.engine`；
 - **运行时权重不随包**——仍按「显式下载」口径放置（数据根 `weights/`，
   见下文安装态路径）；
-- 可选依赖分组（extras）：`xccv[torch]` 为训练/深度推理栈（torch/torchvision
-  单列官方源安装，见 README 版本矩阵口径）；`xccv[web]` 为推理服务与桥宿主
-  （fastapi/uvicorn/websockets）；`xccv[dev]` 为构建期工具链；
+- 可选依赖分组（extras）：`xccv[torch]` 为训练/深度推理栈（**不含
+  torch/torchvision**——须按显卡选官方源先单独安装，见 README 版本矩阵口径）；
+  `xccv[web]` 为推理服务与桥宿主（fastapi/uvicorn/websockets）；`xccv[dev]`
+  为构建期工具链；
 - `xccv` 与 `xccv-engine` 两个命令行入口都随包提供（后者面向引擎使用）。
 
 ```bash
