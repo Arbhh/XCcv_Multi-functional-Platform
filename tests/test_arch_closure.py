@@ -879,6 +879,18 @@ class PackagingModernizationTest(unittest.TestCase):
             ["export", "--src", "a", "--dst", "b", "--backend", "ov"]).backend)
         with self.assertRaises(SystemExit):
             e.parse_args(["predict", "--model", "m.pt"])  # 缺必选 --image
+        # 版本单源：xccv-engine 的版本输出与主包一致（单一发行包）
+        import contextlib
+        import io
+
+        from xccv import __version__
+        from xccv.engine import cli as eng_cli
+
+        self.assertEqual(__version__, eng_cli._engine_version())
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(0, eng_cli.main(["version"]))
+        self.assertEqual("xccv-engine " + __version__, buf.getvalue().strip())
 
 
 class PipInstallFormsTest(unittest.TestCase):

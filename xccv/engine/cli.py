@@ -1,7 +1,8 @@
 """``xccv-engine`` CLI: predict / eval / export / version.
 
-This module belongs to the ``xccv-engine`` distribution and must not import
-application-layer modules (``xccv.bridge`` / ``xccv.app_paths`` / UI code).
+This module provides the ``xccv-engine`` entry point (shipped in the single
+``xccv`` distribution) and must not import application-layer modules
+(``xccv.bridge`` / ``xccv.app_paths`` / UI code).
 """
 
 from __future__ import annotations
@@ -13,12 +14,18 @@ from pathlib import Path
 
 
 def _engine_version() -> str:
+    """引擎版本与主包同源（单一发行包：发行名 ``xccv``，版本单源在包内）。"""
     try:
-        from importlib.metadata import version
+        from . import __version__
 
-        return version("xccv-engine")
-    except Exception:  # noqa: BLE001 - metadata missing in source run
-        return "0.0.0"
+        return str(__version__)
+    except Exception:  # noqa: BLE001 - source-tree fallback via distribution metadata
+        try:
+            from importlib.metadata import version
+
+            return version("xccv")
+        except Exception:  # noqa: BLE001
+            return "0.0.0"
 
 
 def _load_model_cli(model_path: str, device: str):
