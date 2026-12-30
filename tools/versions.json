@@ -8,5 +8,15 @@
   "torch_index_cu126": "https://download.pytorch.org/whl/cu126",
   "torch_index_cu128": "https://download.pytorch.org/whl/cu128",
   "requirements": "requirements.txt",
-  "venv_name": "venv"
+  "venv_name": "venv",
+  "node": "24.24.0",
+  "pnpm": "10.34.9",
+  "node_sha256": {
+    "win-x64": "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc",
+    "win-arm64": "e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f",
+    "linux-x64": "e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17",
+    "linux-arm64": "1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31",
+    "darwin-x64": "584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272",
+    "darwin-arm64": "a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14"
+  }
 }

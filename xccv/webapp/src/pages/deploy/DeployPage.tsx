@@ -4,6 +4,7 @@ import { Button } from 'antd'
 import { ArrowLeftOutlined } from '@ant-design/icons'
 import { useTranslation } from 'react-i18next'
 import { deployApi } from '../../bridge/api'
+import { isLinuxHost } from '../../lib/platform'
 import ServiceView from './ServiceView'
 import ModelsView from './ModelsView'
 import CSharpView from './CSharpView'
@@ -11,6 +12,11 @@ import './deploy.css'
 
 type View = 'service' | 'models' | 'csharp'
 const VIEWS: View[] = ['service', 'models', 'csharp']
+/** 仅 Windows 提供的视图（C# Demo 依赖 .NET Framework）：Linux 隐藏入口并给说明 */
+const WINDOWS_ONLY_VIEWS: View[] = ['csharp']
+const availableViews = (): View[] => (
+  isLinuxHost() ? VIEWS.filter((v) => !WINDOWS_ONLY_VIEWS.includes(v)) : VIEWS
+)
 const ICONS: Record<View, string> = {
   service: 'icons/deploy.png',
   models: 'icons/model_load.png',
@@ -24,7 +30,7 @@ const COLOR: Record<View, string> = {
 
 function viewFromQuery(): View | null {
   const v = new URLSearchParams(window.location.search).get('view')
-  return VIEWS.includes(v as View) ? v as View : null
+  return availableViews().includes(v as View) ? v as View : null
 }
 
 /** 部署平台：Qt 同构卡片墙；桌面壳 ?view= 直接渲染对应独立窗口视图。 */
@@ -63,7 +69,7 @@ export default function DeployPage() {
         <p>{t('home.subtitle')}</p>
       </header>
       <div className="deploy-card-grid">
-        {VIEWS.map((view) => (
+        {availableViews().map((view) => (
           <div
             key={view}
             className="deploy-card"
@@ -84,7 +90,10 @@ export default function DeployPage() {
           </div>
         ))}
       </div>
-      <footer className="deploy-home-foot">{t('home.footnote')}</footer>
+      <footer className="deploy-home-foot">
+        {t('home.footnote')}
+        {isLinuxHost() && <div className="deploy-home-note" data-testid="deploy-linux-note">{t('home.linuxCsharpNote')}</div>}
+      </footer>
     </section>
   )
 }

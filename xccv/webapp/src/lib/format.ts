@@ -3,17 +3,13 @@
 type UnitTranslate = (key: string, args: Record<string, unknown>) => string
 
 /** 推理耗时文案：<1s 用毫秒，其余用秒 */
-export function formatCost(seconds: number, t: UnitTranslate): string {
+function formatCost(seconds: number, t: UnitTranslate): string {
   const ms = seconds * 1000
   return ms < 1000 ? t('unit.ms', { n: Math.round(ms) }) : t('unit.sec', { n: seconds.toFixed(2) })
 }
 
 export function formatMs(ms: number, t: UnitTranslate): string {
   return formatCost(ms / 1000, t)
-}
-
-export function percent(v: number): string {
-  return `${(v * 100).toFixed(1)}%`
 }
 
 export function formatDuration(sec: number | null | undefined): string {
@@ -49,13 +45,9 @@ export const REVIEW_COLORS = {
   curveMissed: '#25406B',
 } as const
 
-export function basename(path: string): string {
-  const norm = path.replace(/\\/g, '/')
-  return norm.slice(norm.lastIndexOf('/') + 1) || norm
-}
-
-export function dirname(path: string): string {
-  const norm = path.replace(/\\/g, '/')
-  const idx = norm.lastIndexOf('/')
-  return idx > 0 ? norm.slice(0, idx) : ''
+/** 目录与相对路径拼接：统一用 `/`（后端按 Path 解析，Linux 上反斜杠不是分隔符） */
+export function joinPath(root: string, rel: string): string {
+  const base = root.replace(/[\\/]+$/, '')
+  const tail = rel.replace(/\\/g, '/').replace(/^\/+/, '')
+  return base ? `${base}/${tail}` : tail
 }

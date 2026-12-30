@@ -65,38 +65,80 @@ def _nms_merge(boxes, labels, scores, iou_thr: float) -> list:
             iou = inter / np.clip(a1 + a2 - inter, 1e-9, None)
             rest_same = rest_same[iou <= iou_thr]
         order = np.concatenate([rest_same, rest_other])
+    keep.sort(key=lambda k: -float(scores[k]))
     return keep
 
 
 def tiled_predict(model, image: np.ndarray, tile: int = 640,
                   overlap: float = 0.15, conf: float = 0.25,
                   iou: float = 0.20, merge_iou: float = 0.5) -> Prediction:
-    """大图分块推理：整图不大于 tile 时等价于 model.predict。"""
+    """大图分块推理：整图不大于 tile 时等价于 model.predict。
+
+    分块输出合并（旧实现静默丢弃掩码）：实例掩码按"NMS 保留哪块的框，
+    就贴该块的掩码"整幅贴回原图坐标（下游 mask 过滤按整幅尺寸判定）；
+    probs/texts 为图级输出，分块无合并语义，出现即告警说明不可用。
+    """
     h, w = image.shape[:2]
     if h <= tile and w <= tile:
         return model.predict(image, conf=conf, iou=iou)
     ys = _starts(h, tile, overlap)
     xs = _starts(w, tile, overlap)
-    boxes: list = []
-    labels: list = []
-    scores: list = []
+    entries: list = []   # (box, label, score, y0, x0, mask|None) 与收集顺序平行
+    seen_probs_texts = False
     for y0 in ys:
         for x0 in xs:
             y1i = min(y0 + tile, h)
             x1i = min(x0 + tile, w)
             pred = model.predict(image[y0:y1i, x0:x1i], conf=conf, iou=iou)
+            if getattr(pred, "probs", None) is not None \
+                    or getattr(pred, "texts", None) is not None:
+                seen_probs_texts = True
             pboxes = getattr(pred, "boxes", None) or []  # 判空不用真值
+            pm = getattr(pred, "masks", None)
             for i, b in enumerate(pboxes):
                 bx1, by1, bx2, by2 = (float(v) for v in b)
-                boxes.append([bx1 + x0, by1 + y0, bx2 + x0, by2 + y0])
-                labels.append(int(pred.labels[i]))
-                scores.append(float(pred.scores[i]))
-    keep = _nms_merge(boxes, labels, scores, merge_iou)
+                m = None
+                if pm is not None and i < len(pm) and pm[i] is not None:
+                    m = np.asarray(pm[i])
+                entries.append(([bx1 + x0, by1 + y0, bx2 + x0, by2 + y0],
+                                int(pred.labels[i]), float(pred.scores[i]),
+                                y0, x0, m))
+    if seen_probs_texts:
+        log.warning("分块推理不支持分类概率/OCR 文本输出（图级输出无合并语义），"
+                    "如需该输出请关闭分块推理")
+    if not entries:
+        return Prediction(labels=[], scores=[], boxes=[])
+    keep = _nms_merge([e[0] for e in entries],
+                      [e[1] for e in entries], [e[2] for e in entries], merge_iou)
+    masks_out: list | None = None
+    if any(e[5] is not None for e in entries):
+        masks_out = []
+        for k in keep:
+            _box, _lbl, _sc, y0, x0, m = entries[k]
+            if m is None:
+                masks_out.append(None)
+                continue
+            mh, mw = m.shape[:2]
+            canvas = np.zeros((h, w), bool)
+            y_end = min(y0 + mh, h)
+            x_end = min(x0 + mw, w)
+            canvas[y0:y_end, x0:x_end] = _mask_bool(m[:y_end - y0, :x_end - x0])
+            masks_out.append(canvas)
     return Prediction(
-        labels=[labels[i] for i in keep],
-        scores=[round(scores[i], 4) for i in keep],
-        boxes=[[round(v, 2) for v in boxes[i]] for i in keep],
+        labels=[entries[k][1] for k in keep],
+        scores=[round(entries[k][2], 4) for k in keep],
+        boxes=[[round(v, 2) for v in entries[k][0]] for k in keep],
+        masks=masks_out,
     )
+
+
+def _mask_bool(m: np.ndarray) -> np.ndarray:
+    """掩码二值化（按 dtype 口径）：bool 原样；浮点 0..1 阈 0.5；整型 0..255 阈 127。"""
+    if m.dtype == np.bool_:
+        return m
+    if m.dtype.kind == "f":
+        return m > 0.5
+    return m > 127
 
 
 def _hw(value) -> tuple[int, int]:

@@ -1937,5 +1937,210 @@ def pp_merge():
 
     return get_node_class("result_merge")()
 
+
+class XvapEmbeddedModelNoticeTest(unittest.TestCase):
+    """.xvap 内嵌 pickle 模型的导入提示（来源可信性交用户确认，非阻断）。"""
+
+    def _pickle_bytes(self) -> bytes:
+        import io as _io
+        import zipfile as _zf
+
+        buf = _io.BytesIO()
+        with _zf.ZipFile(buf, "w") as zf:
+            zf.writestr("archive/data.pkl", b"\x80\x05x")
+        return buf.getvalue()
+
+    def test_pickle_container_detection_and_notice(self):
+        from xccv.engine.flow_package import embedded_model_notices, looks_like_torch_pickle_bytes
+
+        data = self._pickle_bytes()
+        self.assertTrue(looks_like_torch_pickle_bytes(data))
+        self.assertFalse(looks_like_torch_pickle_bytes(b"plain text"))
+        notices = embedded_model_notices(
+            {"best.pt": data, "m.engine": b"NOT_ENGINE_MAGIC"})
+        self.assertEqual(len(notices), 1)
+        self.assertIn("best.pt", notices[0])
+        self.assertNotIn("m.engine", notices[0])
+        self.assertEqual(embedded_model_notices({"m.onnx": b"ONNX"}), [])
+
+    def test_unpack_to_dir_appends_notices(self):
+        import tempfile as _tf
+
+        from xccv.engine.flow_package import pack_xvap, unpack_to_dir
+
+        flow = {"version": 2, "nodes": [
+            {"type": "xccv2/ai_model_detection", "id": 1,
+             "properties": {"model_path": "best.pt"}}]}
+        with _tf.TemporaryDirectory() as td:
+            pkg = Path(td) / "p.xvap"
+            pkg.write_bytes(pack_xvap(flow, {"best.pt": self._pickle_bytes()}))
+            notices = []
+            out_flow, out_dir = unpack_to_dir(pkg, notices=notices)
+            self.assertTrue(notices and "best.pt" in notices[0])
+            model_ref = out_flow["nodes"][0]["properties"]["model_path"]
+            self.assertEqual(Path(model_ref).parent, out_dir)
+            self.assertTrue((out_dir / "best.pt").is_file())
+
+class FlowDataRobustnessTest(unittest.TestCase):
+    """流程/数据层边界回归：连线/指标/检出对齐/滞回/集合节点/打包/输出目录。"""
+
+    def test_short_link_raises_flow_error(self):
+        graph = {"nodes": [{"id": 1, "type": "xccv2/invert", "properties": {}}],
+                 "links": [[1, 1]]}
+        with self.assertRaises(FlowError):
+            Executor(graph)
+
+    def test_confusion_matrix_score_length_mismatch(self):
+        from xccv.engine.metrics.detection import detection_confusion_matrix
+
+        gt = [{"boxes": [[0, 0, 10, 10]], "labels": [0]}]
+        pred = [{"boxes": [[0, 0, 10, 10], [20, 20, 30, 30]],
+                 "labels": [0, 0], "scores": [0.9]}]
+        with self.assertRaises(ValueError):
+            detection_confusion_matrix(gt, pred, 1)
+
+    def test_relabel_and_overlap_tolerate_misaligned_lists(self):
+        from xccv.engine.flow.ops.ai_bridge import (
+            DetectionPlus,
+            FilterOverlap,
+            RelabelMap,
+        )
+
+        ctx = RunContext()
+        ctx.set("model_classes", ["a", "b"])
+        det = DetectionPlus(pred=Prediction(
+            labels=[0, 1], boxes=[[0, 0, 10, 10]], scores=[0.9]), extra={})
+        out = RelabelMap().run({"result": det}, {"mapping": "a:c",
+                                                  "default_action": "keep"}, ctx)
+        pred = out["result"].pred
+        self.assertEqual(len(pred.labels), len(pred.scores))
+        self.assertEqual(len(pred.labels), len(pred.boxes))
+
+        det2 = DetectionPlus(pred=Prediction(
+            labels=[], boxes=[[0, 0, 10, 10], [0, 0, 10, 10]],
+            scores=[0.9, 0.8]), extra={})
+        res = FilterOverlap().run({"result": det2}, {
+            "iou": 0.5, "keep": "score", "class_agnostic": False}, RunContext())
+        self.assertIn("result", res)
+
+    def test_hysteresis_state_scoped_per_node(self):
+        ctx = RunContext()
+        node = pp_compare()
+        kw = {"op": "gt", "threshold": 10.0, "hysteresis": 2.0}
+        ctx.node_id = 1
+        self.assertTrue(node.run({"number": NumberVal(13.0)}, kw, ctx)["result"])
+        ctx.node_id = 2
+        self.assertFalse(node.run({"number": NumberVal(11.0)}, kw, ctx)["result"],
+                         "不同节点不得共享滞回状态")
+
+    def test_list_node_cannot_target_itself(self):
+        from xccv.engine.flow.registry import get_node_class
+
+        cls = get_node_class("op_on_list")
+        with self.assertRaises(ValueError) as cm:
+            cls()._resolve({"op": "op_on_list", "op_params": "{}", "output": ""})
+        self.assertIn("集合类节点", str(cm.exception))
+
+    def test_xvap_short_duplicate_and_subdir_isolation(self):
+        from xccv.engine import flow_package as fp
+
+        with self.assertRaises(ValueError):
+            fp.unpack_xvap(b"XVAP\x00")
+        # 成员重名拒绝
+        name = b"best.pt"
+        payload = (b"XVAP" + fp.struct.pack("<II", len(b"{}"), 2) + b"{}"
+                   + fp.struct.pack("<H", len(name)) + name
+                   + fp.struct.pack("<I", 1) + b"A"
+                   + fp.struct.pack("<H", len(name)) + name
+                   + fp.struct.pack("<I", 1) + b"B")
+        with self.assertRaises(ValueError) as cm:
+            fp.unpack_xvap(payload)
+        self.assertIn("重名", str(cm.exception))
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            flow = {"version": 2, "nodes": [
+                {"type": "xccv2/ai_model_detection", "id": 1,
+                 "properties": {"model_path": "best.pt"}}]}
+            p1, p2 = root / "a.xvap", root / "b.xvap"
+            p1.write_bytes(fp.pack_xvap(flow, {"best.pt": b"AAA"}))
+            p2.write_bytes(fp.pack_xvap(flow, {"best.pt": b"BBB"}))
+            f1, d1 = fp.unpack_to_dir(p1)
+            _f2, d2 = fp.unpack_to_dir(p2)
+            self.assertNotEqual(d1, d2)
+            self.assertEqual((d1 / "best.pt").read_bytes(), b"AAA")
+            self.assertEqual((d2 / "best.pt").read_bytes(), b"BBB")
+            self.assertEqual(Path(f1["nodes"][0]["properties"]["model_path"]).parent, d1)
+
+    def test_load_xvap_checks_size_before_read(self):
+        from unittest import mock
+
+        from xccv.engine import flow_package as fp
+
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "big.xvap"
+            p.write_bytes(b"XVAP" + b"\x00" * 20)
+            with mock.patch.object(fp, "MAX_JSON_BYTES", 1), \
+                    mock.patch.object(Path, "read_bytes",
+                                      side_effect=AssertionError("不应先读入")), \
+                    self.assertRaises(ValueError):
+                fp.load_xvap(p, max_total_bytes=1)
+
+    def test_result_dir_requires_flow_dir(self):
+        ctx = RunContext()
+        with self.assertRaises(ValueError):
+            out._result_dir(ctx, {"out_dir": ""})
+        ctx.set("flow_dir", str(Path(tempfile.gettempdir())))
+        self.assertEqual(out._result_dir(ctx, {"out_dir": ""}).name, "流程结果")
+
+    def test_batch_match_skips_detection_without_bbox(self):
+        from xccv.engine.metrics.batch_match import collect_match_stats
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            img = root / "a.png"
+            img.write_bytes(b"x")
+            (root / "a.json").write_text(json.dumps(
+                {"shapes": [], "imagePath": "a.png"}), encoding="utf-8")
+            stats = collect_match_stats([{
+                "path": str(img),
+                "detections": [
+                    {"label": "x", "score": 0.5},
+                    {"label": "y", "score": 0.6, "bbox": [0, 0, 10, 10]}],
+            }], iou_thr=0.5)
+            self.assertEqual(stats["n_ok_images"], 1)
+            self.assertEqual(stats["per_image"][0]["fp"], 1)
+
+    def test_tiling_plan_falls_back_to_json_png(self):
+        from xccv.engine.dataops import tiling_export as te
+        from xccv.engine.dataops.labelops import SamplePair
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            png = root / "a.png"
+            import cv2 as _cv2
+
+            ok, buf = _cv2.imencode(".png", np.full((32, 32, 3), 90, np.uint8))
+            if ok:
+                buf.tofile(str(png))
+            pair = SamplePair(image=root / "a.jpg", json=root / "a.json")
+            plan = te.plan_tiles([pair], tile=16, overlap=0.0, bg_tile_keep=1.0)
+            self.assertTrue(plan, "有 json 无原图时应回退同名 .png")
+
+    def test_custom_ops_save_atomic_and_reload(self):
+        from xccv.engine.flow import custom_ops as co
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            d = co.new_op_template("script")
+            path = co.save_op(d, root)
+            self.assertTrue(path.is_file())
+            self.assertEqual(list(root.rglob("*.part")), [])
+            (root / "bad.op.json").write_text("{", encoding="utf-8")
+            loaded, errors = co.load_custom_ops(root)
+            self.assertIn("custom/my_op", loaded)
+            self.assertTrue(any("bad.op.json" in e for e in errors))
+
+
 if __name__ == '__main__':
     unittest.main()

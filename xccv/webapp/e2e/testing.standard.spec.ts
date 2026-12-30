@@ -103,7 +103,8 @@ test('A / D 键切换图片', async ({ page }) => {
   const active = tree.locator('.ft-row-on')
   await expect(active).toBeVisible()
   await expect(active).toContainText('D2_')
-  await expect(tree.locator('button.ft-arrow[aria-label="collapse"]')).toHaveCount(2)
+  // aria 文案已本地化（读屏口径），展开态断言走本地化无关的 aria-expanded
+  await expect(tree.locator('[role="treeitem"][aria-expanded="true"]')).toHaveCount(2)
 })
 
 test('批量运行走完进度并输出摘要', async ({ page }) => {

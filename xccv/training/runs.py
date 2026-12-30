@@ -109,7 +109,16 @@ def load_run(run_dir: Path) -> RunRecord | None:
     rec.end_time = m.get("end_time", "")
     rec.duration_sec = m.get("duration_sec")
     history = m.get("history") or []
-    rec.epochs_done = history[-1].get("epoch", len(history)) if history else 0
+    if isinstance(history, list):
+        if history and isinstance(history[-1], dict):
+            try:
+                rec.epochs_done = int(history[-1].get("epoch", len(history)))
+            except (TypeError, ValueError):
+                rec.epochs_done = len(history)
+        else:
+            rec.epochs_done = len(history)
+    else:
+        rec.epochs_done = 0
     rec.epochs_planned = m.get("epochs_planned") or (m.get("config") or {}).get("epochs", 0)
     return rec
 

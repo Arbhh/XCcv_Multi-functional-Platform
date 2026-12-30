@@ -279,5 +279,10 @@
     "predicted": "预测",
     "readFailed": "图片读取失败",
     "openFailed": "系统打开失败：{{error}}"
+  },
+  "fileTree": {
+    "aria": "图片列表",
+    "collapse": "收起",
+    "expand": "展开"
   }
 }

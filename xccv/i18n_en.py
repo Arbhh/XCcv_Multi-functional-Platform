@@ -1194,7 +1194,7 @@ TABLE = {
     "文件夹": "Folder",
     "扫描数据集标注…": "Scanning dataset annotations…",
     "主题保存后立即生效；语言保存后各窗口自动切换（主界面即时重建，平台窗口自动重建）。": "Theme applies immediately; language switches every window automatically (home rebuilds in place, platform windows rebuild).",
-    "未找到本地文档（docs/使用文档.md）。": "Local document not found (docs/使用文档.md).",
+    "未找到本地文档（docs/使用手册.md）。": "Local document not found (docs/使用手册.md).",
     "接口契约见部署平台页提示。": "See the Deployment page for the API contract.",
     "零基础工业视觉平台：": "Zero-to-hero industrial vision platform:",
     "标注 → 训练 → 测试 → 部署（C# 上位机 HTTP API）": "Annotate → Train → Test → Deploy (C# client over HTTP API)",
@@ -1844,7 +1844,13 @@ TABLE = {
     "空路径": "Empty path",
     "请求不是合法 JSON": "Request is not valid JSON",
     "缺少命令": "Missing command",
+    "服务繁忙：该请求响应被丢弃，请重试":
+        "Service busy: the response for this request was dropped, please retry",
     "不支持的偏好键": "Unsupported preference key",
+    "C# 测试平台仅支持 Windows（需要 .NET Framework 编译器）":
+        "The C# test platform is Windows-only (it requires the .NET Framework compiler)",
+    "C# 测试仅支持 Windows（需要 .NET Framework 编译器）":
+        "The C# test demo is Windows-only (it requires the .NET Framework compiler)",
 
 }
 

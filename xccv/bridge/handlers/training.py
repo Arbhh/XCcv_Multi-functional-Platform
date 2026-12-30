@@ -324,7 +324,7 @@ def project_delete(be, args):
          desc="数据集统计（类别分布/图像尺寸/划分口径——信息页数据集可视化"
               "三图数据源；统计在桥工作线程执行）")
 def dataset_stats_cmd(be, args):
-    from ...training.dataset_stats import collect_stats
+    from ...engine.dataset.stats import collect_stats
 
     try:
         p = load_project(str(args.get("name") or ""))

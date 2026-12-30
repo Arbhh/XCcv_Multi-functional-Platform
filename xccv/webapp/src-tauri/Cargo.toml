@@ -1,6 +1,6 @@
 [package]
 name = "xccv-shell"
-version = "0.8.11"
+version = "0.9.0"
 description = "XCcv desktop shell shared core"
 edition = "2021"
 
@@ -45,6 +45,12 @@ windows-sys = { version = "0.59", features = [
   "Win32_System_Time",
   "Win32_UI_Shell",
 ] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = { version = "0.19", features = ["v3_24"] }
 
 [profile.release]
 opt-level = "s"

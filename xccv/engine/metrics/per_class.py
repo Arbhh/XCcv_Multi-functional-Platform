@@ -61,8 +61,8 @@ def coco_per_class_ap50(precision: np.ndarray,
 
     哨兵 -1（该类无有效评估组合）按 pycocotools 口径剔除后平均；整类
     无值 → 0.0（与平台"展示口径统一归零"约定一致）。IoU 0.50 档按下标
-    |iou_thrs−0.5| 最近定位（G8 收口：不再耦合"0.50 恒在 T 下标 2"的
-    顺序假设——标准十档 iouThrs 下标 2 是 0.75，曾因此读错档位）。
+    |iou_thrs−0.5| 最近定位（不耦合"0.50 恒在 T 下标 2"的
+    顺序假设——标准十档 iouThrs 下标 2 是 0.75，按假设取会读错档位）。
     """
     arr = np.asarray(precision, dtype=float)
     if arr.ndim != 5 or arr.shape[0] < 3:

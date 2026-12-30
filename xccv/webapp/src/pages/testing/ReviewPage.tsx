@@ -327,11 +327,11 @@ export default function ReviewPage() {
         <ThresholdPanel />
         <div className="review-actions">
           <Button block disabled={!summary}
-            onClick={() => { console.warn('[ui-debug] verdict panel btn'); setVerdictOpen(true) }}>
+            onClick={() => { setVerdictOpen(true) }}>
             {t('review.openVerdict')}
           </Button>
           <Button block disabled={!summary}
-            onClick={() => { console.warn('[ui-debug] compare panel btn'); setCompareOpen(true) }}>
+            onClick={() => { setCompareOpen(true) }}>
             {t('review.openCompare')}
           </Button>
         </div>

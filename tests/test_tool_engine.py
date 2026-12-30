@@ -1745,5 +1745,169 @@ class TrtContractTest(unittest.TestCase):
                          "不得再写死 rgb（灰度模型加速导出预处理契约）")
 
 
+class WeightContainerGateTest(unittest.TestCase):
+    """YOLO 回退路径容器闸门：非 torch 权重容器不再回落完整反序列化。
+
+    旧缺陷：安全加载（weights_only=True）因任何异常失败即转入 YOLO 路径
+    （weights_only=False 完整反序列化）——损坏包/改名数据同样被反序列化。
+    """
+
+    def test_torch_pickle_container_shapes(self):
+        import tempfile as _tf
+        import zipfile as _zf
+
+        from xccv.engine.models.registry import _looks_like_torch_pickle
+
+        with _tf.TemporaryDirectory() as td:
+            root = Path(td)
+            zpt = root / "w.pt"
+            with _zf.ZipFile(zpt, "w") as zf:
+                zf.writestr("archive/data.pkl", b"\x80\x05x")
+            self.assertTrue(_looks_like_torch_pickle(zpt))
+            legacy = root / "legacy.pt"
+            legacy.write_bytes(b"\x80\x02}q\x00.")
+            self.assertTrue(_looks_like_torch_pickle(legacy))
+            junk = root / "junk.pt"
+            junk.write_bytes(b"not a weight at all")
+            self.assertFalse(_looks_like_torch_pickle(junk))
+            emptyzip = root / "empty.pt"
+            with _zf.ZipFile(emptyzip, "w") as zf:
+                zf.writestr("readme.txt", "hi")
+            self.assertFalse(_looks_like_torch_pickle(emptyzip))
+
+    def test_load_model_rejects_non_container(self):
+        import tempfile as _tf
+
+        from xccv.engine.models import registry
+
+        with _tf.TemporaryDirectory() as td:
+            junk = Path(td) / "junk.pt"
+            junk.write_bytes(b"definitely not a torch weight")
+            with self.assertRaises(ValueError) as cm:
+                registry.load_model(junk)
+        self.assertIn("torch 权重容器", str(cm.exception))
+
+
+class EngineRobustnessTest(unittest.TestCase):
+    """引擎加载边界回归：坏容器/后缀大小写/掩码投影/指纹/收尾回调。"""
+
+    def test_ovir_missing_member_raises_readable_error(self):
+        import io
+        import zipfile
+
+        from xccv.engine.ov_runtime import unpack_ovir_zip
+
+        for members in ({"model.xml": "<xml/>"}, {"model.bin": b"\x00"}):
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w") as z:
+                for name, data in members.items():
+                    z.writestr(name, data)
+            with self.assertRaises(ValueError) as cm:
+                unpack_ovir_zip(buf.getvalue())
+            self.assertIn("model.xml/model.bin", str(cm.exception))
+
+    def test_engine_suffix_case_insensitive(self):
+        import tempfile as _tf
+
+        from xccv.engine.models import registry
+        from xccv.engine.trt_runtime import TrtUnavailableError
+
+        with _tf.TemporaryDirectory() as td:
+            p = Path(td) / "M.ENGINE"
+            p.write_bytes(b"XCVE" + b"\x00" * 16)
+            with patch.object(registry.torch.cuda, "is_available",
+                              return_value=False), self.assertRaises(TrtUnavailableError):
+                registry.load_model(p)
+
+    def test_project_masks_on_boxes_skips_invalid_match(self):
+        import torch
+
+        from xccv.engine.models.rcnn import project_masks_on_boxes
+
+        gt = torch.zeros((1, 4, 4))
+        gt[0, 1:3, 1:3] = 1.0
+        props = torch.tensor([[0.0, 0.0, 4.0, 4.0]] * 2)
+        proj, used = project_masks_on_boxes(gt, props, torch.tensor([0, 9]), 4)
+        self.assertEqual(used, [0])
+        self.assertEqual(tuple(proj.shape), (1, 4, 4))
+        self.assertGreater(float(proj.sum()), 0.0)
+
+    def test_on_finish_only_called_by_base_train(self):
+        import ast
+
+        models_dir = (Path(__file__).resolve().parents[1]
+                      / "xccv" / "engine" / "models")
+        for py in sorted(models_dir.glob("*.py")):
+            if py.name == "base.py":
+                continue
+            tree = ast.parse(py.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if (isinstance(node, ast.Call)
+                        and isinstance(node.func, ast.Attribute)
+                        and node.func.attr == "on_finish"):
+                    self.fail(f"{py.name} must not call on_finish inside fit")
+
+    def test_dino_fingerprint_uses_stream_hash(self):
+        import hashlib
+        import tempfile as _tf
+
+        from xccv.engine.models.dino_vit import _sha256_hex16
+
+        with _tf.TemporaryDirectory() as td:
+            p = Path(td) / "w.pth"
+            data = b"x" * (2 * 1024 * 1024 + 7)
+            p.write_bytes(data)
+            self.assertEqual(_sha256_hex16(p),
+                             hashlib.sha256(data).hexdigest()[:16])
+
+
+class ToolingRobustnessTest(unittest.TestCase):
+    """工具链/通用文案回归：payload 不改入参、下载器失败非零退出、协议覆盖全 worker。"""
+
+    def test_localize_payload_does_not_mutate_input(self):
+        from unittest import mock
+
+        from xccv import i18n
+
+        payload = {"message": "服务未运行", "nested": [{"tip": "服务未运行"}]}
+        with mock.patch.object(i18n, "lang", return_value="en"):
+            out = i18n.localize_payload(payload)
+        self.assertEqual(payload["message"], "服务未运行")
+        self.assertEqual(payload["nested"][0]["tip"], "服务未运行")
+        self.assertNotEqual(out["message"], "服务未运行")
+
+    def test_download_weights_main_nonzero_on_failure(self):
+        import contextlib
+        import io
+        from unittest import mock
+
+        import download_weights
+
+        def _fail_family(state):
+            download_weights._mark_failed(state)
+            return 0
+
+        with mock.patch.dict(download_weights.FAMILY_FUNCS,
+                             {"sam": _fail_family}, clear=True):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = download_weights.main(["--family", "sam"])
+        self.assertEqual(rc, 1)
+
+    def test_job_protocol_check_covers_all_workers(self):
+        import doc_reconcile
+
+        problems = []
+        doc_reconcile.check_job_protocol(
+            Path(__file__).resolve().parents[1], problems)
+        self.assertEqual(problems, [])
+
+    def test_policy_lint_scans_frontend_ts(self):
+        import policy_lint
+
+        # 前端 TS/TSX 同样纳入旧字样扫描（仅验证静态规则可调用）
+        self.assertIsInstance(policy_lint.check_legacy_wording(), list)
+
+
 if __name__ == '__main__':
     unittest.main()

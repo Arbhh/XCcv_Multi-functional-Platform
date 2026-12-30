@@ -534,9 +534,9 @@ class CifModel(BaseModel):
                  use_pretrained: bool = True):
         super().__init__(num_classes, device)
         self.task = TaskType.ANOMALY
-        # 图像分 = OK 分布标定 z（无上界），conf→z=1/conf−1
+        # 图像分 = OK 分布标定 z（可为负、无上下界），conf→z=1/conf−1
         self.score_semantics = {
-            "key": "z", "name": "图像分数", "range": [0.0, None],
+            "key": "z", "name": "图像分数", "range": [None, None],
             "higher": "分数越高越异常（OK 分布 z 标定）",
         }
         # 免训练范式声明（UI 隐藏轮次类参数、阶段化进度）
@@ -755,7 +755,6 @@ class CifModel(BaseModel):
         metrics["end_time"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         metrics["status"] = "completed"
         reporter.on_epoch(1, {"auroc": auroc})
-        reporter.on_finish(True)
         return metrics
 
     # ---- 推理 ----

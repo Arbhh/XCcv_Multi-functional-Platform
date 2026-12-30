@@ -21,12 +21,17 @@ def verify_key(provided: str | None, expected: str) -> bool:
                                str(expected).encode("utf-8"))
 
 
-# 绝对路径形态：盘符路径 / UNC / POSIX 常见根（用于跨机响应脱敏）
+# 绝对路径形态：盘符路径 / UNC / POSIX 常见根（用于跨机响应脱敏）。
+# 盘符/UNC 跨空格续段仅当后续段仍含路径分隔符（"C:\Program Files\x"
+# 此前只掩到空格前，尾段外泄）；普通词句不被误掩。POSIX 根补
+# /usr /app /lib /media /proc。
 _PATH_RES = (
-    re.compile(r"(?<![A-Za-z])[A-Za-z]:[\\/][^\s\"'<>|：]*"),
-    re.compile(r"\\\\[^\s\"'<>|：]+"),
-    re.compile(r"(?<![\w:])/(?:home|Users|root|tmp|var|opt|mnt|etc|srv|data)"
-               r"[^\s\"'<>|：]*"),
+    re.compile(r"(?<![A-Za-z])[A-Za-z]:[\\/][^\s\"'<>|：]+"
+               r"(?:[ \t]+[^\s\"'<>|：]*[\\/][^\s\"'<>|：]+)*"),
+    re.compile(r"\\\\[^\s\"'<>|：]+(?:[ \t]+[^\s\"'<>|：]*[\\/][^\s\"'<>|：]+)*"),
+    re.compile(r"(?<![\w:])/(?:home|Users|root|tmp|var|opt|mnt|etc|srv|data"
+               r"|usr|app|lib|media|proc)"
+               r"(?:/[^\s\"'<>|：]+)*"),
 )
 
 

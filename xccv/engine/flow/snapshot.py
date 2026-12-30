@@ -91,7 +91,7 @@ def overlay_result(mat: np.ndarray, outputs: dict) -> np.ndarray:
                                      (max(1.0, data[2]), max(1.0, data[3])), data[4]))
                 boxi = box.astype(np.int32)
                 mask_u8 = np.zeros((h, w), np.uint8)
-                _cv.fillPoly(mask_u8, [boxi], 1)
+                _cv.fillPoly(mask_u8, [boxi], 1)  # type: ignore[call-overload]
                 _blend(mask_u8.astype(bool), green)
                 _cv.drawContours(vis, [boxi], 0, green, t_edge, _cv.LINE_AA)
         elif getattr(v, "boxes", None) is not None and len(v.boxes) > 0:
@@ -166,7 +166,7 @@ class SnapshotStore:
         """images: {名称: ndarray}；overlays: {名称: [叠加元素 dict]}（可选）。
 
         快照必须存副本：未触发降采样时 downscale 返回原引用，这里补拷贝，
-        保证快照与运行数据隔离（D6 契约）。
+        保证快照与运行数据隔离（快照只读运行数据，后续改写互不影响）。
         """
         item = {"images": {}, "overlays": dict(overlays or {})}
         for k, v in (images or {}).items():

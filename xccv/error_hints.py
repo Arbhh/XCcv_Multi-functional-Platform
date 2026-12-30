@@ -219,7 +219,6 @@ _CATALOG: dict[str, dict[str, tuple[str, list[str]]]] = {
 _PATTERNS: list[tuple[str, str]] = [
     ("out of memory", "gpu_oom"),
     ("显存", "gpu_oom"),
-    ("CUDA", "gpu_oom"),
     ("API Key", "error_401"),
     ("队列已满", "error_429"),
     ("端口", "port_conflict"),

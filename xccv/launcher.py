@@ -12,67 +12,38 @@
 
 import os
 import subprocess
-from pathlib import Path
 
 from .app_paths import app_root
-
-# 桌面壳可直接承载的平台键（有窗口形态的平台）；headless 服务（推理服务
-# 独立进程等）不走壳
-SHELL_KEYS = (
-    "main", "deploy", "model_load", "csharp_test", "flow",
-    "annotation", "training", "testing", "tools", "defectgen",
+from .entrypoints import (
+    DEFAULT_PLATFORM_ARGS as PLATFORM_DEFAULT_ARGS,
 )
-_SHELL_BINS = {
-    "main": "XCcv",
-    "deploy": "XCcvDeploy",
-    "model_load": "XCcvModelLoad",
-    "csharp_test": "XCcvCSharp",
-    "flow": "XCcvFlow",
-    "annotation": "XCcvAnnotation",
-    "training": "XCcvTraining",
-    "testing": "XCcvTesting",
-    "tools": "XCcvTools",
-    "defectgen": "XCcvDefectGen",
-}
-SHELL_EXE_NAMES = {
-    key: (name + ".exe" if os.name == "nt" else name)
-    for key, name in _SHELL_BINS.items()
-}
+from .entrypoints import (
+    SHELL_KEYS,
+    resolve_shell_exe,
+)
+from .entrypoints import (
+    platform_supported as _platform_supported,
+)
+from .i18n import tr
 
-# 直达页缺省参数（壳与页面均解析 argv：deploy=部署页；
-# deploy models=部署页模型加载子窗）
-PLATFORM_DEFAULT_ARGS = {
-    "deploy": ["deploy"],
-    "model_load": ["deploy", "models"],
-    "csharp_test": ["deploy", "csharp"],
-}
+# 仅 Windows 提供的平台（C# Demo 依赖 .NET Framework 编译器）
+WINDOWS_ONLY_PLATFORMS = ("csharp_test",)
+IS_WINDOWS = os.name == "nt"
+
+
+def platform_supported(key: str) -> bool:
+    """Whether a platform key can run on this OS (Linux hides Windows-only platforms)."""
+    return _platform_supported(key, is_windows=IS_WINDOWS)
 
 
 def shell_exe(key: str = "main") -> str:
     """指定平台的桌面壳可执行文件路径；找不到返回空串。
 
-    查找顺序：环境变量 XCCV_SHELL_EXE（壳内进程或显式指定，取所在目录 +
-    平台可执行文件名）→ 开发树构建产物 xccv/webapp/src-tauri/target/
-    <release|debug>（release 优先）。
+    统一映射见 xccv.entrypoints：环境变量 XCCV_SHELL_EXE 优先（壳内进程或
+    显式指定，取所在目录 + 平台可执行文件名），其次开发树构建产物
+    xccv/webapp/src-tauri/target/<release|debug>（release 优先）。
     """
-    name = SHELL_EXE_NAMES.get(key, "")
-    if not name:
-        return ""
-    env = os.environ.get("XCCV_SHELL_EXE", "").strip()
-    if env:
-        p = Path(env)
-        if p.is_file():
-            if p.name.lower() == name.lower():
-                return str(p)
-            sibling = p.parent / name
-            if sibling.is_file():
-                return str(sibling)
-    target = app_root() / "xccv" / "webapp" / "src-tauri" / "target"
-    for profile in ("release", "debug"):
-        candidate = target / profile / name
-        if candidate.is_file():
-            return str(candidate)
-    return ""
+    return resolve_shell_exe(key, root=app_root())
 
 
 def shell_launch(key: str, arg: str | None = None) -> subprocess.Popen | None:
@@ -81,8 +52,11 @@ def shell_launch(key: str, arg: str | None = None) -> subprocess.Popen | None:
     壳可执行文件不可用、或该键没有壳形态时返回 None（调用方给出指引）。
     """
     exe = shell_exe(key)
-    if not (exe and key in SHELL_KEYS):
+    if not (exe and key in SHELL_KEYS) or not platform_supported(key):
         return None
+    if arg is not None and (not isinstance(arg, str) or len(arg) > 4096
+                            or "\x00" in arg):
+        raise ValueError("平台启动参数非法（须为不含 NUL 的短字符串）")
     args = [arg] if arg else list(PLATFORM_DEFAULT_ARGS.get(key, []))
     return subprocess.Popen([exe, *args], cwd=str(app_root()),
                             close_fds=True)
@@ -94,6 +68,8 @@ def launch_platform(key: str, arg: str | None = None) -> subprocess.Popen:
     arg 为可选的命令行参数（如数据体检的「去标注平台处理」把数据集目录
     传给标注平台）。
     """
+    if not platform_supported(key):
+        raise RuntimeError(tr("C# 测试平台仅支持 Windows（需要 .NET Framework 编译器）"))
     launched = shell_launch(key, arg)
     if launched is not None:
         return launched

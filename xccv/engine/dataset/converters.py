@@ -6,6 +6,7 @@
 - COCO 目标构造（rcnn 内存元数据与训练目标使用）。
 """
 
+import logging
 import random
 import re
 from pathlib import Path
@@ -32,7 +33,9 @@ def split_samples(samples: list[Sample], val_ratio: float, seed: int = 42,
     stratify_labels=True（检测/分割，图含多类别标注）按「图的类别组合」分层——
     稀有类别所在图按同比例进验证集，避免验证集缺类导致该类 AP 恒为空
     。
-    val_ratio=0 时验证集直接复用训练集，保证指标曲线可用。
+    val_ratio=0 时验证集直接复用训练集，保证指标曲线可用。样本过少致独立
+    验证集为空时同样回退复用（记警告日志）；按组划分（group_split）组数
+    不足则显式报错（防同图 tile 泄漏静默失效）。
     train_ratio：训练集占比（0~1）；None 时 = 1-val_ratio（旧口径，划分结果
     与历史版本完全一致）。train_ratio + val_ratio > 1 时允许重叠——验证集
     先从全集抽出，训练集再从全集抽出，支持稀缺类别场景的
@@ -78,6 +81,13 @@ def split_samples(samples: list[Sample], val_ratio: float, seed: int = 42,
         train = [s for k in train_groups for s in groups[k]]
         val = [s for k in val_groups for s in groups[k]]
         if not val and train:
+            if not overlap and val_ratio > 0:
+                # 互斥口径下组数不足（组全落训练侧）时拒绝静默复用训练集
+                # 当验证集——防泄漏失效、指标失真（旧缺陷）
+                raise ValueError(
+                    f"分组划分不足以产出验证集（共 {len(keys)} 组，验证比例 "
+                    f"{val_ratio:.2f}）：请增加数据组数或调大验证比例/调小"
+                    "训练比例")
             val = list(train)
         return train, val
 
@@ -128,6 +138,12 @@ def split_samples(samples: list[Sample], val_ratio: float, seed: int = 42,
         shuffled = [samples[i] for i in idx]
         train, val = _split_pool(shuffled)
     if not val:
+        # 样本级划分不足（样本过少）：沿用回退语义（小数据集可用性——
+        # 健康体检/2 图演示数据集照常可跑），但显式告警不再无声
+        logging.getLogger(__name__).warning(
+            "样本划分不足以产出独立验证集（共 %d 张，验证比例 %.2f）——"
+            "验证集复用训练集，该划分下验证指标偏乐观",
+            len(samples), val_ratio)
         val = list(train)
     return train, val
 

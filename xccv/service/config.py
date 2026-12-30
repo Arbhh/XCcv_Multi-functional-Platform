@@ -59,7 +59,9 @@ class ServiceConfig:
     ws_rate_limit: int = 60                 # WS 单连接每秒帧数上限（超出断连 1013；0=不限）
     trusted_proxies: list[str] = field(default_factory=lambda: ["127.0.0.1/32", "::1/128"])
     # 可信代理 CIDR：仅当 TCP 对端命中时才采信 X-Forwarded-For 判定实际客户端
-    # （脱敏/?api_key=/health 分级全按"实际客户端"口径；同机 nginx 反代默认覆盖）
+    # （脱敏/?api_key=/health 分级全按"实际客户端"口径；同机 nginx 反代默认覆盖）。
+    # 部署前提：反代必须追加真实对端 IP（$proxy_add_x_forwarded_for），
+    # 原样透传客户端自带 XFF 会使回环判定可被远端伪造。
     debug_paths: bool = False               # True 时流程结果回真实 source.path（调试用）
 
     def __post_init__(self):
@@ -113,6 +115,11 @@ def _backup_corrupt_and_raise(raw: str, cause: Exception) -> "CorruptConfigError
     except OSError:
         backup = CONFIG_PATH.with_name(f"{CONFIG_PATH.name}.corrupt-{stamp}.bak")
         backup.write_text(raw, encoding="utf-8")
+    try:
+        # 备份含密钥字段，权限随主配置收紧（尽力而为）
+        tighten_file_acl(backup)
+    except OSError:
+        pass
     return CorruptConfigError(
         f"服务配置损坏，已拒绝启动以保护数据：{CONFIG_PATH}\n"
         f"原因：{cause}\n原文件已备份为：{backup}\n"
@@ -184,8 +191,16 @@ def save_config(cfg: ServiceConfig) -> None:
 def _atomic_write_json(obj: dict) -> None:
     SERVICE_DATA_DIR.mkdir(parents=True, exist_ok=True)
     tmp = CONFIG_PATH.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=1),
-                   encoding="utf-8")
+    try:
+        tmp.unlink()            # 清理上次崩溃遗留的半截临时文件
+    except OSError:
+        pass
+    data = json.dumps(obj, ensure_ascii=False, indent=1).encode("utf-8")
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data)
+    # 临时文件在创建/写入前即按 0600 收紧；Windows 再补 ACL 与替换后收紧
+    tighten_file_acl(tmp)
     os.replace(tmp, CONFIG_PATH)
     tighten_file_acl(CONFIG_PATH)
 

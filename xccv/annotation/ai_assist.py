@@ -630,6 +630,7 @@ def generate(request: GenerateRequest) -> GenerateResponse:
             return GenerateResponse(annotations=[])
         data = ses.call(
             "decode", seq=int((emb.meta or {}).get("seq", -1)),
+            gen=str((emb.meta or {}).get("gen", "")),
             points=[[float(p[0]), float(p[1])] for p in pts],
             labels=[int(v) for v in
                     (request.prompt.point_labels or [1] * len(pts))],

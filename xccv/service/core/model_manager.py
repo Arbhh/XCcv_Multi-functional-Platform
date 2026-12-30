@@ -44,6 +44,7 @@ class ModelEntry:
     last_used: float = 0.0
     train_input: int = 0   # 训练输入边长（meta；>0 时推理自动降采样并还原）
     retired: bool = False  # 已摘表：在途推理须重检拒绝
+    score_semantics: dict = field(default_factory=dict)  # 加载时快照（卸载竞态仍可读）
 
 
 def _estimate_params_mb(model) -> float:
@@ -125,6 +126,7 @@ class ModelManager:
         self._entries: dict[str, ModelEntry] = {}
         self._seq = itertools.count(1)
         self._loading: dict[str, threading.Lock] = {}  # per-path 单飞锁（防同路径并发双载）
+        self._load_lock = threading.Lock()  # 全局加载串行（约束并发加载峰值显存/内存）
 
     # ---- 查询 ----
     def list(self) -> list[dict]:
@@ -137,8 +139,7 @@ class ModelManager:
                 "path": PureWindowsPath(e.path).name, "params_mb": e.params_mb,
                 "loaded_at": e.loaded_at, "last_used": e.last_used,
                 # 对外分数语义随模型状态透出（追加契约键）
-                "score_semantics": dict(getattr(e.model, "score_semantics",
-                                                None) or {}),
+                "score_semantics": dict(e.score_semantics or {}),
             } for e in items]
 
     def get(self, model_id: str) -> ModelEntry:
@@ -151,6 +152,13 @@ class ModelManager:
     # ---- 生命周期 ----
     def load(self, path: Path, device: str = "auto", alias: str = "",
              warmup: bool = False) -> ModelEntry:
+        """加载（阻塞）；全局加载串行（并发加载不叠加峰值显存/内存）。"""
+        with self._load_lock:
+            return self._load_impl(path, device=device, alias=alias,
+                                   warmup=warmup)
+
+    def _load_impl(self, path: Path, device: str = "auto", alias: str = "",
+                   warmup: bool = False) -> ModelEntry:
         """加载（阻塞）；同一路径重复加载返回既有句柄（幂等）。
 
         并发语义：同路径并发加载经 per-path 单飞锁只执行一次真实加载
@@ -198,7 +206,9 @@ class ModelManager:
                         device=str(getattr(model, "device", device)),
                         loaded_at=now, last_used=now,
                         params_mb=_estimate_params_mb(model),
-                        train_input=train_input)
+                        train_input=train_input,
+                        score_semantics=dict(
+                            getattr(model, "score_semantics", None) or {}))
                     # LRU：超上限先摘最久未用的注册（锁内只摘表）——重清理
                     # 移到锁外，秒级 gc/CUDA 清理不再阻塞并发的 /v1/models/*
                     evicted = []

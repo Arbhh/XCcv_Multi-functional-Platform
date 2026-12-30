@@ -136,7 +136,7 @@ def _infer_one(request: Request, image: np.ndarray, filename: str,
             model={"file": PureWindowsPath(entry.path).name, "name": entry.alias},
             inference={"conf": _conf, "iou": _iou},   # 回显实际生效值（含默认值补齐）
             prediction=pred, classes=entry.classes,
-            score_semantics=getattr(entry.model, "score_semantics", None))
+            score_semantics=dict(entry.score_semantics or {}) or None)
     return payload, entry, pred
 
 

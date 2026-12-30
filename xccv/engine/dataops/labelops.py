@@ -40,8 +40,16 @@ def _load_json(path: Path):
 
 
 def _dump_json(path: Path, data) -> None:
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+    """原子改写 + 同目录 .bak 备份：标注文件是用户劳动成果，改写损坏或
+    误替换都可从备份原样找回（备份仅保留最近一次）。"""
+    from ..io_utils import _atomic_write_text
+
+    try:
+        shutil.copy2(path, path.with_name(path.name + ".bak"))
+    except OSError as exc:
+        log.debug("标注备份失败（改写继续）: %s: %s", path, exc)
+    text = json.dumps(data, ensure_ascii=False, indent=2)
+    _atomic_write_text(path, text)
 
 
 def scan_pairs(root: Path) -> list:
@@ -261,13 +269,18 @@ def apply_delete(entries: list, backup_dir: Path | None = None) -> dict:
     _parents = {str(Path(e.json_path).parent) for e in entries if e.json_path} | \
         {str(Path(e.image_path).parent) for e in entries
          if getattr(e, "image_path", None)}
-    backup_root = Path(osp.commonpath(_parents)) if _parents else Path()
+    backup_root: Path | None = Path()
+    if _parents:
+        try:
+            backup_root = Path(osp.commonpath(_parents))
+        except ValueError:
+            backup_root = None   # 跨盘符无公共父目录：退化为扁平备份（_N 序号防重名）
 
     def _backup(path: Path) -> None:
         if backup_dir is None:
             return
         try:
-            sub = path.parent.relative_to(backup_root)
+            sub = path.parent.relative_to(backup_root) if backup_root is not None else Path()
         except ValueError:
             sub = Path()
         bdir = Path(backup_dir) / sub

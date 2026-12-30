@@ -75,6 +75,7 @@ export default function TrainParamsPanel({ onStart }: { onStart: () => void }) {
   const setParam = useTrainingStore((s) => s.setParam)
   const saveParams = useTrainingStore((s) => s.saveParams)
   const selected = useTrainingStore((s) => s.selected)
+  const task = useTrainingStore((s) => String(s.detail?.project.task ?? ''))
   const [mode, setMode] = useState<Mode>('quick')
   const [recommend, setRecommend] = useState<string>('')
   const [preflightOpen, setPreflightOpen] = useState(false)
@@ -97,7 +98,6 @@ export default function TrainParamsPanel({ onStart }: { onStart: () => void }) {
   const isMask = modelName === 'maskrcnn' || modelName === 'maskrcnn18'
   const isSlim = modelName === 'maskrcnn18'
   const isYolo = modelName.startsWith('yolo')
-  const task = String(useTrainingStore.getState().detail?.project.task ?? '')
   const isDetSeg = task === 'detection' || task === 'segmentation'
   const isOcr = task === 'ocr'
   const presets = isFree ? FREE_PRESETS : PRESETS

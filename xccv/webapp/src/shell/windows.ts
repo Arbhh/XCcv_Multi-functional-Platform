@@ -6,6 +6,7 @@ import i18next from 'i18next'
 import type { WebviewOptions } from '@tauri-apps/api/webview'
 import type { WindowOptions } from '@tauri-apps/api/window'
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
+import { isLinuxHost } from '../lib/platform'
 
 /** 子窗口构造参数（WebviewWindow 构造签名的选项类型） */
 type ShellWindowOptions = Omit<WebviewOptions, 'x' | 'y' | 'width' | 'height'> & WindowOptions
@@ -124,11 +125,13 @@ export const subWindowSpecs = {
     minWidth: 900, minHeight: 600,
     showImmediately: true, background: '#f4f7fb',
   }),
-  /** 推理服务灵动岛：置顶、不进任务栏、不可缩放、透明底（胶囊由页面自绘） */
+  /** 推理服务灵动岛：置顶、不进任务栏、透明底（胶囊由页面自绘）。
+   *  Linux/GTK 下不可缩放窗口会被 WM 以固定尺寸提示钳制，程序化收起/展开
+   *  失效（窗口停在展开尺寸），故 Linux 保持可缩放由页面控制尺寸。 */
   island: (position: [number, number]): ShellWindowSpec => ({
     label: 'island', url: pageUrl('island'),
     title: t('titlebar.service'), width: 440, height: 40,
-    alwaysOnTop: true, skipTaskbar: true, resizable: false,
+    alwaysOnTop: true, skipTaskbar: true, resizable: isLinuxHost(),
     transparent: true, shadow: false, position,
   }),
 }
@@ -171,7 +174,21 @@ export async function openShellWindow(spec: ShellWindowSpec): Promise<OpenResult
     options.x = spec.position[0]
     options.y = spec.position[1]
   }
-  new WebviewWindow(spec.label, options)
+  const win = new WebviewWindow(spec.label, options)
+  if (spec.transparent && isLinuxHost()) {
+    // Linux without a compositor cannot create transparent windows: fall back
+    // to an opaque capsule window so the status island still works.
+    void win.once('tauri://error', () => {
+      const sep = spec.url.includes('?') ? '&' : '?'
+      const fallback: ShellWindowOptions = {
+        ...options,
+        url: `${spec.url}${sep}opaque=1`,
+        transparent: false,
+        backgroundColor: '#111827',
+      }
+      new WebviewWindow(spec.label, fallback)
+    })
+  }
   return { opened: true, already: false }
 }
 

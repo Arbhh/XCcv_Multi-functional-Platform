@@ -19,6 +19,7 @@ import json
 import logging
 
 log = logging.getLogger(__name__)
+import threading
 import time
 import traceback
 from dataclasses import dataclass, field
@@ -32,6 +33,11 @@ _LOG = logging.getLogger("xccv.engine.flow")   # 平台日志系统统一捕获
 
 # 输入值内容签名的缓存属性名（同对象跨运行复用摘要，大图不重复计算）
 _SIG_ATTR = "_flow_key_sig"
+
+# 自定义算子执行截止（秒）：脚本死循环不再拖死整个会话/服务。线程无法
+# 强杀，超时后放弃等待并把游离线程留给进程回收；同会话后续自定义算子
+# 拒绝执行（防止多个游离线程叠加抢 CPU）。
+_CUSTOM_OP_TIMEOUT_SEC = 120.0
 
 
 def _mat_digest(mat) -> str:
@@ -153,8 +159,14 @@ class Executor:
         self._in_links: dict = {}    # (dst_id, dst_slot) -> (src_id, src_slot)
         self._out_links: dict = {}   # (src_id, src_slot) -> [(dst_id, dst_slot)]
         for lk in graph.get("links", []) or []:
-            src, dst = int(lk[1]), int(lk[3])
-            sslot, dslot = int(lk[2]), int(lk[4])
+            if not isinstance(lk, (list, tuple)) or len(lk) < 5:
+                raise FlowError(
+                    f"连线格式非法（应为 [link_id, src_id, src_slot, dst_id, dst_slot, type]）：{lk!r}")
+            try:
+                src, dst = int(lk[1]), int(lk[3])
+                sslot, dslot = int(lk[2]), int(lk[4])
+            except (TypeError, ValueError) as e:
+                raise FlowError(f"连线字段非法：{lk!r}") from e
             if (dst, dslot) in self._in_links:
                 dst_name = self._port_name(dst, dslot, output=False)
                 raise FlowError(f"节点 {dst} 的输入端口 {dst_name} 存在多条输入连线")
@@ -364,14 +376,55 @@ class Executor:
             return v.items[k].value
         return v
 
-    def _invoke_node(self, cls, inputs: dict, params: dict) -> dict:
-        """节点调用入口：先解包单元素集合，多张集合再逐张映射（并行输入语义）。"""
+    def _invoke_node(self, cls, inputs: dict, params: dict,
+                     op_type: str = "") -> dict:
+        """节点调用入口：先解包单元素集合，多张集合再逐张映射（并行输入语义）。
+
+        自定义算子（custom/ 前缀）走截止兜底执行。
+        """
+        if op_type.startswith("custom/"):
+            return self._invoke_custom_op_guarded(cls, inputs, params)
         if not getattr(cls, "HANDLES_LIST", False):
             inputs = self._scalarize_singletons(inputs)
             bundles = self._bundles(inputs)
             if bundles:
                 return self._map_over(cls, inputs, params, bundles)
         return cls().run(inputs, params, self.ctx)
+
+    def _invoke_custom_op_guarded(self, cls, inputs: dict, params: dict) -> dict:
+        """自定义算子截止兜底：独立线程执行 + 超时放弃等待。
+
+        脚本在宿主进程内运行（非子进程沙箱），线程不可强杀——超时后本
+        节点按失败收尾、同会话后续自定义算子拒绝执行（防游离线程叠加），
+        流程与服务主链路不再被死循环脚本拖死。
+        """
+        ctx = self.ctx
+        if getattr(ctx, "custom_op_runaway", False):
+            raise RuntimeError(
+                "本会话已有超时游离的自定义算子，后续自定义算子不再执行"
+                "（请修正脚本后新建会话重跑）")
+        box: dict = {}
+
+        def _work() -> None:
+            try:
+                box["out"] = cls().run(inputs, params, ctx)
+            except BaseException as e:  # noqa: BLE001 — 异常对象原样转交主线程判定
+                box["err"] = e
+
+        th = threading.Thread(target=_work, daemon=True, name="custom-op-run")
+        th.start()
+        th.join(_CUSTOM_OP_TIMEOUT_SEC)
+        if th.is_alive():
+            try:
+                ctx.custom_op_runaway = True   # 动态标记：RunContext 无 __slots__
+            except Exception:
+                log.debug("会话游离标记失败（不影响超时收尾）", exc_info=True)
+            raise RuntimeError(
+                f"自定义算子执行超时（>{_CUSTOM_OP_TIMEOUT_SEC:.0f}s）——已放弃等待；"
+                "请检查脚本是否存在死循环或长时间阻塞")
+        if "err" in box:
+            raise box["err"]
+        return box.get("out")  # type: ignore[return-value]
 
     def _map_over(self, cls, inputs: dict, params: dict, bundles: dict) -> dict:
         """逐张映射：标量输入广播、集合输入按 k 取第 k 张，输出重新集合。
@@ -466,7 +519,12 @@ class Executor:
             errs = cls().validate(params)
             if errs:
                 raise ValueError("；".join(errs))
-            out = self._invoke_node(cls, inputs, params)
+            prev_node = self.ctx.node_id
+            self.ctx.node_id = node_id
+            try:
+                out = self._invoke_node(cls, inputs, params, op_type=t)
+            finally:
+                self.ctx.node_id = prev_node
             if not isinstance(out, dict):
                 raise TypeError(f"run() 应返回 dict，得到 {type(out).__name__}")
             allowed = {p.name for p in cls.OUTPUTS}

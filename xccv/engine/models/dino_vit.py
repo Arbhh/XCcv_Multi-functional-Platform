@@ -185,6 +185,15 @@ class _TimmViT(nn.Module):
         return y[:, 1:].permute(0, 2, 1).contiguous()
 
 
+def _sha256_hex16(path: Path) -> str:
+    """Stream-hash a file and return the first 16 hex characters."""
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()[:16]
+
+
 def load_dino_vit(device: str = "cpu", depth: int = _DEPTH) -> tuple[nn.Module, str]:
     """构建 ViT 并加载权重；缺失/损坏时抛 FileNotFoundError/RuntimeError。
 
@@ -196,7 +205,7 @@ def load_dino_vit(device: str = "cpu", depth: int = _DEPTH) -> tuple[nn.Module, 
     ckpt = find_dino_checkpoint()
     if ckpt is None:
         raise FileNotFoundError(_DINO_MISSING_MSG)
-    digest = hashlib.sha256(ckpt.read_bytes()).hexdigest()[:16]
+    digest = _sha256_hex16(ckpt)
     try:
         import timm
 
@@ -234,7 +243,7 @@ def fingerprint_matches(digest_hex16: str) -> bool:
         ckpt = find_dino_checkpoint()
         if ckpt is None:
             return False
-        return hashlib.sha256(ckpt.read_bytes()).hexdigest()[:16] == digest_hex16
+        return _sha256_hex16(ckpt) == digest_hex16
     except Exception:  # noqa: BLE001  指纹辅助面：读取失败按不一致处理
         return False
 

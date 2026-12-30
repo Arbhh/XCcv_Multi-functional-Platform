@@ -302,15 +302,24 @@ class RemoteModelReloadTest(unittest.TestCase):
         self.assertEqual(session.loads, ["A.pt"])
 
     def test_path_separator_difference_does_not_reload(self):
-        """worker 回传的是 Path 归一后的路径串：分隔符/大小写不同不算换模型。"""
+        """worker 回传的是 Path 归一后的路径串：分隔符差异不算换模型；
+        大小写折叠仅 Windows 语义成立（POSIX 区分大小写，视为另一模型）。"""
+        import os
+
         from xccv.sessions.flow_infer import RemoteFlowModel
 
         session = self._FakeSession()
         model_a = RemoteFlowModel("E:/models/Best.pt", session=session)
         model_a.predict(_image())
-        session.loaded_path = "e:\\MODELS\\best.pt"
+        session.loaded_path = "E:\\models\\Best.pt"     # 仅分隔符不同
         model_a.predict(_image())
         self.assertEqual(session.loads, ["E:/models/Best.pt"])
+        session.loaded_path = "e:/models/best.pt"       # 仅大小写不同
+        model_a.predict(_image())
+        if os.name == "nt":
+            self.assertEqual(session.loads, ["E:/models/Best.pt"])
+        else:
+            self.assertEqual(session.loads, ["E:/models/Best.pt", "E:/models/Best.pt"])
 
     def test_reload_after_worker_restart(self):
         from xccv.sessions.flow_infer import RemoteFlowModel

@@ -68,8 +68,13 @@ def unpack_ovir_zip(blob: bytes) -> tuple[bytes, bytes, bytes]:
     metadata.yaml 为 YOLO 档随包成员（ultralytics 加载强依赖）；
     旧容器无该成员时返回空字节。"""
     with zipfile.ZipFile(BytesIO(blob)) as z:
-        xml = z.read("model.xml")
-        bin_ = z.read("model.bin")
+        try:
+            xml = z.read("model.xml")
+            bin_ = z.read("model.bin")
+        except KeyError as e:
+            raise ValueError(
+                "OpenVINO 容器缺少 model.xml/model.bin，文件疑似损坏，"
+                "请重新导出模型") from e
         try:
             meta_yaml = z.read("metadata.yaml")
         except KeyError:
@@ -111,7 +116,7 @@ class _OvFeatureEngine:
             dims = [int(d.get_length()) if getattr(d, "is_static", True)
                     else -1 for d in ps]
         else:
-            # CR#7：仅限无 partial_shape 属性的旧版 openvino（其静态输入
+            # 兼容分支：仅限无 partial_shape 属性的旧版 openvino（其静态输入
             # 场景）——旧版若遇动态输入仍会裸抛 to_shape（原症状）；
             # 当前依赖 2026.5.x 恒走上方 partial_shape 分支
             dims = [int(d) for d in model.inputs[0].shape]

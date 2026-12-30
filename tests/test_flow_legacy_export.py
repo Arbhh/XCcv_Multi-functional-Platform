@@ -8,7 +8,7 @@
 
 # == 来源模块：test_flow_legacy ==
 """测试：legacy 适配（旧 8 节点薄委托）、三格式统一读取、
-新旧引擎等价性、Q2 分类走流程修复、节点级日志捕捉。"""
+新旧引擎等价性、分类 Prediction 走流程直通、节点级日志捕捉。"""
 
 import json
 import tempfile
@@ -88,6 +88,15 @@ class SniffFormatTest(unittest.TestCase):
                 "links": [[1, 1, 0, 2, 0]]}, ensure_ascii=False), encoding="utf-8")
             flow = df.load_flow(p)
             self.assertEqual([n["op"] for n in flow["nodes"]], ["confidence"])
+
+    def test_load_flow_empty_flow_returns_none(self):
+        import tempfile as _tf
+
+        with _tf.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "empty.json"
+            p.write_text(json.dumps({"version": 1, "nodes": []}),
+                         encoding="utf-8")
+            self.assertIsNone(df.load_flow(p))
 
 
 class EquivalenceTest(unittest.TestCase):
@@ -173,7 +182,7 @@ class FilterNodeTest(unittest.TestCase):
 
 class ApplyFlowSafeTest(unittest.TestCase):
     def test_classification_passthrough_keeps_probs(self):
-        """Q2：分类 Prediction（无框有 probs）原样直通，probs 不丢。"""
+        """分类 Prediction（无框有 probs）原样直通，probs 不丢。"""
         pred = Prediction(labels=[1], scores=[0.93], probs=[0.05, 0.93, 0.02])
         out, info = apply_flow_safe(pred, (48, 48), CHAIN, classes=CLASSES)
         self.assertIs(out, pred)
@@ -538,6 +547,20 @@ class EngineBlobTest(unittest.TestCase):
         meta, engine, extra = unpack_engine_blob(b"\x12\x34plain-engine")
         self.assertIsNone(meta)
         self.assertEqual(engine, b"\x12\x34plain-engine")
+        self.assertEqual(extra, b"")
+
+    def test_bad_metadata_strips_container_header(self):
+        import struct
+
+        from xccv.engine.model_export import pack_engine_blob, unpack_engine_blob
+
+        engine = b"\x00\x01" * 100
+        payload = pack_engine_blob({"kind": "classifier"}, engine, b"")
+        n_meta, _n_extra = struct.unpack_from("<II", payload, 4)
+        bad = payload[:12] + b"{" + b"x" * (n_meta - 1) + payload[12 + n_meta:]
+        meta, got, extra = unpack_engine_blob(bad)
+        self.assertIsNone(meta)
+        self.assertEqual(got, engine, "坏元数据仍须剥离完整 XCVE 容器头")
         self.assertEqual(extra, b"")
 
 

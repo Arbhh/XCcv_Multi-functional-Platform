@@ -51,7 +51,7 @@ test('模型工具：卡片墙进入 → 剪枝表单字段齐备', async ({ pag
 })
 
 test('数据网格：缩略图渲染 + 只看未标注筛选与计数', async ({ page }) => {
-  await page.goto('/src/pages/grid/harness.html#bridge=mock&view=grid&dataset=E:/demo/images')
+  await page.goto('/e2e/harness/grid.html#bridge=mock&view=grid&dataset=E:/demo/images')
   await expect(page.getByTestId('data-grid')).toBeVisible()
   await expect(page.getByTestId('grid-thumb').first()).toBeVisible()
   await expect(page.getByTestId('grid-counter')).toContainText('48')
@@ -71,7 +71,7 @@ test('数据网格：缩略图渲染 + 只看未标注筛选与计数', async ({
 
 test('实验对比：独立窗四块（参数/指标/双曲线/混淆矩阵）渲染', async ({ page }) => {
   await page.goto(
-    '/src/pages/grid/harness.html#bridge=mock&view=compare&project=Demo&runs=run_a,run_b')
+    '/e2e/harness/grid.html#bridge=mock&view=compare&project=Demo&runs=run_a,run_b')
   await expect(page.getByTestId('compare-view')).toBeVisible()
   await expect(page.getByTestId('compare-legend').locator('.grid-legend-item')).toHaveCount(2)
 

@@ -159,11 +159,9 @@ const Thumb = memo(function Thumb({ item, color, onOpen, verdictStatus, onContex
            双击与悬停按钮在触摸输入下均不可达，单击是唯一通用打开路径；
            右键菜单（contextMenu 事件）与左键单击互不冲突 */
         onClick={() => {
-          console.warn('[ui-debug] thumb click →', item.file)
           onOpen(item.path)
         }}
         onDoubleClick={() => {
-          console.warn('[ui-debug] thumb dblclick →', item.file)
           onOpen(item.path)
         }}
       >
@@ -188,7 +186,6 @@ const Thumb = memo(function Thumb({ item, color, onOpen, verdictStatus, onContex
           title={t('resultView.titleShort')}
           onClick={(e) => {
             e.stopPropagation()
-            console.warn('[ui-debug] thumb-open btn →', item.file)
             onOpen(item.path)
           }}
         >

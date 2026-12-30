@@ -22,10 +22,13 @@ op.json（schema=1）::
   （保留类型），嵌在长串里则按文本插值；子流程不得再引用 custom/ 算子
   （防递归）；输入/输出端口类型须与子流程对应端口一致。
 - script：受控片段——顶层只允许 import / 函数定义 / 常量赋值；import 仅限
-  numpy / cv2 / math / statistics；禁用 eval / exec / open / __import__ /
-  compile / globals / getattr 等与任何双下划线属性；compile 预检；以受限
-  builtins 执行。**这是防误用的受控环境，不是对抗恶意代码的安全沙箱**——
-  算子文件来自本机用户自己（或其信任的来源）。
+  numpy / cv2 / math / statistics；模块成员访问走属性链白名单守卫（模块型
+  子对象默认拦截、下划线成员拦截、np.load 强制 allow_pickle=False，放行表
+  见 _ALLOWED_SUBMODULES 白名单修改区）；禁用 eval / exec / open /
+  __import__ / compile / globals / getattr 等；compile 预检；以受限
+  builtins 执行，执行期带截止兜底（executor）。**这是防误用的受控环境，
+  不是对抗恶意代码的安全沙箱**——算子/流程包来自本机用户自己（或其信任
+  的来源）；导入外来流程包时界面对内嵌模型给出可信性提示。
 - ``.xcvop``：zip 包，仅含 ``op.json``（导入时校验成员名与大小）。
 """
 
@@ -33,13 +36,14 @@ import ast
 import copy
 import json
 import re
+import types
 import zipfile
 from pathlib import Path
 from typing import ClassVar
 
 from .ir import PORT_TYPES, Geometry, ImageData, MeasureResult, NumberVal
 from .node_base import PARAM_TYPES, ParamSpec, Port, VisionNode
-from .registry import get_node_class, register_node, registered_names, unregister_node
+from .registry import get_node_class, replace_registered
 
 PREFIX = "custom/"
 CATEGORY = "自定义"
@@ -53,6 +57,10 @@ _ID_RE = re.compile(r"^[a-z][a-z0-9_]{1,40}$")
 _NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,40}$")
 _PLACEHOLDER = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 _MAX_XCVOP_BYTES = 2 * 1024 * 1024
+# 静态期已知模块型属性名（保存期即提示；运行期守卫见属性链白名单修改区）
+_MODULE_LIKE_ATTRS = frozenset({
+    "os", "sys", "ctypes", "ctypeslib", "subprocess", "shutil", "pathlib",
+    "importlib", "pickle", "tempfile", "socket", "builtins", "platform"})
 
 _loaded_once = False
 
@@ -110,6 +118,10 @@ def check_script(code: str) -> list:
             errs.append(f"第 {sub.lineno} 行：禁止使用 {sub.id}")
         elif isinstance(sub, ast.Attribute) and sub.attr.startswith("__"):
             errs.append(f"第 {sub.lineno} 行：禁止访问双下划线属性 {sub.attr}")
+        elif isinstance(sub, ast.Attribute) and sub.attr in _MODULE_LIKE_ATTRS:
+            errs.append(
+                f"第 {sub.lineno} 行：禁止访问模块型成员 {sub.attr}"
+                "（属性链白名单仅放行数据/函数成员）")
         elif isinstance(sub, (ast.Global, ast.Nonlocal)):
             errs.append(f"第 {sub.lineno} 行：禁止 global / nonlocal")
     if not run_ok:
@@ -122,10 +134,78 @@ def check_script(code: str) -> list:
     return errs
 
 
+# ------------------------------------------------------------------ 属性链白名单
+# 【白名单修改区 —— 专业人员维护入口】
+# 自定义算子脚本对模块的一切成员访问都经过守卫代理：
+#   1) 模块型子对象默认拦截（堵 cv2.os / cv2.sys / np.ctypeslib 等
+#      逃逸面），仅下表登记的子模块放行；
+#   2) 下划线成员一律拦截（防 __class__ 等反射逃逸）；
+#   3) np.load 的 allow_pickle 恒被剥离（pickle 反序列化逃逸面）。
+# 需要新增可用成员/子模块时只改 _ALLOWED_SUBMODULES；不要改回"仅拦截
+# 双下划线"的旧口径——脚本在服务进程内执行，属性链是主要逃逸面。
+_ALLOWED_SUBMODULES = {
+    "np": frozenset({"random", "linalg"}),
+    "cv2": frozenset(),
+    "math": frozenset(),
+    "statistics": frozenset(),
+}
+
+
+class _GuardedModule:
+    """模块成员守卫代理（放行范围见 _ALLOWED_SUBMODULES 白名单修改区）。"""
+
+    def __init__(self, mod, root: str):
+        object.__setattr__(self, "_mod", mod)
+        object.__setattr__(self, "_root", root)
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(
+                f"自定义脚本禁止访问下划线成员 {self._root}.{name}")
+        if self._root == "np" and name == "load":
+            return _guarded_np_load
+        obj = getattr(self._mod, name)
+        if isinstance(obj, types.ModuleType):
+            if name not in _ALLOWED_SUBMODULES.get(self._root, frozenset()):
+                allowed = sorted(_ALLOWED_SUBMODULES.get(self._root, ()))
+                raise AttributeError(
+                    f"自定义脚本不允许访问模块型成员 {self._root}.{name}"
+                    f"（放行的子模块：{allowed or '无'}）")
+            return _GuardedModule(obj, f"{self._root}.{name}")
+        return obj
+
+
+_real_np_load = None
+
+
+def _guarded_np_load(*args, **kwargs):
+    """np.load 守卫：allow_pickle 恒关（对象数组可执行任意代码）。"""
+    global _real_np_load
+    if _real_np_load is None:
+        import numpy as _np
+
+        _real_np_load = _np.load
+    kwargs.pop("allow_pickle", None)
+    return _real_np_load(*args, **kwargs)
+
+
 def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
     if level or name.split(".")[0] not in ALLOWED_IMPORTS:
         raise ImportError(f"自定义脚本不允许 import {name}")
-    return __import__(name, globals, locals, fromlist, level)
+    root = name.split(".")[0]
+    mod = __import__(name, globals, locals, fromlist, level)
+    if fromlist:
+        # from numpy import xxx：逐个成员校验，模块型成员仅限白名单子模块
+        for item in fromlist:
+            obj = getattr(mod, str(item), None)
+            if (isinstance(obj, types.ModuleType)
+                    and str(item) not in _ALLOWED_SUBMODULES.get(root, frozenset())):
+                raise ImportError(
+                    f"自定义脚本不允许 import {root}.{item}（模块型成员）")
+        return mod
+    # import numpy[.xxx] [as y]：绑定名一律换成守卫代理（否则裸模块
+    # 重新入局即绕过属性链白名单）
+    return _GuardedModule(mod, root)
 
 
 import builtins as _builtins_mod  # 显式 import（__builtins__ 在
@@ -151,10 +231,25 @@ def _compile_script(op_id: str, code: str):
     import numpy as np
 
     glb = {"__builtins__": dict(_SAFE_BUILTINS), "__name__": f"custom_{op_id}",
-           "np": np, "cv2": cv2, "math": math, "ImageData": ImageData,
+           "np": _GuardedModule(np, "np"), "cv2": _GuardedModule(cv2, "cv2"),
+           "math": _GuardedModule(math, "math"), "ImageData": ImageData,
            "Geometry": Geometry, "MeasureResult": MeasureResult, "NumberVal": NumberVal}
     exec(compile(code, f"<custom/{op_id}>", "exec"), glb)
-    return glb["run"]
+    user_run = glb["run"]
+
+    def run(*args, **kwargs):
+        try:
+            return user_run(*args, **kwargs)
+        except SystemExit as e:
+            # SystemExit 继承 BaseException，节点隔离层的 except Exception
+            # 接不住——把"退出进程"降级为本节点失败（旧缺陷：可穿透节点
+            # 隔离直达服务进程退出）
+            raise RuntimeError(
+                f"自定义算子试图退出进程（SystemExit: {e.code}），已拦截"
+                "并按节点失败处理") from None
+
+    run.__wrapped__ = user_run  # type: ignore[attr-defined]  # 脚本函数本体（受限 globals 所在层，供安检内省）
+    return run
 
 
 # ------------------------------------------------------------------ 定义校验
@@ -387,31 +482,37 @@ def build_node_class(d: dict) -> type:
 
 # ------------------------------------------------------------------ 加载 / 存取
 def load_custom_ops(root: Path | None = None) -> tuple:
-    """（热）重载：注销全部 custom/ 节点后按目录重新注册。返回 (已加载名单, 错误列表)。"""
+    """（热）重载：校验并构建全部自定义节点后原子替换注册表（不出现空窗）。"""
     global _loaded_once
     _loaded_once = True
-    for name in registered_names(PREFIX):
-        unregister_node(name)
     folder = operators_dir(root)
     loaded: list = []
     errors: list = []
-    if not folder.is_dir():
-        return loaded, errors
-    for f in sorted(folder.glob("*.op.json")):
-        try:
-            d = json.loads(f.read_text(encoding="utf-8"))
-        except Exception as e:  # noqa: BLE001
-            errors.append(f"{f.name}：JSON 解析失败（{e}）")
-            continue
-        errs = validate_op_def(d)
-        if errs:
-            errors.append(f"{f.name}：" + "；".join(errs))
-            continue
-        if get_node_class(PREFIX + d["id"]) is not None:
-            errors.append(f"{f.name}：算子 id {d['id']} 重复")
-            continue
-        register_node(build_node_class(d))
-        loaded.append(PREFIX + d["id"])
+    classes: list = []
+    seen: set = set()
+    if folder.is_dir():
+        for f in sorted(folder.glob("*.op.json")):
+            try:
+                d = json.loads(f.read_text(encoding="utf-8"))
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"{f.name}：JSON 解析失败（{e}）")
+                continue
+            try:
+                errs = validate_op_def(d)
+                if errs:
+                    errors.append(f"{f.name}：" + "；".join(errs))
+                    continue
+                op_id = str(d["id"])
+                if op_id in seen:
+                    errors.append(f"{f.name}：算子 id {op_id} 重复")
+                    continue
+                seen.add(op_id)
+                classes.append(build_node_class(d))
+            except Exception as e:  # noqa: BLE001 — 单个坏算子隔离登记，不中断整批（旧缺陷：拖垮全部加载）
+                errors.append(f"{f.name}：加载失败（{type(e).__name__}: {e}）")
+                continue
+            loaded.append(PREFIX + d["id"])
+    replace_registered(PREFIX, classes)
     return loaded, errors
 
 
@@ -431,7 +532,9 @@ def save_op(d: dict, root: Path | None = None, overwrite: bool = True) -> Path:
     path = folder / f"{d['id']}.op.json"
     if path.exists() and not overwrite:
         raise FileExistsError(f"算子 {d['id']} 已存在")
-    path.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    from ..io_utils import _atomic_write_text
+
+    _atomic_write_text(path, json.dumps(d, ensure_ascii=False, indent=1))
     load_custom_ops(root)
     return path
 

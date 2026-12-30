@@ -139,15 +139,33 @@ def list_projects() -> list[str]:
 def load_project_file(path) -> Project:
     """从任意 project.json 路径装载项目（含旧版字段迁移）——训练子进程
     用它按父进程给定的确切路径装载（PROJECTS_DIR 可能被运行态重定向，
-    项目名解析会走错目录）。"""
-    data = read_json(Path(path))
+    项目名解析会走错目录）。
+
+    损坏/空文件抛出带路径的可读 ValueError；旧版 image_size 非数值按未设置
+    处理（不因旧脏字段阻断加载）。
+    """
+    src = Path(path)
+    try:
+        data = read_json(src)
+    except Exception as e:
+        raise ValueError(
+            f"项目文件损坏或为空：{src}（{type(e).__name__}: {e}）") from e
+    if not isinstance(data, dict):  # 非对象 JSON 按损坏文件口径统一 ValueError
+        raise ValueError(f"项目文件格式非法（应为 JSON 对象）：{src}")  # noqa: TRY004
     fields = Project.__dataclass_fields__
     if "image_size" in data:  # 旧版迁移：方形输入尺寸 → 增强策略 resize（宽高一致）
-        old = data.pop("image_size") or 0
+        try:
+            old = int(data.pop("image_size") or 0)
+        except (TypeError, ValueError):
+            old = 0
         if old > 0 and not data.get("augment_ops"):
-            data["augment_ops"] = {"resize": {"width": int(old), "height": int(old)}}
+            data["augment_ops"] = {"resize": {"width": old, "height": old}}
     if "train_ratio" not in data:  # 旧版迁移：只有验证集比例 → 训练集 = 1 - 验证集
-        data["train_ratio"] = round(1.0 - float(data.get("val_ratio", 0.2)), 4)
+        try:
+            val = float(data.get("val_ratio", 0.2))
+        except (TypeError, ValueError):
+            val = 0.2
+        data["train_ratio"] = round(1.0 - val, 4)
     # 兼容旧版本项目文件：缺失的新字段走 dataclass 默认值
     return Project(**{k: v for k, v in data.items() if k in fields})
 
@@ -204,7 +222,7 @@ def save_project(project: Project, old_name: str | None = None) -> None:
         else:
             shutil.move(str(old_dir), str(new_dir))
         moved = True
-    if moved:
+    if moved and old_dir is not None:
         _rewrite_project_paths(project, old_dir, new_dir)
     project.save()
 
@@ -254,7 +272,15 @@ def _rewrite_project_paths(project: Project, old_dir: Path, new_dir: Path) -> No
 
 
 def delete_project(name: str) -> None:
-    shutil.rmtree(_project_dir(name), ignore_errors=True)
+    """删除项目目录；删除失败（文件占用/权限）不静默成功。"""
+    path = _project_dir(name)
+    if not path.exists():
+        return
+    try:
+        shutil.rmtree(path)
+    except OSError as e:
+        raise RuntimeError(
+            f"删除项目失败（文件可能被占用或无权限）：{path}（{e}）") from e
 
 
 def list_pruned_models(project: Project) -> list[Path]:

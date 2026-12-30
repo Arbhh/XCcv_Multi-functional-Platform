@@ -1,5 +1,5 @@
 import { copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs'
-import { extname, join, resolve } from 'node:path'
+import { extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -25,10 +25,18 @@ function flowCanvasPages(): Plugin {
     name: 'xccv:flow-canvas-pages',
     configureServer(server) {
       server.middlewares.use('/flow-canvas', (req, res, next) => {
-        const rel = decodeURIComponent((req.url || '/').split('?')[0]).replace(/^\/+/, '')
-          || 'index.html'
+        let decoded: string
+        try {
+          decoded = decodeURIComponent((req.url || '/').split('?')[0])
+        } catch {
+          next()
+          return
+        }
+        const rel = decoded.replace(/^\/+/, '') || 'index.html'
         const file = resolve(base, rel)
-        if (!file.startsWith(base) || !existsSync(file) || !statSync(file).isFile()) {
+        const relCheck = relative(base, file)
+        if (relCheck.startsWith('..') || isAbsolute(relCheck)
+          || !existsSync(file) || !statSync(file).isFile()) {
           next()
           return
         }
@@ -87,6 +95,20 @@ export default defineConfig({
   },
   build: {
     modulePreload: false,
-    chunkSizeWarningLimit: 2600,
+    chunkSizeWarningLimit: 1200,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return
+          if (id.includes('/echarts/') || id.includes('/zrender/')) return 'vendor-echarts'
+          if (id.includes('/uplot/')) return 'vendor-uplot'
+          if (id.includes('/antd/') || id.includes('/@ant-design/')
+            || id.includes('/@rc-component/') || id.includes('/rc-')
+            || id.includes('/dayjs/')) return 'vendor-antd'
+          if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) return 'vendor-react'
+          return 'vendor'
+        },
+      },
+    },
   },
 })

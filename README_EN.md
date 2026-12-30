@@ -41,16 +41,21 @@ The UI supports **Chinese / English switching**, applied across the whole platfo
 
 ## Requirements
 
-- Windows 10 / 11 (x64)
+- Windows 10 / 11 (x64) or Ubuntu 22.04 / 24.04 (x86_64)
 - Python 3.11 (a dedicated virtual environment is recommended)
 - GPU: optional. An NVIDIA GPU speeds up training and inference; CPU also works
   (small models recommended)
 - Disk: dependencies (PyTorch etc.) need about 6–8 GB
 - Optional: TensorRT runtime (needed for `.engine` export/inference). Export and inference
   share the same virtual environment, so install it there: `venv\Scripts\pip install tensorrt`
-  (matching your CUDA major version), or set `TENSORRT_DIR` to a folder containing `nvinfer_10.dll`
+  (Windows) or `venv/bin/pip install tensorrt` (Linux), matching your CUDA major version;
+  or set `TENSORRT_DIR` to a folder containing `nvinfer_10.dll` (Windows) or `libnvinfer.so` (Linux)
 - OpenVINO runtime (`.ovir` accelerated models, export & inference on CPU alone): installed by
   default via `requirements.txt` (export and loading both work)
+- Linux system libraries (Ubuntu/Debian): `libgl1 libglib2.0-0 fonts-noto-cjk`; building the
+  desktop shells from source additionally needs `libwebkit2gtk-4.1-dev libgtk-3-dev
+  libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev patchelf pkg-config
+  build-essential`
 
 ## Installation
 
@@ -70,11 +75,16 @@ failure branches (no GPU / offline / proxy / permission / missing Node or Rust)
 carry guidance.
 
 > **Frontend and shell build prerequisites**: only a source checkout needs
-> Node.js >=18 (`.nvmrc=24`), pnpm 10.34.9 and the Rust toolchain
+> Node.js (pinned `v24.24.0`, `.nvmrc=24.24.0`), pnpm 10.34.9 and the Rust toolchain
 > (`install.bat` falls back to `corepack prepare pnpm@10.34.9 --activate`); the
-> release package ships prebuilt shells and works out of the box. For the headless
-> inference service only, a Node-free machine can run
-> `python tools\setup_env.py --skip-web`.
+> release package ships prebuilt shells and works out of the box. **When Node.js is
+> missing the installer downloads the pinned version from the version matrix**
+> (official source with a mirror fallback, SHA-256 verified, extracted under
+> `platform_data/tools/node/`, never committed; `--no-download-node` disables it and
+> `--node-mirror` selects a mirror). **When Rust is missing the installer asks
+> `[y/N]` whether to install rustup** (minimal stable; `--install-rust` /
+> `--no-install-rust` skip the prompt). For the headless inference service only,
+> a Node-free machine can run `python tools\setup_env.py --skip-web`.
 
 **Manual install** (equivalent steps):
 
@@ -122,20 +132,81 @@ python tools\env_check.py
 > ci.yml / README in both languages) are kept consistent by the dependency check in
 > `tools/doc_reconcile.py`.
 
+**Linux install (Ubuntu 22.04 / 24.04)**:
+
+```bash
+# 1) System libraries: Python 3.11 + OpenCV runtime + CJK fonts
+sudo apt-get update
+sudo apt-get install -y python3.11 python3.11-venv libgl1 libglib2.0-0 fonts-noto-cjk
+#    Building the desktop shells from source also needs the C compiler and
+#    Tauri dev libraries (release packages with prebuilt shells skip this):
+sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev \
+  libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev patchelf
+
+# 2) One-click install (same as install.bat on Windows): venv, dependencies,
+#    python_path.txt and the environment check
+bash install.sh
+
+# 3) Launch the workbench (other platform entries: scripts/run_*.sh)
+./run_main.sh
+```
+
+The release package ships prebuilt Linux desktop shells
+(`xccv/webapp/src-tauri/target/release/XCcv*`); extract it and run `bash install.sh`
+— no Node/Rust needed. A source checkout builds the frontend and shells in one click:
+Node.js is auto-downloaded at the pinned v24.24.0 when missing, Rust installs on a
+y/n prompt when missing, and when the C compiler / Tauri dev libraries are missing
+`install.sh` lists them and offers an apt-get install prompt (or run the second apt
+command above manually). On Linux the inference service can be registered as a
+systemd unit: `sudo bash xccv/service/install_service.sh` (Windows keeps
+`xccv/service/install_service.bat` for NSSM).
+
+> **Linux known differences**: the C# test demo requires the Windows .NET Framework
+> and has no entry on Linux; the tray is hosted by AppIndicator, so a left click opens
+> the menu directly (the menu includes "Show inference service window"); on desktops
+> without a compositor the status island falls back to an opaque capsule window.
+
+**pip / wheel distribution (engine and service deployment)**: besides the desktop
+release package above, the project also ships a Python wheel (single distribution,
+built by the CI `wheels` job with a sha256 manifest; fetch from Release assets or
+a private index):
+
+- `xccv-<ver>-py3-none-any.whl`: the full platform package — the algorithm engine
+  (inference/training/export APIs plus the bundled `xccv-engine` CLI) together
+  with the platform backends and the `xccv` CLI; base dependencies install
+  automatically, while the deep-learning stack (`xccv[torch]`) and the service
+  stack (`xccv[web]`) are opt-in via extras.
+
+```bash
+pip install xccv-<ver>-py3-none-any.whl
+xccv doctor                                        # environment check
+xccv service --host 127.0.0.1 --port 8600          # inference service (/v1/health)
+xccv-engine predict --model best.pt --image sample.png   # engine CLI inference
+```
+
+Runtime data (logs/projects/weights/service config) always lands in the user data
+root — `%APPDATA%\XCcv` on Windows, `~/.local/share/xccv` on Linux, overridable
+with the `XCCV_HOME` environment variable — never inside the virtual environment.
+See [docs/Engine_API_and_CLI_EN.md](docs/Engine_API_and_CLI_EN.md) for the engine
+API and CLI reference, and the FAQ for the offline wheelhouse recipe. Desktop
+windows remain served by the prebuilt shells of the release package — the pip form
+targets engine use, inference services, headless bridge hosts and browser
+development mode, and does not replace the desktop shells.
+
 ## Quick Start
 
 > **Launcher environment (important)**: every platform is hosted by the Tauri desktop shell
-> (WebView2) with the frontend bundle embedded in each executable; the release package ships
+> (WebView2 on Windows, WebKitGTK on Linux) with the frontend bundle embedded in each executable; the release package ships
 > prebuilt shells, and a source checkout builds the frontend and shells in one click. Each platform ships its own executable
 > (`XCcv.exe` for the main platform; `XCcvDeploy.exe` inference service /
 > `XCcvModelLoad.exe` model loading / `XCcvCSharp.exe` C# test / `XCcvFlow.exe` flow editor /
 > `XCcvAnnotation.exe` / `XCcvTraining.exe` / `XCcvTesting.exe` / `XCcvTools.exe` /
-> `XCcvDefectGen.exe`),
+> `XCcvDefectGen.exe`; on Linux the binaries carry no `.exe` suffix and `XCcvCSharp` has no entry),
 > so Task Manager entries and taskbar icons are distinguishable per platform.
-> The root `run_main.bat` and `install.bat` are pure-ASCII and
+> The root `run_main.bat` / `run_main.sh` and `install.bat` / `install.sh` are pure-ASCII and
 > **do not require a venv in this folder**; they probe candidates in this order; the
-> other platform entries live in `scripts\` (they locate the repo root automatically
-> and work from anywhere):
+> other platform entries live in `scripts\` (Windows) or `scripts/run_*.sh` (Linux)
+> (they locate the repo root automatically and work from anywhere):
 >
 > 1. the `XCCV_PY` environment variable;
 > 2. `python_path.txt` in this folder (one line: full path to python.exe);
@@ -151,8 +222,8 @@ python tools\env_check.py
 > `python_path.txt`; the bridge host and training / pruning / export job subprocesses
 > share the same interpreter (resolved via `app_paths.engine_python()`).
 
-Double-click `run_main.bat` in the repo root (or `python run.py main`) to open the
-workbench, then enter each platform from its card:
+Double-click `run_main.bat` in the repo root (Windows) or run `./run_main.sh` (Linux) —
+equivalent to `python run.py main` — to open the workbench, then enter each platform from its card:
 
 1. **Annotate**: create a project → import images → draw rectangles / polygons
    (optionally press S for AI-assisted polygons);
@@ -283,13 +354,15 @@ XCcv-Multi-functional-Platform/
 │   ├── webapp/            #   Frontend source (React + TS + Vite) + src-tauri desktop shell
 │   └── assets/            #   Icons
 ├── tests/                 # 33 domain test modules + tests/modules/ (3 behavior locks)
-├── scripts/               # Per-platform launch scripts (repo-root auto-backtracking)
+├── scripts/               # Per-platform launch scripts (Windows .bat / Linux .sh, repo-root auto-backtracking)
 ├── tools/                 # Installer / weight downloader / env check / doc reconcile / test runner / Qt-free scan
 ├── docs/                  # Quick start / FAQ / user manual / project report / images
 ├── licenses/              # License texts (AGPL-3.0 / MIT / Apache-2.0 / BSD-3)
 ├── requirements.txt
-├── run_main.bat           # Main workbench launcher (the only launcher at root)
-└── install.bat            # One-click environment installer entry
+├── run_main.bat           # Main workbench launcher (Windows root entry)
+├── install.bat            # Windows one-click environment installer entry
+├── run_main.sh            # Linux main workbench launcher
+└── install.sh             # Linux one-click environment installer entry
 ```
 
 Runtime data (projects, logs, preferences) is generated under `platform_data/` and is not
@@ -299,10 +372,11 @@ family folders sam/ dino/ dinov2/) live in `xccv/engine/weights/`
 
 ## Desktop shell and frontend notes
 
-- **Architecture layers**: each platform ships its own desktop-shell executable (Tauri 2 +
-  WebView2; `XCcv.exe` for the main platform, `XCcvDeploy.exe` / `XCcvModelLoad.exe` /
-  `XCcvCSharp.exe` / `XCcvFlow.exe` / `XCcvAnnotation.exe` / `XCcvTraining.exe` /
-  `XCcvTesting.exe` / `XCcvTools.exe` / `XCcvDefectGen.exe`), which
+- **Architecture layers**: each platform ships its own desktop-shell executable (Tauri 2;
+  WebView2 on Windows, WebKitGTK on Linux; `XCcv.exe` for the main platform, `XCcvDeploy.exe` /
+  `XCcvModelLoad.exe` / `XCcvCSharp.exe` / `XCcvFlow.exe` / `XCcvAnnotation.exe` /
+  `XCcvTraining.exe` / `XCcvTesting.exe` / `XCcvTools.exe` / `XCcvDefectGen.exe`; on Linux the
+  binaries carry no `.exe` suffix and `XCcvCSharp` has no entry), which
   starts the zero-Qt Python bridge host
   (`xccv/bridge/ws_server.py`, loopback WebSocket with token/origin checks) and loads
   `xccv/webapp/dist` (`ws` / `mock` transports). All ML (training / inference / SAM smart

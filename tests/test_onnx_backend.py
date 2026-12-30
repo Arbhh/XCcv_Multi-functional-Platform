@@ -349,6 +349,25 @@ class OnnxDetectPluginDecodeTest(unittest.TestCase):
             self.assertEqual(pred.labels, [0])
             self.assertAlmostEqual(pred.scores[0], 0.9, places=5)
 
+    def test_yolov8_channel_first_when_n_equals_expected(self):
+        """锚点数恰等于 4+nc 时仍按通道优先 (4+nc, N) 解码。"""
+        from xccv.engine.onnx_runtime import OnnxDetectionModel
+
+        m = OnnxDetectionModel.__new__(OnnxDetectionModel)
+        m.num_classes = 1
+        arr = np.zeros((1, 5, 5), dtype=np.float32)
+        arr[0, 0, :] = [1, 2, 3, 4, 5]        # cx
+        arr[0, 1, :] = [11, 12, 13, 14, 15]    # cy
+        arr[0, 2, :] = [21, 22, 23, 24, 25]    # w
+        arr[0, 3, :] = [31, 32, 33, 34, 35]    # h
+        arr[0, 4, :] = [0.9, 0.8, 0.7, 0.6, 0.5]
+        boxes, scores, labels = m._decode(arr, "yolov8", "prob")
+        self.assertEqual(boxes.shape, (5, 4))
+        self.assertEqual(boxes[0].tolist(), [1.0, 11.0, 21.0, 31.0])
+        self.assertEqual(sorted(scores.tolist(), reverse=True),
+                         scores.tolist())
+        self.assertTrue(bool((labels == 0).all()))
+
 
 class OnnxPluginManifestTest(unittest.TestCase):
     """插件清单校验：必填/非法值/路径穿越均给出明确错误。"""
@@ -392,6 +411,37 @@ class OnnxPluginManifestTest(unittest.TestCase):
             self.assertEqual(spec.input["layout"], "NCHW")
             self.assertEqual(spec.output["conf_threshold"], 0.25)
             self.assertEqual(spec.model, (root / "det" / "model.onnx").resolve())
+
+
+class OnnxPluginManifestGuardTest(unittest.TestCase):
+    """坏清单隔离与必填键回归：单个坏清单不得拖垮整个插件注册表。"""
+
+    def test_missing_model_key_rejected_at_validation(self):
+        from xccv.engine.models import onnx_plugins
+
+        errs = onnx_plugins.validate_plugin(
+            {"schema": 1, "id": "abc", "task": "detection", "classes": ["a"]})
+        self.assertTrue(any("model" in e for e in errs))
+
+    def test_bad_manifest_isolated_in_registry_scan(self):
+        import json as _json
+
+        from xccv.engine.models.onnx_plugins import load_plugin_registry
+
+        good = {
+            "schema": 1, "id": "good_pl", "task": "detection",
+            "model": "model.onnx", "classes": ["a"],
+            "input": {"size": 320}, "output": {"format": "yolov8"},
+        }
+        bad = {"schema": 1, "id": "bad_pl", "task": "detection",
+               "classes": ["a"]}   # 缺 model 键
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "good.json").write_text(_json.dumps(good), encoding="utf-8")
+            (root / "bad.json").write_text(_json.dumps(bad), encoding="utf-8")
+            specs, errors = load_plugin_registry([root])
+        self.assertIn("good_pl", specs, "坏清单不得影响正常插件的注册")
+        self.assertTrue(any("bad.json" in e for e in errors))
 
 
 if __name__ == "__main__":

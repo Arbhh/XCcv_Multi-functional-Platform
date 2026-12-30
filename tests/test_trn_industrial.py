@@ -50,7 +50,7 @@ class ModulesTest(unittest.TestCase):
         self.assertFalse(torch.isnan(loss))
 
     def test_focal_loss_class_weights_apply_after_modulation(self):
-        """缺陷回归（2026-12-02）：类权重必须后乘调制因子——p_t 与权重无关。
+        """缺陷回归：类权重必须后乘调制因子——p_t 与权重无关。
 
         旧实现权重进 nll_loss → p_t = p^w、调制因子 (1-p^w)^γ：高权重类
         高置信样本几乎不降权，focal 退化为加权 CE。
@@ -656,6 +656,61 @@ class ModelIntegrationTest(unittest.TestCase):
         self.assertTrue(rec.finished[0])
         pred = model.predict(np.zeros((96, 96, 3), np.uint8), conf=0.5)
         self.assertTrue(pred.masks is None or len(pred.masks) == len(pred.boxes))
+
+
+class StopRequestedTest(unittest.TestCase):
+    """停止请求逐批生效：不等整轮结束、不重跑整轮验证，状态记为 interrupted。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        out = Path(cls._tmp.name)
+        cls.cls_dir, _ = make_classification_dataset(out / "cls", per_class=4)
+        cls.det_dir, _ = make_labelme_dataset(out / "det", n_images=4)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    class _StopAfterFirstBatch(TrainReporter):
+        def __init__(self):
+            self.stop_requested = False
+            self.batches = 0
+
+        def on_train_progress(self, epoch, batch_index, batch_total):
+            self.batches += 1
+            self.stop_requested = True
+
+    def test_rcnn_stop_mid_epoch_finishes_without_full_eval(self):
+        model = create_model("fasterrcnn", TaskType.DETECTION, 2, use_pretrained=False)
+        cfg = TrainConfig(task=TaskType.DETECTION, dataset_dir=self.det_dir,
+                          output_dir=Path(self._tmp.name) / "rcnn_stop",
+                          model_name="fasterrcnn", epochs=3, batch_size=1,
+                          val_ratio=0.25, image_size=96, workers=0,
+                          use_pretrained=False, eval_interval=1)
+        rec = self._StopAfterFirstBatch()
+        metrics = model.train(cfg, rec)
+        self.assertEqual(rec.batches, 1, "停止后不应继续跑后续批次/轮次")
+        self.assertEqual(metrics["status"], "interrupted")
+        self.assertEqual(metrics["history"], [])
+        self.assertEqual(metrics["confusion_matrix"], [])
+        self.assertTrue((cfg.output_dir / "best.pt").is_file())
+
+    def test_classifier_stop_mid_epoch_finishes(self):
+        model = create_model("resnet18", TaskType.CLASSIFICATION, 2,
+                             use_pretrained=False)
+        cfg = TrainConfig(task=TaskType.CLASSIFICATION, dataset_dir=self.cls_dir,
+                          output_dir=Path(self._tmp.name) / "cls_stop",
+                          model_name="resnet18", epochs=3, batch_size=2,
+                          val_ratio=0.25, image_size=32, workers=0,
+                          use_pretrained=False, eval_interval=1)
+        rec = self._StopAfterFirstBatch()
+        metrics = model.train(cfg, rec)
+        self.assertEqual(rec.batches, 1)
+        self.assertEqual(metrics["status"], "interrupted")
+        self.assertEqual(metrics["history"], [])
+        self.assertTrue((cfg.output_dir / "best.pt").is_file())
+
 
 if __name__ == '__main__':
     unittest.main()

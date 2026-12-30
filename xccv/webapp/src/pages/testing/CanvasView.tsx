@@ -59,7 +59,6 @@ export default function CanvasView() {
   const loadError = err?.path === current ? err.error : null
   const view = viewBox?.path === current ? viewBox.view : null
   const applyView = (next: View | null) => setViewBox({ path: current ?? '', view: next })
-
   useEffect(() => {
     if (!current) return
     let cancelled = false
@@ -83,6 +82,30 @@ export default function CanvasView() {
   }, [current])
 
   const effective = view ?? (img ? fitView(img.naturalWidth, img.naturalHeight, size.width, size.height) : null)
+  const effRef = useRef<View | null>(null)
+  effRef.current = effective
+  const applyViewRef = useRef(applyView)
+  applyViewRef.current = applyView
+
+  // React onWheel 走被动监听无法 preventDefault（缩放时容器跟着滚动）——
+  // 与标注画布同口径改原生 passive:false 监听
+  useEffect(() => {
+    const el = wrap.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      const v = effRef.current
+      if (!v) return
+      e.preventDefault()
+      const rect = el.getBoundingClientRect()
+      const mx = e.clientX - rect.left
+      const my = e.clientY - rect.top
+      const scale = clampScale(v.scale * (e.deltaY < 0 ? 1.25 : 0.8))
+      const applied = scale / v.scale
+      applyViewRef.current({ scale, x: mx - (mx - v.x) * applied, y: my - (my - v.y) * applied })
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
 
   useEffect(() => {
     const onCommand = (e: Event) => {
@@ -173,16 +196,6 @@ export default function CanvasView() {
         ref={wrap}
         className="canvas-stage"
         data-testid="canvas-stage"
-        onWheel={(e) => {
-          const v = effective
-          if (!v) return
-          const rect = e.currentTarget.getBoundingClientRect()
-          const mx = e.clientX - rect.left
-          const my = e.clientY - rect.top
-          const scale = clampScale(v.scale * (e.deltaY < 0 ? 1.25 : 0.8))
-          const applied = scale / v.scale
-          applyView({ scale, x: mx - (mx - v.x) * applied, y: my - (my - v.y) * applied })
-        }}
         onPointerDown={(e) => {
           if (e.button !== 0 || !effective) return
           setDrag({ px: e.clientX, py: e.clientY, start: effective })

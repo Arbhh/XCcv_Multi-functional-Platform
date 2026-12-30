@@ -70,6 +70,7 @@ output { min-width: 38px; text-align: right; color: var(--dim); font-variant-num
 #center { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 #canvasWrap { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 #cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#cursorOverlay { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
 
 .panel { padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .panel.grow { flex: 1; display: flex; flex-direction: column; min-height: 0; }

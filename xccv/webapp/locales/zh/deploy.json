@@ -19,7 +19,8 @@
         "hint": "打开 →"
       }
     },
-    "footnote": "各模块窗口独立运行：推理服务窗口关闭只最小化到系统托盘（服务与灵动岛继续运行）；退出部署平台时推理服务同步停止。"
+    "footnote": "各模块窗口独立运行：推理服务窗口关闭只最小化到系统托盘（服务与灵动岛继续运行）；退出部署平台时推理服务同步停止。",
+    "linuxCsharpNote": "Linux 暂不支持 C# 测试示例（依赖 Windows .NET Framework）"
   },
   "back": "返回部署平台",
   "common": {
@@ -100,6 +101,7 @@
     "start": "启动 C# Demo",
     "prereq": "前提：请先启动推理服务；本机需安装 .NET 运行时与 C# Demo 程序。",
     "notRunning": "推理服务未运行，启动 C# Demo 前请先启动服务。",
-    "launched": "C# Demo 已启动：{{msg}}"
+    "launched": "C# Demo 已启动：{{msg}}",
+    "linuxUnavailable": "Linux 暂不支持 C# 测试示例（依赖 Windows .NET Framework 编译器）"
   }
 }

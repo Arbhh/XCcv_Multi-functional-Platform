@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from ..engine.dataset.base import TaskType
-from .dataset_stats import collect_stats
+from ..engine.dataset.stats import collect_stats
 from .project import PRUNED_DIR_NAME, Project
 
 log = logging.getLogger(__name__)
@@ -20,7 +20,8 @@ def resolve_resume_model(project: Project):
 
     优先级：项目 transfer_file（界面"迁移学习"文件选择，支持 .pt/.engine）>
     旧版模型名前缀引用（"pruned:<文件名>" / "run:<记录目录>/<权重文件>"）。
-    路径越界（../ 等）一律拒绝。
+    transfer_file 为用户显式选择的本地文件，不做目录包含性校验；
+    仅 pruned: / run: 引用须为纯文件名/相对路径并落在项目模型储存路径内。
     """
     transfer = (getattr(project, "transfer_file", "") or "").strip()
     if transfer:
@@ -64,7 +65,7 @@ def prepare_training(project: Project, run_dir) -> tuple:
     task = project.task_type
     from ..engine.models import TrainConfig, create_model  # torch 延迟导入
 
-    stats = collect_stats(task, project.dataset_dir)
+    stats = collect_stats(task, Path(project.dataset_dir))
     if stats.n_images == 0:
         raise ValueError("数据集中没有图片，请检查数据集路径")
     if not stats.classes:

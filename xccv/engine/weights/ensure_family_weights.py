@@ -395,6 +395,7 @@ def rcnn_entries() -> list:
 
 _FAMILY_FACTORIES = {"sam": sam_entries, "dino": dino_entries,
                      "rcnn": rcnn_entries}
+KNOWN_FAMILIES = tuple(_FAMILY_FACTORIES)
 
 
 def entries_for(family: str) -> list:

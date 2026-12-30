@@ -17,6 +17,7 @@ from ..errors import BridgeError
 log = logging.getLogger(__name__)
 
 _OLD_CHAIN_MSG = "旧版模型链流程暂不支持运行（请在新画布中用新算子重建流程）"
+_flow_start_lock = threading.Lock()
 
 
 def _session_locked(be):
@@ -185,28 +186,29 @@ def _batch_alive(be) -> bool:
          desc="流程批量：数据路径逐图跑新引擎，三件套导出（事件 flow.batch_progress/"
               "done/failed；旧链流程 unsupported）")
 def flow_batch(be, args):
-    if _batch_alive(be):
-        raise BridgeError("busy", "批量运行正在进行中")
-    try:
-        flow_path, flow = flow_web.load_flow_any(str(args.get("flow_path") or ""))
-    except (OSError, ValueError) as e:
-        raise BridgeError("not_found", f"流程读取失败：{e}") from e
-    if not flow_web.is_xcv_flow(flow):
-        raise BridgeError("unsupported", _OLD_CHAIN_MSG)
-    folder = Path(str(args.get("folder") or ""))
-    if not folder.is_dir():
-        raise BridgeError("not_found", f"数据路径不存在：{folder}")
-    images = flow_web.list_images_dir(folder)["files"]
-    if not images:
-        raise BridgeError("bad_args", "数据路径下没有图片")
-    save_json = bool(args.get("save_json", True))
-    save_images = bool(args.get("save_images", True))
-    if not save_json and not save_images:
-        raise BridgeError("bad_args", "「导出 JSON」与「保存渲染图片」至少勾选一项")
-    jpg_quality = int(args.get("jpg_quality") or 95)
-    out_dir = flow_path.parent / f"批量结果_{time.strftime('%Y%m%d_%H%M%S')}"
-    job = _FlowBatchJob(be, flow_path, len(images), out_dir)
-    be._flow_batch_job = job
+    with _flow_start_lock:
+        if _batch_alive(be):
+            raise BridgeError("busy", "批量运行正在进行中")
+        try:
+            flow_path, flow = flow_web.load_flow_any(str(args.get("flow_path") or ""))
+        except (OSError, ValueError) as e:
+            raise BridgeError("not_found", f"流程读取失败：{e}") from e
+        if not flow_web.is_xcv_flow(flow):
+            raise BridgeError("unsupported", _OLD_CHAIN_MSG)
+        folder = Path(str(args.get("folder") or ""))
+        if not folder.is_dir():
+            raise BridgeError("not_found", f"数据路径不存在：{folder}")
+        images = flow_web.list_images_dir(folder)["files"]
+        if not images:
+            raise BridgeError("bad_args", "数据路径下没有图片")
+        save_json = bool(args.get("save_json", True))
+        save_images = bool(args.get("save_images", True))
+        if not save_json and not save_images:
+            raise BridgeError("bad_args", "「导出 JSON」与「保存渲染图片」至少勾选一项")
+        jpg_quality = int(args.get("jpg_quality") or 95)
+        out_dir = flow_path.parent / f"批量结果_{time.strftime('%Y%m%d_%H%M%S')}"
+        job = _FlowBatchJob(be, flow_path, len(images), out_dir)
+        be._flow_batch_job = job
 
     def work():
         try:
@@ -281,7 +283,7 @@ def flow_unpack(be, args):
     except (OSError, ValueError) as e:
         raise BridgeError("internal", f"解包失败：{e}") from e
     return {"flow_path": str(flow_json),
-            "flow_dir": str(p.parent / "流程模型")}
+            "flow_dir": str(p.parent / "流程模型" / p.stem)}
 
 
 @command("flow.new_flow", required=("dir",),
@@ -360,6 +362,12 @@ def flow_custom_import(be, args):
 @command("flow.custom_reload", desc="热重载自定义算子目录（→ {count, loaded, errors}）")
 def flow_custom_reload(be, args):
     result = flow_web.custom_ops_reload()
+    # 旧画布会话持有重载前的节点类引用（重跑返回旧输出——旧缺陷）：丢弃
+    # 共享会话，下次运行按新类重建执行器与缓存
+    try:
+        be._flow_web_session = None
+    except Exception:
+        log.debug("会话槽置空失败（下次运行仍旧类）", exc_info=True)
     if result["errors"]:
         result["message"] = "；".join(result["errors"])
     return result

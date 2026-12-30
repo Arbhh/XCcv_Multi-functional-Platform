@@ -1,27 +1,44 @@
 //! Minimal file logger: one line per event in platform_data/logs/shell-<key>.log.
 
-use std::path::{Path, PathBuf};
+use std::fs::File;
+use std::io::Write;
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-static LOG_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
+static LOG_FILE: Mutex<Option<File>> = Mutex::new(None);
 
 pub fn init(app_root: &Path, key: &str) {
     let dir = app_root.join("platform_data").join("logs");
     let _ = std::fs::create_dir_all(&dir);
-    *LOG_PATH.lock().unwrap() = Some(dir.join(format!("shell-{}.log", key)));
+    let path = dir.join(format!("shell-{}.log", key));
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .ok();
+    *LOG_FILE.lock().unwrap() = file;
+}
+
+/// Replace control/newline characters so page-supplied text cannot forge log lines.
+pub fn sanitize_line(message: &str) -> String {
+    message
+        .chars()
+        .map(|c| match c {
+            '\r' | '\n' => '⏎',
+            c if c.is_control() && c != '\t' => ' ',
+            c => c,
+        })
+        .collect()
 }
 
 pub fn log(message: &str) {
-    let line = format!("{}  shell  {}", now_string(), message);
+    let line = format!("{}  shell  {}", now_string(), sanitize_line(message));
     eprintln!("{}", line);
-    let guard = LOG_PATH.lock().unwrap();
-    if let Some(path) = guard.as_ref() {
-        use std::io::Write;
-        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-            let _ = file.write_all(line.as_bytes());
-            let _ = file.write_all(b"\n");
-        }
+    let mut guard = LOG_FILE.lock().unwrap();
+    if let Some(file) = guard.as_mut() {
+        let _ = file.write_all(line.as_bytes());
+        let _ = file.write_all(b"\n");
     }
 }
 
@@ -51,7 +68,23 @@ fn local_offset_secs() -> i64 {
     -(bias as i64) * 60
 }
 
-#[cfg(not(windows))]
+#[cfg(unix)]
+fn local_offset_secs() -> i64 {
+    // localtime_r yields tm_gmtoff (seconds east of UTC) on glibc/musl/macOS.
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as libc::time_t)
+        .unwrap_or(0);
+    unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        if libc::localtime_r(&now, &mut tm).is_null() {
+            return 0;
+        }
+        tm.tm_gmtoff
+    }
+}
+
+#[cfg(not(any(windows, unix)))]
 fn local_offset_secs() -> i64 {
     0
 }

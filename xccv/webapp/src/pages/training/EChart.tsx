@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import * as echarts from 'echarts'
 
 interface Props {
@@ -17,7 +17,7 @@ export function ratioHeight(width: number): number {
 export default function EChart({ option, height = 240, testId }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const chart = useRef<echarts.ECharts | null>(null)
-  const optKey = JSON.stringify(option)
+  const optKey = useMemo(() => JSON.stringify(option), [option])
   // 变更检测用 JSON 键（函数不可序列化），但 setOption 必须传原对象——
   // JSON.parse(optKey) 会把 symbolSize/tooltip.formatter 等函数静默剥掉，
   // ECharts 回落默认渲染（尺寸分布圆因此全部同尺寸）

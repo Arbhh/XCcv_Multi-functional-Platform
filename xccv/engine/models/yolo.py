@@ -249,6 +249,9 @@ class YoloModel(BaseModel):
         model = self.model if resume else YOLO(self.init_weight)
         if model is None:
             raise RuntimeError("恢复训练需先加载剪枝权重（self.model 为空）")
+        # 训练期间保持 YOLO 对象可达：停止请求经 model.model.trainer 落到
+        # ultralytics trainer（train_worker 的停止桥）；训练收尾后换回最优权重对象
+        self.model = model
         if self.p2 and not resume and cfg.use_pretrained:
             self._p2_transfer(model, reporter)
         self._reporter = reporter

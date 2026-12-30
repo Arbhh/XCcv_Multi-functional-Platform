@@ -4,7 +4,12 @@
 #   python -m venv venv
 #   venv\Scripts\activate
 #   pip install torch==2.7.1 torchvision==0.22.1 --index-url <对应源>
-#   pip install -r requirements.txt
+#   pip install -r requirements.txt -c constraints.txt
+#
+# 锁定口径：直接依赖全部 == 钉版；torch/torchvision 另由 constraints.txt
+# 约束（安装器与 CI 均带 -c constraints.txt）。传递依赖（scipy/pandas 等）
+# 随各自直接依赖解析，未做全量哈希锁（--require-hashes 不在此清单；离线
+# 工业现场请用 wheelhouse 固化实际安装集合）。
 #
 # torch/torchvision 不在本文件安装行内——按显卡选择官方源单独安装
 # （版本矩阵单一真相源 tools/versions.json，与 README 中英、ci.yml、

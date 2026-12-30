@@ -71,6 +71,25 @@ def _check_flow_model_paths(flow: dict, _allowed) -> None:
             _allowed(name)
 
 
+_OUTPUT_DIR_PARAM_KEYS = ("out_dir", "save_dir")
+
+
+def _reject_remote_output_paths(flow: dict) -> None:
+    """上传流程禁止携带输出目录参数：out_dir/save_dir 会让流程节点在服务
+    本地按参数任意写文件（含路径穿越）。服务形态结果随响应返回，落盘目录
+    仅限服务端本地流程文件（运维自置）。"""
+    for n in flow.get("nodes", []):
+        props = (n.get("properties") if isinstance(n.get("properties"), dict)
+                 else n.get("params") if isinstance(n.get("params"), dict)
+                 else {})
+        for key in _OUTPUT_DIR_PARAM_KEYS:
+            if str(props.get(key) or "").strip():
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"上传流程不允许携带输出目录参数（{key}）："
+                           "服务端结果随响应返回，落盘目录仅限本地流程文件")
+
+
 def _collect_outputs(ex_results) -> tuple[object | None, object | None, list, list]:
     """委托 output.collect_flow_outputs 单实现（口径注释见彼处）。"""
     from ...engine.flow.ops.output import collect_flow_outputs
@@ -148,8 +167,13 @@ def _flow_response(request: Request, flow_bytes: bytes, flow_name: str,
             raise HTTPException(status_code=403, detail=str(e)) from e
 
     acquire_gate(request)
-    timer = StageTimer() if cfg.timing_enabled else None
-    tmp = Path(tempfile.mkdtemp(prefix="xccv_flow_"))
+    try:
+        timer = StageTimer() if cfg.timing_enabled else None
+        tmp = Path(tempfile.mkdtemp(prefix="xccv_flow_"))
+    except Exception:
+        # 临时目录创建失败（磁盘满/权限）必须归还闸槽，否则队列次次 429
+        release_gate(request)
+        raise
     try:
         flow = None
         src_img = None
@@ -161,6 +185,7 @@ def _flow_response(request: Request, flow_bytes: bytes, flow_name: str,
                         flow_bytes, tmp / "流程模型",
                         max_total_bytes=int(cfg.max_upload_mb * 1024 * 1024))
                     flow_name = flow_name or "flow"
+                    _reject_remote_output_paths(flow)
                 elif Path(flow_name).suffix.lower() == ".json":
                     try:
                         flow = json.loads(flow_bytes.decode("utf-8"))
@@ -169,6 +194,7 @@ def _flow_response(request: Request, flow_bytes: bytes, flow_name: str,
                             status_code=400,
                             detail=f"流程 JSON 解析失败: {e}") from e
                     _check_flow_model_paths(flow, _allowed)
+                    _reject_remote_output_paths(flow)
                     flow_name = flow_name or "flow"
                 else:
                     raise HTTPException(status_code=400,

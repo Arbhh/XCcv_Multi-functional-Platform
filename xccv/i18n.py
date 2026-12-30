@@ -44,12 +44,21 @@ def set_lang(v: str) -> None:
     """保存语言偏好（各平台进程共享；运行中的窗口随壳的文件监听切换）。"""
     global _lang_cache
     _lang_cache = "en" if v == "en" else "zh"
+    tmp = None
     try:
         _LANG_FILE.parent.mkdir(parents=True, exist_ok=True)
-        _LANG_FILE.write_text(json.dumps({"lang": _lang_cache}),
-                              encoding="utf-8")
+        # 原子落盘：半截偏好文件会让读回的 lang 缺失（壳监听依赖同口径）
+        tmp = _LANG_FILE.with_name(f"{_LANG_FILE.name}.{os.getpid()}.part")
+        tmp.write_text(json.dumps({"lang": _lang_cache}), encoding="utf-8")
+        os.replace(tmp, _LANG_FILE)
     except OSError:
         pass  # 偏好写失败不阻断切换（本次会话仍生效）
+    finally:
+        if tmp is not None:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
 
 
 def refresh_lang() -> str:
@@ -93,20 +102,30 @@ def localize_text(s) -> str:
     return s
 
 
-def localize_payload(data, *, allow_text: bool = False):
-    """递归翻译桥响应/事件中的用户可见文案（键白名单，路径与数据原样）。"""
+def _localize_inplace(data, allow_text: bool):
     if isinstance(data, str):
         return localize_text(data) if allow_text else data
     if isinstance(data, dict):
-        for key, value in data.items():
-            keys = _UI_TEXT_KEYS | ({"text"} if allow_text else set())
+        keys = _UI_TEXT_KEYS | ({"text"} if allow_text else set())
+        for key, value in list(data.items()):
             if key in keys and isinstance(value, str):
                 data[key] = localize_text(value)
             elif isinstance(value, (dict, list)):
-                localize_payload(value, allow_text=allow_text)
+                data[key] = _localize_inplace(value, allow_text)
         return data
     if isinstance(data, list):
         for index, value in enumerate(data):
-            data[index] = localize_payload(value, allow_text=allow_text)
+            data[index] = _localize_inplace(value, allow_text)
         return data
     return data
+
+
+def localize_payload(data, *, allow_text: bool = False):
+    """递归翻译桥响应/事件中的用户可见文案（返回深拷贝，不修改入参）。"""
+    import copy
+
+    if isinstance(data, str):
+        return localize_text(data) if allow_text else data
+    if not isinstance(data, (dict, list)):
+        return data
+    return _localize_inplace(copy.deepcopy(data), allow_text)

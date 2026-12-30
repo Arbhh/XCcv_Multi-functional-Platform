@@ -10,6 +10,25 @@ export const deg2rad = (d) => d * Math.PI / 180;
 export const rad2deg = (r) => r * 180 / Math.PI;
 export const deepClone = (o) => (o == null ? o : JSON.parse(JSON.stringify(o)));
 
+/* 脏矩形合并与裁剪：掩码/彩色层增量同步用（避免每笔整图回读与传输） */
+export function unionRect(a, b) {
+  if (!a) return b;
+  if (!b) return a;
+  const x0 = Math.min(a.x, b.x);
+  const y0 = Math.min(a.y, b.y);
+  const x1 = Math.max(a.x + a.w, b.x + b.w);
+  const y1 = Math.max(a.y + a.h, b.y + b.h);
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+export function clampRect(r, W, H) {
+  const x0 = Math.max(0, Math.floor(r.x));
+  const y0 = Math.max(0, Math.floor(r.y));
+  const x1 = Math.min(W, Math.ceil(r.x + r.w));
+  const y1 = Math.min(H, Math.ceil(r.y + r.h));
+  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+}
+
 /* ---------------- 仿射 A（绕资产中心：缩放→错切→旋转，平移到 position） ---------------- */
 
 export function affine2x3(inst, w, h) {

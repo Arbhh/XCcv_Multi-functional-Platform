@@ -171,7 +171,11 @@ def validate_plugin(data: Any, base_dir: Path | None = None,
             isinstance(c, str) and c.strip() for c in classes)):
         errs.append("classes 须为非空字符串数组")
     model_val = data.get("model")
-    if model_val is not None and model_path is None:
+    if model_path is None and model_val is None:
+        # 必填键缺失必须在校验期拦下——漏过会在 build_spec 期 KeyError，
+        # 一个坏清单拖垮整个插件注册表（旧缺陷）
+        errs.append("缺少 model（相对清单目录的 .onnx 路径）")
+    elif model_val is not None and model_path is None:
         if not isinstance(model_val, str) or not model_val.strip():
             errs.append("model 须为相对清单目录的 .onnx 路径")
         else:
@@ -240,11 +244,15 @@ def load_plugin_registry(dirs: list[Path] | None = None
             except (OSError, ValueError) as e:
                 errors.append(f"{f.name}：读取失败（{e}）")
                 continue
-            errs = validate_plugin(data, f.parent)
-            if errs:
-                errors.append(f"{f.name}：" + "；".join(errs))
+            try:
+                errs = validate_plugin(data, f.parent)
+                if errs:
+                    errors.append(f"{f.name}：" + "；".join(errs))
+                    continue
+                spec = build_spec(data, f.parent)
+            except Exception as e:  # noqa: BLE001 — 单个坏清单隔离登记，不拖垮注册表
+                errors.append(f"{f.name}：解析失败（{type(e).__name__}: {e}）")
                 continue
-            spec = build_spec(data, f.parent)
             spec.source = f
             if spec.id in specs:
                 errors.append(f"{f.name}：插件 id {spec.id} 重复")

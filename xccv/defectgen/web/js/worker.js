@@ -11,12 +11,14 @@ import {
 } from './util.js';
 
 let canvas = null, ctx = null, dpr = 1, vw = 0, vh = 0;
+let REMOTE = false;                              // 回传位图由主线程展示（Linux/WebKitGTK）
 let frame = null;
 const images = { target: null, source: null, heatmap: null };   // {bitmap, w, h}
 const assets = new Map();                        // id -> {rgba, mask, alpha, w, h, rev, noise:Map, tint}
 let extractMask = null;                          // OffscreenCanvas（抠图/绘制模式掩码叠加）
 let extractMaskRev = 0;
 let extractMaskMode = 'extract';
+let extractMaskDirty = null;                     // 本轮掩码增量区域（着色层只更新该矩形）
 let paintColorLayer = null;                      // 绘制模式每笔各自颜色的预览层
 let paintColorRev = 0;
 let paintMorphLayer = null;                      // 真实形貌预览层（与烘焙同管线）
@@ -26,7 +28,13 @@ let editPreviewRev = -1;
 let paintMorphX = 0, paintMorphY = 0;
 let sceneCanvas = null, sceneCtx = null;
 let sceneKey = '';
+let viewCanvas = null, viewCtx = null;           // 视图层缓存（场景+视图变换的屏幕位图）
+let viewKey = '';
 let dirty = false, scheduled = false;
+
+// WebKitGTK（Linux 桌面壳）软件合成下双线性缩放整图逐帧极慢：缩小视图改用最近邻
+const SOFT_CANVAS = /Linux/i.test(self.navigator?.userAgent || '')
+  && !/Chrome|Chromium|Edg\//i.test(self.navigator?.userAgent || '');
 
 /* ---------------- 消息入口 ---------------- */
 
@@ -34,17 +42,30 @@ self.onmessage = (e) => {
   const m = e.data;
   switch (m.t) {
     case 'init':
-      canvas = m.canvas; ctx = canvas.getContext('2d'); dpr = m.dpr || 1;
+      dpr = m.dpr || 1;
+      if (m.remote) { REMOTE = true; break; }
+      canvas = m.canvas; ctx = canvas.getContext('2d');
       break;
     case 'i18n':                       // 主线程下发词典（EN 模式画布标签）
       self.__dgDict = m.dict || null;
       self.__dgT = self.__dgDict ? (s) => (self.__dgDict[s.trim()] || s) : null;
       break;
-    case 'resize':
+    case 'resize': {
       vw = m.w; vh = m.h; dpr = m.dpr || 1;
-      if (canvas) { canvas.width = Math.max(1, Math.round(vw * dpr)); canvas.height = Math.max(1, Math.round(vh * dpr)); }
+      const W = Math.max(1, Math.round(vw * dpr));
+      const H = Math.max(1, Math.round(vh * dpr));
+      if (REMOTE) {
+        if (!canvas || canvas.width !== W || canvas.height !== H) {
+          canvas = new OffscreenCanvas(W, H);
+          ctx = canvas.getContext('2d');
+        }
+      } else if (canvas) {
+        canvas.width = W; canvas.height = H;
+      }
+      viewKey = '';
       markDirty();
       break;
+    }
     case 'asset': {
       const old = assets.get(m.id);
       if (old) { try { old.rgba.close(); } catch { } try { old.mask.close(); } catch { } }
@@ -59,11 +80,14 @@ self.onmessage = (e) => {
       markDirty();
       break;
     case 'mask': {
+      const fullW = m.fullW || m.image?.width || 0;
+      const fullH = m.fullH || m.image?.height || 0;
+      const dx = m.x || 0, dy = m.y || 0;
       if (m.mode === 'paint-color') {
-        if (!paintColorLayer || paintColorLayer.width !== m.image.width || paintColorLayer.height !== m.image.height) {
-          paintColorLayer = new OffscreenCanvas(m.image.width, m.image.height);
+        if (!paintColorLayer || paintColorLayer.width !== fullW || paintColorLayer.height !== fullH) {
+          paintColorLayer = new OffscreenCanvas(fullW, fullH);
         }
-        paintColorLayer.getContext('2d').putImageData(m.image, 0, 0);
+        paintColorLayer.getContext('2d').putImageData(m.image, dx, dy);
         paintColorRev++;
       } else if (m.mode === 'edit-preview') {
         if (!m.image) {
@@ -92,10 +116,20 @@ self.onmessage = (e) => {
           paintMorphRev = m.rev || 0;
         }
       } else {
-        if (!extractMask || extractMask.width !== m.image.width || extractMask.height !== m.image.height) {
-          extractMask = new OffscreenCanvas(m.image.width, m.image.height);
+        if (!extractMask || extractMask.width !== fullW || extractMask.height !== fullH) {
+          extractMask = new OffscreenCanvas(fullW, fullH);
+          extractMaskDirty = null;
         }
-        extractMask.getContext('2d').putImageData(m.image, 0, 0);
+        extractMask.getContext('2d').putImageData(m.image, dx, dy);
+        const rect = { x: dx, y: dy, w: m.image.width, h: m.image.height };
+        if (extractMaskDirty) {
+          const x0 = Math.min(extractMaskDirty.x, rect.x), y0 = Math.min(extractMaskDirty.y, rect.y);
+          const x1 = Math.max(extractMaskDirty.x + extractMaskDirty.w, rect.x + rect.w);
+          const y1 = Math.max(extractMaskDirty.y + extractMaskDirty.h, rect.y + rect.h);
+          extractMaskDirty = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+        } else {
+          extractMaskDirty = rect;
+        }
         extractMaskRev++;
         extractMaskMode = m.mode || 'extract';
       }
@@ -119,9 +153,11 @@ self.onmessage = (e) => {
       // 纯 JS BMP 编码：convertToBlob 偶发永久挂起
       if (canvas) {
         try {
+          if (REMOTE) drawCore();   // 位图提交后画布已清空，先按当前帧重绘
           const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
           const blob = encodeBmpBlob(img.data, img.width, img.height);
           self.postMessage({ t: 'capture', reqId: m.reqId, blob, w: vw, h: vh });
+          if (REMOTE) present();    // 恢复显示帧（transfer 会清空画布）
         } catch (e) {
           self.postMessage({ t: 'capture', reqId: m.reqId, error: String(e) });
         }
@@ -150,36 +186,77 @@ function markDirty() {
 /* ---------------- 主绘制 ---------------- */
 
 function draw() {
-  if (!ctx || !frame) return;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, vw, vh);
-  const bg = ctx.createLinearGradient(0, 0, 0, vh);
-  bg.addColorStop(0, '#141518'); bg.addColorStop(1, '#101114');
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, vw, vh);
+  drawCore();
+  present();
+}
 
+/* 回传当前帧位图给主线程贴图（仅 Linux/WebKitGTK 路径） */
+function present() {
+  if (!REMOTE || !canvas) return;
+  try {
+    const bitmap = canvas.transferToImageBitmap();
+    self.postMessage({ t: 'frame', bitmap }, [bitmap]);
+  } catch (e) {
+    self.postMessage({ t: 'workerError', msg: String(e && e.stack || e).slice(0, 500) });
+  }
+}
+
+function drawCore() {
+  if (!ctx || !frame) return;
   const isExtract = frame.mode === 'extract';
   const bgImg = isExtract ? images.source : images.target;
-  if (!frame.target || !bgImg) return;
-
-  ensureScene(frame.target.w, frame.target.h);
-  const key = sceneHash(isExtract);
-  if (key !== sceneKey) {
-    renderScene(isExtract, bgImg);
-    sceneKey = key;
-    scheduleHistogram();       // 场景变更后重算直方图（节流）
+  const hasImg = !!(frame.target && bgImg);
+  if (hasImg) {
+    ensureScene(frame.target.w, frame.target.h);
+    const key = sceneHash(isExtract);
+    if (key !== sceneKey) {
+      renderScene(isExtract, bgImg);
+      sceneKey = key;
+      scheduleHistogram();       // 场景变更后重算直方图（节流）
+    }
   }
 
-  // 视图 blit：放大超过 1:1 时用最近邻，呈现像素级锐利视图
+  // 视图层缓存：只有场景或视图变化才重做缩放 blit；其余帧直接 1:1 贴上屏幕
   const v = frame.view;
-  ctx.save();
-  ctx.translate(v.tx, v.ty);
-  ctx.scale(v.scale, v.scale);
-  ctx.imageSmoothingEnabled = v.scale < 0.99;
-  ctx.drawImage(sceneCanvas, 0, 0);
-  ctx.restore();
+  const vKey = (hasImg ? sceneKey : 'empty') + '|' + v.tx + ',' + v.ty + ',' + v.scale
+    + '|' + vw + 'x' + vh + '@' + dpr;
+  if (vKey !== viewKey || !viewCanvas) renderView(isExtract, bgImg, hasImg, vKey);
+
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(viewCanvas, 0, 0);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (!hasImg) return;
 
   drawHeatmap();
   drawOverlays(isExtract, bgImg);
+}
+
+/* 视图层：背景渐变 + 场景缩放 blit（场景/视图未变时复用，避免每帧缩放） */
+function renderView(isExtract, bgImg, hasImg, vKey) {
+  const W = Math.max(1, Math.round(vw * dpr));
+  const H = Math.max(1, Math.round(vh * dpr));
+  if (!viewCanvas || viewCanvas.width !== W || viewCanvas.height !== H) {
+    viewCanvas = new OffscreenCanvas(W, H);
+    viewCtx = viewCanvas.getContext('2d');
+  }
+  viewKey = vKey;
+  const c = viewCtx;
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.clearRect(0, 0, W, H);
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const bg = c.createLinearGradient(0, 0, 0, vh);
+  bg.addColorStop(0, '#141518'); bg.addColorStop(1, '#101114');
+  c.fillStyle = bg; c.fillRect(0, 0, vw, vh);
+  if (!hasImg) return;
+  // 放大超过 1:1 用最近邻；Linux 软件合成下缩小也关闭平滑（双线性缩放极慢）
+  const v = frame.view;
+  c.save();
+  c.translate(v.tx, v.ty);
+  c.scale(v.scale, v.scale);
+  c.imageSmoothingEnabled = !SOFT_CANVAS && v.scale < 0.99;
+  c.drawImage(sceneCanvas, 0, 0);
+  c.restore();
 }
 
 /* 放置适宜度热力图叠加（jet 色图，35% 透明度） */
@@ -249,7 +326,7 @@ function renderScene(isExtract, bgImg) {
   sceneCtx.setTransform(1, 0, 0, 1, 0, 0);
   sceneCtx.clearRect(0, 0, sceneCanvas.width, sceneCanvas.height);
   sceneCtx.imageSmoothingEnabled = true;
-  sceneCtx.imageSmoothingQuality = 'high';
+  sceneCtx.imageSmoothingQuality = SOFT_CANVAS ? 'low' : 'high';
   sceneCtx.drawImage(bgImg.bitmap, 0, 0);
 
   if (isExtract || isPaint) {
@@ -264,14 +341,14 @@ function renderScene(isExtract, bgImg) {
         sceneCtx.drawImage(paintColorLayer, 0, 0);
         sceneCtx.restore();
       } else if (extractMask) {
-        const key = 'paint' + extractMaskRev;
         const tc = f.paint?.tint || [120, 255, 90];
-        const tint = getTint(key, extractMask, tc[0], tc[1], tc[2]);
+        const tint = getTint('paint', extractMask, tc[0], tc[1], tc[2], extractMaskDirty);
+        extractMaskDirty = null;
         sceneCtx.drawImage(tint.canvas, 0, 0);
       }
     } else if (isExtract && extractMask && f.extract?.maskOn !== false) {
-      const key = 'extract' + extractMaskRev;
-      const tint = getTint(key, extractMask, 255, 70, 70);
+      const tint = getTint('extract', extractMask, 255, 70, 70, extractMaskDirty);
+      extractMaskDirty = null;
       sceneCtx.drawImage(tint.canvas, 0, 0);
     }
     // 已选缺陷高亮：虚线框（提示"当前滑杆只作用于它"）
@@ -693,19 +770,45 @@ function getNoiseCanvas(asset, seed, sigma) {
 }
 
 const tints = new Map(); // 弱缓存：按 bitmap 对象缓存着色剪影
-function getTint(key, bitmap, r, g, b) {
+/* 着色剪影（掩码 alpha → 单色）：按脏矩形增量更新，避免每笔整图重着色 */
+function getTint(key, bitmap, r, g, b, dirty) {
+  const ck = `${r},${g},${b}`;
+  const full = { x: 0, y: 0, w: bitmap.width, h: bitmap.height };
   let t = tints.get(key);
-  if (!t || t.src !== bitmap) {
+  let rect = null;
+  if (!t || t.src !== bitmap || t.w !== bitmap.width || t.h !== bitmap.height) {
     const cnv = new OffscreenCanvas(bitmap.width, bitmap.height);
-    const c = cnv.getContext('2d');
-    c.drawImage(bitmap, 0, 0);
-    c.globalCompositeOperation = 'source-in';
-    c.fillStyle = `rgb(${r},${g},${b})`;
-    c.fillRect(0, 0, cnv.width, cnv.height);
-    t = { src: bitmap, canvas: cnv };
-    if (tints.size > 4) tints.clear();
+    t = { src: bitmap, w: bitmap.width, h: bitmap.height, color: null,
+      canvas: cnv, ctx: cnv.getContext('2d') };
     tints.set(key, t);
+    rect = full;
+  } else if (t.color !== ck) {
+    t.color = ck;
+    rect = full;
+  } else if (dirty) {
+    rect = dirty;
   }
+  if (rect) {
+    const x0 = Math.max(0, Math.floor(rect.x));
+    const y0 = Math.max(0, Math.floor(rect.y));
+    const x1 = Math.min(bitmap.width, Math.ceil(rect.x + rect.w));
+    const y1 = Math.min(bitmap.height, Math.ceil(rect.y + rect.h));
+    if (x1 > x0 && y1 > y0) {
+      const w = x1 - x0, h = y1 - y0;
+      const c = t.ctx;
+      c.save();
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.beginPath(); c.rect(x0, y0, w, h); c.clip();
+      c.globalCompositeOperation = 'source-over';
+      c.clearRect(x0, y0, w, h);
+      c.drawImage(bitmap, x0, y0, w, h, x0, y0, w, h);
+      c.globalCompositeOperation = 'source-in';
+      c.fillStyle = `rgb(${r},${g},${b})`;
+      c.fillRect(x0, y0, w, h);
+      c.restore();
+    }
+  }
+  if (t.color === null) t.color = ck;
   return t;
 }
 
@@ -796,7 +899,6 @@ function drawOverlays(isExtract, bgImg) {
     if (ex.polygon?.length) {
       ctx.beginPath();
       ex.polygon.forEach((p, i) => { const s = toS(p); i ? ctx.lineTo(s.x, s.y) : ctx.moveTo(s.x, s.y); });
-      if (ex.polygonCursor) { const s = toS(ex.polygonCursor); ctx.lineTo(s.x, s.y); }
       ctx.strokeStyle = '#ffe066'; ctx.lineWidth = 1.5; ctx.stroke();
       // 隐式闭合边（末点→首点）：让"闭合"状态可见
       if (ex.polygon.length >= 2) {
@@ -826,28 +928,6 @@ function drawOverlays(isExtract, bgImg) {
       }
       ctx.setLineDash([]);
     }
-    if (ex.brushCursor) {
-      const s = toS(ex.brushCursor);
-      ctx.beginPath(); ctx.arc(s.x, s.y, ex.brushR * v.scale, 0, Math.PI * 2);
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.stroke();
-      ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-      ctx.beginPath(); ctx.arc(s.x, s.y, ex.brushR * v.scale + 1, 0, Math.PI * 2); ctx.stroke();
-    }
-  }
-
-  // 绘制模式：笔刷光标
-  if (f.mode === 'paint' && f.paint?.brushCursor) {
-    const s = toS(f.paint.brushCursor);
-    ctx.beginPath();
-    ctx.arc(s.x, s.y, Math.max(2, f.paint.brushR * v.scale), 0, Math.PI * 2);
-    ctx.strokeStyle = f.paint.eraser ? '#ff6b6b' : '#7CFC9A';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(s.x, s.y, Math.max(2, f.paint.brushR * v.scale) + 1, 0, Math.PI * 2);
-    ctx.stroke();
   }
 
   // 框选
@@ -890,7 +970,7 @@ function drawSplit(f, bgImg) {
   ctx.clip();
   ctx.translate(v.tx, v.ty);
   ctx.scale(v.scale, v.scale);
-  ctx.imageSmoothingEnabled = v.scale < 0.99;
+  ctx.imageSmoothingEnabled = !SOFT_CANVAS && v.scale < 0.99;
   ctx.drawImage(bgImg.bitmap, 0, 0); // 左侧：原始目标图
   ctx.restore();
   ctx.save();

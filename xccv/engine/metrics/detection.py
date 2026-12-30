@@ -33,7 +33,15 @@ def detection_confusion_matrix(per_image_gt: list, per_image_pred: list, n_class
         gt_labels = np.asarray(gt["labels"], dtype=int)
         pred_boxes = np.asarray(pred["boxes"], dtype=float).reshape(-1, 4)
         pred_labels = np.asarray(pred["labels"], dtype=int)
-        pred_scores = np.asarray(pred.get("scores", [1.0] * len(pred_boxes)), dtype=float)
+        raw_scores = pred.get("scores")
+        if raw_scores is None:
+            pred_scores = np.ones(len(pred_boxes), dtype=float)
+        else:
+            pred_scores = np.asarray(raw_scores, dtype=float)
+            if len(pred_scores) != len(pred_boxes):
+                raise ValueError(
+                    f"混淆矩阵预测分数数量({len(pred_scores)})与预测框数量"
+                    f"({len(pred_boxes)})不一致——预测数据装配有误")
 
         matched = np.zeros(len(gt_boxes), dtype=bool)
         ious = iou_matrix(pred_boxes, gt_boxes)

@@ -81,6 +81,25 @@ html.island-mode #root {
   align-items: center;
   width: 100%;
   height: 100vh;
+  /* 透明留白不参与命中判定：只有可见胶囊/面板触发悬停与点击 */
+  pointer-events: none;
+}
+
+.island-capsule,
+.island-panel {
+  pointer-events: auto;
+}
+
+/* 无合成器环境降级：不透明底，胶囊铺满窗口（无圆角透明效果） */
+html.island-opaque,
+html.island-opaque body,
+html.island-opaque #root {
+  background: #111827;
+}
+
+html.island-opaque .island-capsule {
+  width: 100%;
+  border-radius: 0;
 }
 
 .island-capsule {

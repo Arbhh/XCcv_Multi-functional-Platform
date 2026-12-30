@@ -148,6 +148,43 @@ class TiledGuardTest(unittest.TestCase):
         self.assertEqual(calls["tiled"], 1)
 
 
+class TiledNmsOrderTest(unittest.TestCase):
+    """分块 NMS 输出保持置信度降序（与整图 NMS 口径一致）。"""
+
+    def test_mask_pasted_at_tile_offset(self):
+        """分块掩码按所属 tile 偏移整幅贴回原图（回归：切片宽度写错变空切片）。"""
+        from xccv.engine.tiled_infer import tiled_predict
+
+        class _Stub:
+            def predict(self, image, conf=0.25, iou=0.45):
+                h, w = image.shape[:2]
+                mask = np.zeros((h, w), bool)
+                mask[2:6, 3:7] = True
+                return _pred(labels=[0], scores=[0.9],
+                             boxes=[[3, 2, 7, 6]], masks=[mask])
+
+        img = np.zeros((32, 32, 3), np.uint8)
+        pred = tiled_predict(_Stub(), img, tile=16, overlap=0.0)
+        self.assertTrue(pred.masks)
+        self.assertEqual(len(pred.masks), len(pred.boxes))
+        for box, m in zip(pred.boxes, pred.masks):
+            self.assertEqual(m.shape[:2], (32, 32))
+            x1, y1 = int(box[0]), int(box[1])
+            self.assertTrue(m[y1:y1 + 4, x1:x1 + 4].any(),
+                            "掩码未按 tile 偏移贴回原图")
+
+    def test_keep_sorted_by_score_desc(self):
+        from xccv.engine.tiled_infer import _nms_merge
+
+        boxes = [[0, 0, 10, 10], [0, 0, 10, 10], [90, 90, 100, 100]]
+        labels = [0, 1, 0]
+        scores = [0.9, 0.8, 0.7]
+        keep = _nms_merge(boxes, labels, scores, 0.5)
+        self.assertEqual(keep, [0, 1, 2])
+        self.assertEqual([scores[i] for i in keep],
+                         sorted(scores, reverse=True))
+
+
 class YoloClsPredictTest(unittest.TestCase):
     """YOLO-cls 外部权重此前预测恒空（只读 boxes 不读 probs）。"""
 
@@ -318,6 +355,34 @@ class ReaderScanToleranceTest(unittest.TestCase):
             self.assertEqual(classes, ["OK"], "隐藏目录混入类别")
             self.assertEqual([s.image_path.name for s in samples], ["a.png"],
                              "损坏图片未跳过")
+
+    def test_labelme_imagepath_outside_dataset_ignored(self):
+        from xccv.engine.dataset.reader import scan_labelme_dataset
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ds = root / "ds"
+            ds.mkdir()
+            imwrite_unicode(str(root / "outside.png"),
+                            np.full((8, 8, 3), 220, np.uint8))
+            imwrite_unicode(str(ds / "a.png"),
+                            np.full((8, 8, 3), 200, np.uint8))
+            (ds / "a.json").write_text(json.dumps({
+                "imagePath": "../outside.png", "imageWidth": 8, "imageHeight": 8,
+                "shapes": []}, ensure_ascii=False), encoding="utf-8")
+            # 越界 imagePath 被忽略，回退同名图片
+            from xccv.engine.dataset.reader import read_labelme_json
+            sample = read_labelme_json(ds / "a.json", ds)
+            self.assertEqual(sample.image_path.name, "a.png")
+            # 坏 JSON 不拖垮整个数据集扫描
+            imwrite_unicode(str(ds / "b.png"),
+                            np.full((8, 8, 3), 180, np.uint8))
+            (ds / "b.json").write_text(json.dumps({
+                "imagePath": "b.png", "imageWidth": 8, "imageHeight": 8,
+                "shapes": [{"label": "x", "shape_type": "rectangle",
+                            "points": [[1, 2, 3]]}]}), encoding="utf-8")
+            samples, _classes, _ = scan_labelme_dataset(ds)
+            self.assertEqual([s.image_path.name for s in samples], ["a.png"])
 
 
 class AnomalyOkSourceTest(unittest.TestCase):

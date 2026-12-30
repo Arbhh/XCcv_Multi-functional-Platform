@@ -23,80 +23,46 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from xccv.entrypoints import (
+    DEFAULT_PLATFORM_ARGS,
+    PLATFORM_MODULES,
+    SHELL_EXE_NAMES,
+    SHELL_PLATFORMS,
+    resolve_shell_exe,
+)
+
+IS_WINDOWS = os.name == "nt"
+# venv layout differs by platform: Scripts/python.exe on Windows, bin/python on POSIX
+_VENV_PY = Path("Scripts") / "python.exe" if IS_WINDOWS else Path("bin") / "python"
+# Paths printed in guidance follow the host separator
+_PATH_SEP = "\\" if IS_WINDOWS else "/"
+_SET_ENV_EXAMPLE = "set XCCV_PY=" if IS_WINDOWS else "export XCCV_PY="
 
 SHELL_TARGET = ROOT / "xccv" / "webapp" / "src-tauri" / "target"
-_SHELL_BINS = {
-    "main": "XCcv",
-    "deploy": "XCcvDeploy",
-    "model_load": "XCcvModelLoad",
-    "csharp_test": "XCcvCSharp",
-    "flow": "XCcvFlow",
-    "annotation": "XCcvAnnotation",
-    "training": "XCcvTraining",
-    "testing": "XCcvTesting",
-    "tools": "XCcvTools",
-    "defectgen": "XCcvDefectGen",
-}
-SHELL_EXE_NAMES = {
-    key: (name + ".exe" if os.name == "nt" else name)
-    for key, name in _SHELL_BINS.items()
-}
 # 桌面壳候选解释器须能拉起桥宿主
 SHELL_CHECK = "import xccv.bridge.ws_server"
 # 无头服务回退键候选解释器须有 Web 服务框架
 SERVICE_CHECK = "import fastapi"
+# 无壳回退入口（无壳形态平台）：平台名 -> 模块名
+PLATFORMS = PLATFORM_MODULES
+WINDOWS_ONLY_PLATFORMS = {"csharp_test"}
 
-# 桌面壳承载的平台键 -> 壳键（modeltools 在壳内是 tools）
-SHELL_PLATFORMS = {
-    "main": "main",
-    "deploy": "deploy",
-    "model_load": "model_load",
-    "csharp_test": "csharp_test",
-    "flow": "flow",
-    "annotation": "annotation",
-    "training": "training",
-    "testing": "testing",
-    "modeltools": "tools",
-    "defectgen": "defectgen",
-}
 
-# 回退入口（无壳形态平台）：平台名 -> 模块名
-PLATFORMS = {
-    "service": "xccv.service.main",
-}
-
-# 直达页缺省参数（壳与页面均解析 argv：deploy=部署页）
-DEFAULT_PLATFORM_ARGS = {
-    "deploy": ["deploy"],
-    "model_load": ["deploy", "models"],
-    "csharp_test": ["deploy", "csharp"],
-}
+def platform_supported(key: str) -> bool:
+    """Whether a platform key can run on this OS."""
+    return IS_WINDOWS or key not in WINDOWS_ONLY_PLATFORMS
 
 
 def shell_exe(key: str = "main") -> str:
     """指定平台的桌面壳可执行文件路径；找不到返回空串。
 
-    XCCV_SHELL_EXE 优先（取所在目录 + 平台可执行文件名），其次开发树构建
-    产物（release 优先于 debug；debug 壳的页面来自开发服务器，需先起
-    pnpm dev:web）。
+    统一映射见 xccv.entrypoints；环境变量 XCCV_SHELL_EXE 优先，其次开发树
+    构建产物（release 优先于 debug；debug 壳的页面来自开发服务器）。
     """
-    name = SHELL_EXE_NAMES.get(key, "")
-    if not name:
-        return ""
-    env = os.environ.get("XCCV_SHELL_EXE", "").strip()
-    if env:
-        p = Path(env)
-        if p.is_file():
-            if p.name.lower() == name.lower():
-                return str(p)
-            sibling = p.parent / name
-            if sibling.is_file():
-                return str(sibling)
-    for profile in ("release", "debug"):
-        candidate = SHELL_TARGET / profile / name
-        if candidate.is_file():
-            return str(candidate)
-    return ""
+    return resolve_shell_exe(key, root=ROOT)
 
 
 def _works(exe: str, pre: list[str], check: str) -> bool:
@@ -120,9 +86,12 @@ def probe_interpreter(check: str) -> tuple[str, list[str]] | None:
         (os.environ.get("XCCV_PY", ""), []),
         (cfg, []),
         ("python", []),
-        ("py", ["-3"]),
-        (str(ROOT / "venv" / "Scripts" / "python.exe"), []),
-        (str(ROOT / ".venv" / "Scripts" / "python.exe"), []),
+    ]
+    if IS_WINDOWS:
+        candidates.append(("py", ["-3"]))
+    candidates += [
+        (str(ROOT / "venv" / _VENV_PY), []),
+        (str(ROOT / ".venv" / _VENV_PY), []),
     ]
     for exe, pre in candidates:
         if exe and _works(exe, pre, check):
@@ -148,9 +117,10 @@ def launch_shell(key: str, rest: list[str], dry: bool) -> int:
     """启动平台专属桌面壳进程并透传退出码；探测到的解释器经 XCCV_PY 交给壳。"""
     exe = shell_exe(key)
     if not exe:
+        target = f"{SHELL_TARGET}{_PATH_SEP}<release|debug>"
         _log_failure(key, [
             f"[XCcv] Desktop shell not found (expected {SHELL_EXE_NAMES.get(key, 'XCcv')} under",
-            f"          {SHELL_TARGET}\\<release|debug>).",
+            f"          {target}).",
             "          Build all:  cd xccv/webapp/src-tauri && cargo build --release --workspace --features custom-protocol",
             "          or set XCCV_SHELL_EXE=<path to that platform's shell executable>.",
         ])
@@ -173,7 +143,7 @@ def launch_shell(key: str, rest: list[str], dry: bool) -> int:
     try:
         return subprocess.call(cmd, cwd=str(ROOT), env=env)
     except OSError as e:
-        print(f"[XCcv] 启动失败: {e}")
+        print(f"[XCcv] launch failed: {e}")
         return 1
 
 
@@ -191,15 +161,24 @@ def main(argv: list[str]) -> int:
     if not rest:
         rest = list(DEFAULT_PLATFORM_ARGS.get(platform, []))
     if platform in SHELL_PLATFORMS:
+        if not platform_supported(platform):
+            _log_failure(platform, [
+                f"[XCcv] Platform '{platform}' is not available on this OS.",
+                "          The C# test platform requires the Windows .NET Framework compiler.",
+            ])
+            return 1
         return launch_shell(SHELL_PLATFORMS[platform], rest, dry)
     found = probe_interpreter(SERVICE_CHECK)
     if found is None:
+        install_hint = "install.bat" if IS_WINDOWS else "bash install.sh"
+        pointer_example = ("C:\\Python311\\python.exe" if IS_WINDOWS
+                           else "/usr/bin/python3.11")
         _log_failure(platform, [
-            "[XCcv] 未找到可用解释器（无头服务需 fastapi/uvicorn）。",
-            "  修复任选其一：",
-            "  1) 先运行 install.bat 一键装环境；",
-            "  2) 在仓库根创建 python_path.txt（一行完整 python.exe 路径）；",
-            "  3) set XCCV_PY=<python.exe 完整路径> 后重试。",
+            "[XCcv] No usable interpreter found (headless service needs fastapi/uvicorn).",
+            "  Fix by any of:",
+            f"  1) run {install_hint} to set up the environment;",
+            f"  2) create python_path.txt in the repo root (one absolute python path, e.g. {pointer_example});",
+            f"  3) {_SET_ENV_EXAMPLE}<full path to python> and retry.",
         ])
         return 1
     exe, pre = found
@@ -210,7 +189,7 @@ def main(argv: list[str]) -> int:
     try:
         return subprocess.call(cmd, cwd=str(ROOT))
     except OSError as e:
-        print(f"[XCcv] 启动失败: {e}")
+        print(f"[XCcv] launch failed: {e}")
         return 1
 
 

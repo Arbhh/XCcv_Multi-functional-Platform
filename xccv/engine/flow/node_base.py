@@ -115,6 +115,8 @@ class RunContext:
         self._parent: RunContext | None = None  # 子流程上下文父链
         self.warnings: list = []          # 节点追加的警告（快照/结果显示用）
         self.logs: list = []              # 节点级结构化日志（日志捕捉，见 node_log）
+        self.node_id: int | None = None   # 当前执行节点 id（执行器写入，节点跨节点状态按此隔离）
+        self.custom_op_runaway: bool = False  # 自定义算子超时游离标记（会话内拒绝后续执行）
         self.snapshot_store = snapshot_store
 
     def get(self, key: str, default=None):

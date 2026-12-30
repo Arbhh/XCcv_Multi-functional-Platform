@@ -201,7 +201,8 @@
     "cancelled": "Batch pre-annotation cancelled",
     "failed": "Batch pre-annotation failed: {{err}}",
     "noRoot": "Choose a dataset folder first",
-    "noWeights": "Choose a weights file first"
+    "noWeights": "Choose a weights file first",
+    "saveFailed": "Auto-save of the current image failed; batch cancelled to protect unsaved edits: {{err}}"
   },
   "review": {
     "title": "AI review · suspected missed labels",

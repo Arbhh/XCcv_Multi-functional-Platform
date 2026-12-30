@@ -29,9 +29,9 @@ def staged_py_files() -> list[str]:
     except subprocess.CalledProcessError as e:
         # git 存在但当前目录不是仓库（exit 129）等失败——与"无 git"
         # 同口径降级放行；真实仓库内 pre-commit 不受影响。失败原因留痕
-        # 一行（诊断用，不阻塞提交）——CR#6
+        # 一行（诊断用，不阻塞提交）。
         print(f"[precommit-lint] git 探测失败（exit {e.returncode}），"
-              "本轮跳过增量检查", file=sys.stderr)
+              "本次提交跳过增量检查", file=sys.stderr)
         return []
     return [f for f in (r.stdout or "").splitlines() if f.strip()]
 

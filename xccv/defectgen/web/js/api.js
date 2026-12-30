@@ -136,7 +136,14 @@ export async function composite(payload, signal) {
   const notes = [];
   try { notes.push(...JSON.parse(res.headers.get('X-Composite-Notes') || '[]')); } catch { /* ignore */ }
   const blob = await res.blob();
-  const name = (res.headers.get('Content-Disposition') || '').match(/filename="?([^";]+)"?/)?.[1] || 'composite.png';
+  const cd = res.headers.get('Content-Disposition') || '';
+  const star = cd.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  let name = 'composite.png';
+  if (star) {
+    try { name = decodeURIComponent(star); } catch { /* ignore malformed */ }
+  } else {
+    name = cd.match(/filename="?([^";]+)"?/)?.[1] || name;
+  }
   return { blob, name, notes };
 }
 

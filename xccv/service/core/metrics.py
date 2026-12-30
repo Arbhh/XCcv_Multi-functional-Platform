@@ -37,7 +37,13 @@ def _norm_labels(labels) -> tuple:
 
 
 class Registry:
-    """一个服务实例的指标集合（挂 app.state.metrics）。"""
+    """一个服务实例的指标集合（挂 app.state.metrics）。
+
+    序列数护栏：单指标标签组合数超过 _MAX_SERIES 后新序列并入 overflow
+    桶——标签值取自请求方（路径/代码）时兜底防内存无界增长。
+    """
+
+    _MAX_SERIES = 512
 
     def __init__(self, prefix: str = "xccv"):
         self._prefix = prefix
@@ -56,6 +62,8 @@ class Registry:
         labels = _norm_labels(labels)
         with self._lock:
             row = self._counters.setdefault(self._prefix + "_" + name, {})
+            if len(row) >= self._MAX_SERIES and labels not in row:
+                labels = (("series", "overflow"),)
             row[labels] = row.get(labels, 0.0) + amount
 
     def observe(self, name: str, labels: tuple = (), value: float = 0.0,
@@ -64,6 +72,8 @@ class Registry:
         with self._lock:
             full = self._prefix + "_" + name
             row = self._histos.setdefault(full, (tuple(buckets), {}))
+            if len(row[1]) >= self._MAX_SERIES and labels not in row[1]:
+                labels = (("series", "overflow"),)
             cell = row[1].setdefault(
                 labels, {"b": [0] * len(row[0]), "s": 0.0, "c": 0})
             for i, ub in enumerate(row[0]):

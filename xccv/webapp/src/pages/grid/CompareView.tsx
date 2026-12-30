@@ -150,9 +150,11 @@ export function CompareView({ project, runDirs, standalone }: CompareViewProps) 
   const xs = useMemo(
     () => (records[0]?.history ?? []).map((_, i) => i + 1), [records])
 
-  const cmOption = (matrix: number[][] | null | undefined, classes: string[] | undefined) => {
-    const rows = matrix ?? []
-    const names = [...(classes ?? []), ...(rows.length > (classes?.length ?? 0) ? [t('compare.cmBackground')] : [])]
+  const cmOptions = useMemo(() => records.map((rec) => {
+    const matrix = rec.confusion_matrix
+    if (!matrix) return null
+    const rows = matrix
+    const names = [...(rec.classes ?? []), ...(rows.length > (rec.classes?.length ?? 0) ? [t('compare.cmBackground')] : [])]
     const max = rows.flat().reduce((m, v) => Math.max(m, v), 0)
     return {
       tooltip: { position: 'top' },
@@ -166,7 +168,7 @@ export function CompareView({ project, runDirs, standalone }: CompareViewProps) 
         label: { show: true },
       }],
     }
-  }
+  }), [records, t])
 
   return (
     <section className={`grid-compare${standalone ? ' grid-compare-standalone' : ''}`} data-testid="compare-view">
@@ -265,8 +267,8 @@ export function CompareView({ project, runDirs, standalone }: CompareViewProps) 
             {records.map((rec, i) => (
               <div className="grid-cm-cell" key={rec.run_dir}>
                 <h3>{rec.caption}</h3>
-                {rec.confusion_matrix ? (
-                  <EChart option={cmOption(rec.confusion_matrix, rec.classes)} height={240} testId={`compare-cm-${i}`} />
+                {cmOptions[i] ? (
+                  <EChart option={cmOptions[i] as Record<string, unknown>} height={240} testId={`compare-cm-${i}`} />
                 ) : (
                   <p className="grid-empty">{t('compare.emptyCm')}</p>
                 )}

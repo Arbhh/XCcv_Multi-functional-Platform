@@ -1,7 +1,8 @@
-"""通用小工具：JSON 读写、中文路径安全的图片读写。"""
+"""通用小工具：JSON 读写、中文路径安全的图片读写、原子落盘。"""
 
 import json
 import logging
+import os
 from pathlib import Path
 
 import cv2
@@ -12,10 +13,33 @@ from . import image_limits
 log = logging.getLogger(__name__)
 
 
+def _atomic_write_text(path: Path, text: str) -> None:
+    """原子落盘文本：先写 .part 临时文件再 os.replace——进程中断/断电
+    不会留下半截文件（关键状态文件裸写在崩溃时直接损坏）。"""
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.part")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
 def save_json(path, obj) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
+    _atomic_write_text(
+        path, json.dumps(obj, ensure_ascii=False, indent=2))
+
+
+def save_text_atomic(path, text: str) -> None:
+    """原子落盘文本（非 JSON 状态文件同口径；父目录须已存在或调用方自建）。"""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _atomic_write_text(path, text)
 
 
 def read_json(path):

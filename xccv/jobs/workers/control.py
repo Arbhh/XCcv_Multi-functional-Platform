@@ -7,7 +7,10 @@ JSON 对象（会话请求，至少含 cmd/id）。本模块起一个守护线�
 Windows 下必须 PeekNamedPipe 轮询，不能同步 ReadFile 阻塞在本管道上：
 子进程内存在阻塞读 stdin 管道的线程时，multiprocessing spawn 派生的
 孙进程会卡死在解释器原生启动阶段（握手互斥）；轮询空闲期不持管道。
-POSIX 管道无此问题，直接阻塞读。
+POSIX 下用 select + os.read 读原始 fd：Linux 的 fork 子进程启动时会
+sys.stdin.close()，若父进程有线程阻塞在 sys.stdin 缓冲读上，缓冲锁随
+fork 被继承且无人释放，子进程会卡死在 close 处；直接读原始 fd 不触碰
+缓冲对象。
 
 读线程必须在重型导入（torch/numpy 扩展装载）完成之后启动：导入期间
 启动线程会与主线程的加载器锁形成锁序倒挂死锁。启动前到达的请求行
@@ -57,10 +60,23 @@ class ControlReader:
             self.alive = False
 
     def _run_posix(self) -> None:
-        for raw in sys.stdin.buffer:
-            line = raw.decode("utf-8", "replace").strip()
-            if line:
-                self._dispatch(line)
+        import select
+
+        fd = sys.stdin.fileno()
+        leftover = b""
+        while True:
+            ready, _, _ = select.select([fd], [], [], 0.5)
+            if not ready:
+                continue
+            chunk = os.read(fd, _CHUNK)
+            if not chunk:
+                return
+            leftover += chunk
+            while b"\n" in leftover:
+                line, leftover = leftover.split(b"\n", 1)
+                text = line.decode("utf-8", "replace").strip()
+                if text:
+                    self._dispatch(text)
 
     def _run_windows(self) -> None:
         import ctypes
@@ -71,6 +87,19 @@ class ControlReader:
         except (OSError, ValueError):
             return
         k32 = ctypes.windll.kernel32
+        # 托管路径恒以 PIPE 启动子进程；若 stdin 是文件/控制台（非管道），
+        # PeekNamedPipe 立即失败会误判管道断开导致 worker 很快退出——
+        # 非管道形态降级为阻塞行读（等待 EOF/控制行进）
+        if k32.GetFileType(handle) != 2:   # FILE_TYPE_PIPE = 2
+            log.info("stdin 非管道，Windows 控制监听降级为阻塞行读")
+            try:
+                for line in sys.stdin:
+                    text = line.strip()
+                    if text:
+                        self._dispatch(text)
+            except Exception:
+                log.debug("stdin 行读结束", exc_info=True)
+            return
         buf = ctypes.create_string_buffer(_CHUNK)
         got = ctypes.c_ulong()
         avail = ctypes.c_ulong()

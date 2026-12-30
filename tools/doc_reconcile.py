@@ -207,10 +207,21 @@ def check_job_protocol(root: Path, problems: list) -> None:
         problems.append("job_protocol_v1.md 未声明 protocol_version")
     tw = (root / "xccv" / "training" / "train_worker.py")
     pw = (root / "xccv" / "engine" / "prune_worker.py")
+    extra = [
+        (root / "xccv" / "jobs" / "workers" / "infer_worker.py"),
+        (root / "xccv" / "jobs" / "workers" / "export_worker.py"),
+        (root / "xccv" / "annotation" / "sam_worker.py"),
+        (root / "xccv" / "annotation" / "anno_worker.py"),
+    ]
+    for path in (tw, pw, *extra):
+        if not path.is_file():
+            problems.append(f"缺协议 v1 worker 文件：{path.name}")
+            continue
+        text = path.read_text(encoding="utf-8")
+        if not re.search(r'\bhello\b', text) or "protocol_version" not in text:
+            problems.append(f"{path.name} 未发 hello 握手（协议 v1 对齐缺失）")
     for path in (tw, pw):
         text = path.read_text(encoding="utf-8")
-        if '"hello"' not in text or "protocol_version" not in text:
-            problems.append(f"{path.name} 未发 hello 握手（协议 v1 对齐缺失）")
         # done 标准字段：字符串键 "metrics" 或 emit 关键字 metrics= 皆可
         if '"metrics"' not in text and "metrics=" not in text:
             problems.append(f"{path.name} done 未用标准 metrics 字段（v1）")
@@ -259,6 +270,157 @@ def check_single_env(root: Path, problems: list) -> None:
         problems.append("app_paths.py 不应再读取 python_engine_path.txt（已退役）")
 
 
+def check_platform_support(root: Path, problems: list) -> None:
+    """Linux 平台支持口径对账：脚本/服务单元齐备且 README 中英同步。"""
+    required = [
+        "install.sh", "run_main.sh", "scripts/xccv.desktop",
+        "xccv/service/install_service.sh",
+        "xccv/service/xccv-inference.service",
+    ]
+    for rel in required:
+        if not (root / rel).is_file():
+            problems.append(f"缺 Linux 平台文件 {rel}")
+    run_sh = sorted((root / "scripts").glob("run_*.sh")) \
+        if (root / "scripts").is_dir() else []
+    if len(run_sh) < 7:
+        problems.append(f"scripts/run_*.sh 数量 {len(run_sh)} < 7")
+    for sh in run_sh:
+        if "run.py " not in sh.read_text(encoding="utf-8", errors="ignore"):
+            problems.append(f"{sh.name} 未转发 run.py")
+    for name in ("README.md", "README_EN.md"):
+        text = (root / name).read_text(encoding="utf-8")
+        for token in ("install.sh", "run_main.sh", "Linux"):
+            if token not in text:
+                problems.append(f"{name} 缺 Linux 安装说明（{token}）")
+    ci = (root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    if "linux-shell:" not in ci:
+        problems.append("ci.yml 缺 linux-shell 构建/自检 job")
+    # 构建工具链（Node/pnpm 版本矩阵 + 安装器自动下载 / Rust 交互安装）
+    versions = load_versions(root)
+    node_v = str(versions.get("node", "") or "")
+    pnpm_v = str(versions.get("pnpm", "") or "")
+    if not node_v:
+        problems.append("tools/versions.json 缺 node 版本（安装器自动下载基准）")
+    if not pnpm_v:
+        problems.append("tools/versions.json 缺 pnpm 版本")
+    nvmrc = root / "xccv" / "webapp" / ".nvmrc"
+    if (node_v and nvmrc.is_file()
+            and nvmrc.read_text(encoding="utf-8").strip() != node_v):
+        problems.append(f".nvmrc 与 versions.json node 不一致（应为 {node_v}）")
+    pkg = root / "xccv" / "webapp" / "package.json"
+    if (pnpm_v and pkg.is_file()
+            and f'"packageManager": "pnpm@{pnpm_v}"'
+            not in pkg.read_text(encoding="utf-8")):
+        problems.append(f"package.json packageManager 与 versions.json pnpm 不一致（{pnpm_v}）")
+    sha = versions.get("node_sha256") or {}
+    for key in ("win-x64", "linux-x64"):
+        h = str(sha.get(key, "") or "")
+        if len(h) != 64 or any(c not in "0123456789abcdef" for c in h.lower()):
+            problems.append(f"versions.json node_sha256 缺 {key} 的 64 位 sha256")
+    setup = root / "tools" / "setup_env.py"
+    if setup.is_file():
+        stext = setup.read_text(encoding="utf-8")
+        for token in ("ensure_node", "install_rust", "prompt_yes_no",
+                      "--no-download-node", "--install-rust", "--no-install-rust"):
+            if token not in stext:
+                problems.append(f"setup_env.py 缺 {token}（Node 自动下载 / Rust 交互安装）")
+    for name in ("README.md", "README_EN.md"):
+        text = (root / name).read_text(encoding="utf-8")
+        if node_v and f".nvmrc={node_v}" not in text:
+            problems.append(f"{name} 缺 Node 版本口径 .nvmrc={node_v}")
+
+
+def check_packaging_gate(root: Path, problems: list) -> None:
+    """wheel 工程对账（单包口径）：基础依赖与 extras 钉版一致、构建入口与
+    门禁脚本齐备、版本单源全载体一致（tools/sync_version.py --check）。"""
+    try:
+        import tomllib
+
+        data = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    except Exception as e:  # noqa: BLE001
+        problems.append(f"pyproject.toml 解析失败：{e}")
+        return
+    build_backend = (data.get("build-system") or {}).get("build-backend", "")
+    if build_backend != "hatchling.build":
+        problems.append(f"pyproject build-backend = {build_backend!r}（应为 hatchling.build）")
+    proj = data.get("project", {})
+    scripts = proj.get("scripts") or {}
+    if scripts.get("xccv") != "xccv.cli:main":
+        problems.append(f"pyproject scripts.xccv = {scripts.get('xccv')!r}（应为 xccv.cli:main）")
+    if scripts.get("xccv-engine") != "xccv.engine.cli:main":
+        problems.append(f"pyproject scripts.xccv-engine = {scripts.get('xccv-engine')!r}"
+                        "（应为 xccv.engine.cli:main）")
+    for rel, mod in (("xccv/cli.py", "xccv/cli.py"),
+                     ("xccv/engine/cli.py", "xccv/engine/cli.py")):
+        text = (root / rel).read_text(encoding="utf-8") if (root / rel).is_file() else ""
+        if "def main(" not in text:
+            problems.append(f"{mod} 缺 main()（pyproject scripts 目标）")
+    if "dependencies" in (proj.get("dynamic") or []):
+        problems.append("pyproject dependencies 应为静态清单（单包口径，无元数据钩子）")
+    wheel = ((data.get("tool", {}).get("hatch", {}).get("build", {})
+              .get("targets", {}).get("wheel", {})) or {})
+    excludes = wheel.get("exclude") or []
+    if "xccv/engine/**" in excludes:
+        problems.append("wheel exclude 含 xccv/engine/**（单包口径引擎随包）")
+    if "xccv/engine/weights/**" in excludes:
+        problems.append("wheel exclude 整体排除 weights（会剔除顶层 loader .py，"
+                        "应按下载家族子目录排除）")
+    for family in ("dino", "dinov2", "sam", "tensorrt", "torch", "ultralytics"):
+        if f"xccv/engine/weights/{family}/**" not in excludes:
+            problems.append(f"wheel exclude 缺 xccv/engine/weights/{family}/**"
+                            "（权重运行时下载口径）")
+    for rel in ("tools/check_wheel_contents.py", "tools/build_wheels.py",
+                "tools/sync_version.py", "tools/installed_contract.py",
+                "docker/Dockerfile"):
+        if not (root / rel).is_file():
+            problems.append(f"缺 wheel 工程文件 {rel}")
+
+    # 基础依赖与 extras 钉版和 requirements.txt / versions.json 对账（dev extra 例外）
+    req_pins: dict[str, str] = {}
+    for line in (root / "requirements.txt").read_text(encoding="utf-8").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if "==" in line and not line.startswith("-"):
+            name, _, v = line.partition("==")
+            req_pins[name.strip().lower()] = v.strip()
+    versions = load_versions(root)
+    single_source = {"torch": str(versions.get("torch", "")),
+                     "torchvision": str(versions.get("torchvision", ""))}
+    pin_groups = [("dependencies", proj.get("dependencies") or [])]
+    extras = proj.get("optional-dependencies") or {}
+    for extra, pins in sorted(extras.items()):
+        if extra == "dev":
+            continue  # 构建期工具链，不进运行时 requirements
+        pin_groups.append((f"extras[{extra}]", pins))
+    for group, pins in pin_groups:
+        for req in pins:
+            name, _, v = req.partition("==")
+            name_l = name.strip().lower()
+            v = v.strip()
+            if name_l in single_source:
+                if single_source[name_l] != v:
+                    problems.append(
+                        f"{group} {name}=={v} 与 versions.json "
+                        f"{single_source[name_l]} 不一致")
+                continue
+            if name_l not in req_pins:
+                problems.append(f"{group} {name}=={v} 不在 requirements.txt")
+            elif req_pins[name_l] != v:
+                problems.append(
+                    f"{group} {name} 钉版 {v} ≠ requirements.txt {req_pins[name_l]}")
+
+    # 版本单源全载体校验（mock/10×tauri.conf/11×Cargo）
+    import subprocess
+    import sys
+
+    r = subprocess.run(
+        [sys.executable, str(root / "tools" / "sync_version.py"), "--check"],
+        capture_output=True, text=True, timeout=120, check=False,
+        cwd=str(root))
+    if r.returncode != 0:
+        problems.append("版本单源漂移（tools/sync_version.py --check 非零）："
+                        + (r.stdout or r.stderr).strip()[:400])
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=str(Path(__file__).resolve().parent.parent))
@@ -272,27 +434,32 @@ def main() -> int:
 
     problems = []
 
+    def _reconcile_decl(text: str, pattern: str, label: str, fact: int,
+                        fname: str) -> None:
+        """声明数字对账（fail-closed）：零命中也算问题——旧口径"有则校验、
+        无则静默"，删除 README 声明即可空过整道门。"""
+        hits = [int(m.group(1)) for m in re.finditer(pattern, text)]
+        if not hits:
+            problems.append(f"{fname} 缺声明「{label}」（声明必须存在并对账）")
+            return
+        for v in hits:
+            if v != fact:
+                problems.append(f"{fname} {label} {v} ≠ {fact}")
+
     readme = (root / "README.md").read_text(encoding="utf-8")
-    for m in re.finditer(r"(\d+)\s*个\s*AI 与通用算子", readme):
-        if int(m.group(1)) != ops_n:
-            problems.append(f"README.md 算子数 {m.group(1)} ≠ {ops_n}")
-    for m in re.finditer(r"(\d+)\s*个节点", readme):
-        if int(m.group(1)) != nodes_n:
-            problems.append(f"README.md 节点数 {m.group(1)} ≠ {nodes_n}")
-    for m in re.finditer(r"(\d+)\s*种内置模型", readme):
-        if int(m.group(1)) != models_n:
-            problems.append(f"README.md 模型数 {m.group(1)} ≠ {models_n}")
+    _reconcile_decl(readme, r"(\d+)\s*个\s*AI 与通用算子", "算子数", ops_n,
+                    "README.md")
+    _reconcile_decl(readme, r"(\d+)\s*个节点", "节点数", nodes_n, "README.md")
+    _reconcile_decl(readme, r"(\d+)\s*种内置模型", "模型数", models_n,
+                    "README.md")
 
     readme_en = (root / "README_EN.md").read_text(encoding="utf-8")
-    for m in re.finditer(r"(\d+)\s*AI & common operators", readme_en):
-        if int(m.group(1)) != ops_n:
-            problems.append(f"README_EN.md operators {m.group(1)} ≠ {ops_n}")
-    for m in re.finditer(r"(\d+)\s*built-in models", readme_en):
-        if int(m.group(1)) != models_n:
-            problems.append(f"README_EN.md models {m.group(1)} ≠ {models_n}")
-    for m in re.finditer(r"\((\d+) nodes", readme_en):
-        if int(m.group(1)) != nodes_n:
-            problems.append(f"README_EN.md nodes {m.group(1)} ≠ {nodes_n}")
+    _reconcile_decl(readme_en, r"(\d+)\s*(?:built-in\s+)?AI & common operators",
+                    "operators", ops_n, "README_EN.md")
+    _reconcile_decl(readme_en, r"(\d+)\s*built-in models", "models", models_n,
+                    "README_EN.md")
+    _reconcile_decl(readme_en, r"\((\d+) nodes", "nodes", nodes_n,
+                    "README_EN.md")
 
     sec = (root / "SECURITY.md").read_text(encoding="utf-8")
     if CURRENT_SUPPORT_LINE not in sec:
@@ -302,6 +469,8 @@ def main() -> int:
     check_result_schema(root, problems)
     check_job_protocol(root, problems)
     check_single_env(root, problems)
+    check_platform_support(root, problems)
+    check_packaging_gate(root, problems)
 
     versions = load_versions(root)
     if not (root / "tools" / "versions.json").is_file():

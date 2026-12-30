@@ -132,6 +132,57 @@ class ModelManagerUnloadRaceTest(unittest.TestCase):
         self.assertGreater(entry.last_used, 0.0)
         self.assertEqual(entry.last_used, entry.loaded_at)
 
+    def test_concurrent_loads_serialized_and_semantics_snapshot(self):
+        from typing import ClassVar
+
+        from xccv.service.core.model_manager import ModelManager
+
+        active, peak, lock = [0], [0], threading.Lock()
+
+        class _Fake:
+            task = SimpleNamespace(value="classification")
+            classes: ClassVar = ["a"]
+            device = "cpu"
+            train_input = 0
+            meta: ClassVar = {}
+            score_semantics: ClassVar = {"key": "conf"}
+
+            def parameters(self):
+                return []
+
+        def _fake_load(path, device="auto"):
+            with lock:
+                active[0] += 1
+                peak[0] = max(peak[0], active[0])
+            time.sleep(0.15)
+            with lock:
+                active[0] -= 1
+            return _Fake()
+
+        mgr = ModelManager(max_loaded=1)
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            paths = [root / "a.pt", root / "b.pt"]
+            for p in paths:
+                p.write_bytes(b"x")
+            with mock.patch("xccv.engine.models.registry.load_model",
+                            side_effect=_fake_load):
+                threads = [threading.Thread(
+                    target=lambda p=p: mgr.load(p, device="cpu", alias=p.stem))
+                    for p in paths]
+                for th in threads:
+                    th.start()
+                for th in threads:
+                    th.join(5.0)
+            self.assertEqual(peak[0], 1, "并发加载必须串行，不得叠加峰值")
+            self.assertLessEqual(len(mgr._entries), 1)
+            only = list(mgr._entries.values())[0]
+            self.assertEqual(only.score_semantics, {"key": "conf"})
+            self.assertTrue(mgr.unload(only.model_id))
+            self.assertFalse(hasattr(only, "model"))
+            self.assertEqual(only.score_semantics, {"key": "conf"},
+                             "卸载后 score_semantics 快照仍可读（响应竞态加固）")
+
 
 class TrainLockCorruptTest(unittest.TestCase):
     def test_old_corrupt_lock_reclaimed_and_fresh_kept(self):
@@ -287,6 +338,39 @@ class JobRunnerPumpTest(unittest.TestCase):
 
 
 class VideoFramesUnknownTotalTest(unittest.TestCase):
+    def test_release_and_gray_dhash(self):
+        import cv2
+
+        from xccv.engine.dataops import video_frames as vf
+
+        # 灰度帧不崩
+        self.assertIsInstance(vf._dhash(np.zeros((16, 16), np.uint8)), int)
+
+        class _BadCap:
+            def __init__(self):
+                self.released = False
+
+            def isOpened(self):
+                return True
+
+            def get(self, prop):
+                return 10.0 if prop == cv2.CAP_PROP_FPS else 1
+
+            def read(self):
+                raise RuntimeError("decode failed")
+
+            def release(self):
+                self.released = True
+
+        cap = _BadCap()
+        with tempfile.TemporaryDirectory() as td:
+            plan = vf.FramePlan(video=Path(td) / "v.mp4", dst=Path(td) / "out",
+                                interval=1)
+            with mock.patch.object(cv2, "VideoCapture", return_value=cap), \
+                    self.assertRaises(RuntimeError):
+                vf.export_frames(plan)
+        self.assertTrue(cap.released, "异常路径必须释放 VideoCapture")
+
     def test_duration_limit_when_frame_count_unknown(self):
         import cv2
 
@@ -325,6 +409,39 @@ class VideoFramesUnknownTotalTest(unittest.TestCase):
 
 
 class TilingPointLineTest(unittest.TestCase):
+    def test_export_decodes_once_and_skips_json_on_encode_failure(self):
+        import cv2
+
+        from xccv.engine.dataops import tiling_export as te
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / "src"
+            src.mkdir()
+            from xccv.engine.io_utils import imwrite_unicode
+
+            imwrite_unicode(str(src / "a.png"),
+                            np.full((32, 32, 3), 120, np.uint8))
+            plan = te.plan_tiles(te.scan_dataset_for_tiles(src), tile=16,
+                                 overlap=0.0, bg_tile_keep=1.0, root=src)
+            self.assertGreaterEqual(len(plan), 4)
+            out_dir = root / "out"
+            real_imread = te.imread_unicode
+            calls = {"n": 0}
+
+            def _counting(path):
+                calls["n"] += 1
+                return real_imread(path)
+
+            with mock.patch.object(te, "imread_unicode", side_effect=_counting), \
+                    mock.patch.object(cv2, "imencode", return_value=(False, None)):
+                res = te.export_tiles(plan, out_dir)
+            self.assertEqual(calls["n"], 1, "同一源图只应解码一次")
+            self.assertEqual(res["images"], 0)
+            self.assertEqual(res["jsons"], 0, "编码失败不得写孤儿 JSON")
+            self.assertEqual(res.get("skipped_encode"), len(plan))
+            self.assertEqual(list(out_dir.glob("*.json")), [])
+
     def test_point_and_line_shapes_kept(self):
         from xccv.engine.dataops.tiling_export import _clip_shape
 
@@ -365,6 +482,16 @@ class ResultJsonFiniteTest(unittest.TestCase):
             out = Path(td) / "r.json"
             save_result_json(out, payload)
             json.loads(out.read_text(encoding="utf-8"))
+
+
+class FlowInferSamePathTest(unittest.TestCase):
+    def test_case_sensitivity_follows_os(self):
+        from xccv.sessions.flow_infer import _same_path
+
+        with mock.patch("os.name", "posix"):
+            self.assertFalse(_same_path("/data/A.pt", "/data/a.pt"))
+        with mock.patch("os.name", "nt"):
+            self.assertTrue(_same_path("/data/A.pt", "/data/a.pt"))
 
 
 class ToolsDataopContractTest(unittest.TestCase):

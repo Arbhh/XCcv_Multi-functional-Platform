@@ -4,6 +4,7 @@
 //! starts and supervises the Python service the platform needs, and hands the
 //! loopback bridge endpoint to the page over IPC.
 
+mod desktop;
 mod host;
 mod logger;
 mod platform;
@@ -110,6 +111,10 @@ fn shell_info(shell: State<'_, Arc<Shell>>) -> ShellInfo {
 /// activates the running one when the platform is already open).
 #[tauri::command]
 fn launch_platform(key: String, arg: Option<String>) -> Result<bool, String> {
+    #[cfg(not(windows))]
+    if key == "csharp_test" {
+        return Err("C# test platform is Windows-only (requires the .NET Framework compiler)".into());
+    }
     let spec = platform::find(&key).ok_or_else(|| format!("unknown platform: {key}"))?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let dir = exe.parent().ok_or_else(|| "shell path has no parent".to_string())?;
@@ -129,6 +134,14 @@ fn launch_platform(key: String, arg: Option<String>) -> Result<bool, String> {
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(host::win::DETACHED_PROCESS);
+    }
+    #[cfg(unix)]
+    {
+        // Platforms are independent processes: put each one in its own
+        // process group so it survives the launching shell and can be
+        // cleaned up as a tree on its own.
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
     }
     cmd.spawn().map(|_| true).map_err(|e| e.to_string())
 }
@@ -155,7 +168,21 @@ impl Shell {
 /// Page-side log line (script errors, diagnostics) forwarded to the shell log.
 #[tauri::command]
 fn page_log(kind: String, text: String) {
-    logger::log(&format!("page[{kind}] {text}"));
+    logger::log(&format!(
+        "page[{}] {}",
+        logger::sanitize_line(&kind),
+        logger::sanitize_line(&text)
+    ));
+}
+
+/// Restrict the current window's clickable area (island: only the visible
+/// capsule / panel receive input; transparent margins pass clicks through).
+#[tauri::command]
+fn set_island_input_region(
+    window: tauri::WebviewWindow,
+    rects: Vec<[f64; 4]>,
+) -> Result<(), String> {
+    desktop::set_input_region(&window, &rects)
 }
 
 /// Tray "quit": stop the supervised host and leave the process for good.
@@ -186,7 +213,9 @@ const PAGE_PROBE: &str = r#"
     var t = window.__TAURI_INTERNALS__;
     var rep = function (k, v) { if (t && t.invoke) { t.invoke('page_log', { kind: k, text: String(v) }); } };
     var root = document.getElementById('root');
-    rep('url', location.href);
+    // 探针日志剥掉 hash（缺陷合成页地址含 #token= 会话令牌，不得落日志）
+    var u = String(location.href).split('#')[0];
+    rep('url', u);
     rep('ready', document.readyState + ' root:' + (root ? root.childElementCount : 'missing')
       + ' tauri:' + !!t);
     rep('errs', JSON.stringify(window.__xcErrors || []).slice(0, 1500));
@@ -300,15 +329,41 @@ fn defectgen_url(endpoint: &host::Endpoint, lang: &str) -> tauri::WebviewUrl {
     tauri::WebviewUrl::External(url.parse().expect("defect synthesis page address is a valid URL"))
 }
 
+/// Linux: the page only talks to the loopback bridge. WebKitGTK's network
+/// process honours the system/environment proxy, which would otherwise
+/// capture `ws://127.0.0.1:<port>` and break the page handshake. Keep the
+/// loopback hosts out of any configured proxy.
+#[cfg(target_os = "linux")]
+fn ensure_loopback_proxy_bypass() {
+    for key in ["no_proxy", "NO_PROXY"] {
+        let current = std::env::var(key).unwrap_or_default();
+        let mut hosts: Vec<String> = current
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect();
+        for host in ["127.0.0.1", "localhost", "::1"] {
+            if !hosts.iter().any(|h| h == host) {
+                hosts.push(host.to_string());
+            }
+        }
+        std::env::set_var(key, hosts.join(","));
+    }
+}
+
 /// Run one platform shell application. Each platform binary passes its own
 /// key and its own Tauri context (per-platform product name, identifier and
 /// embedded icon) so every platform ships as a separate executable.
 pub fn run(platform_key: &'static str, mut context: tauri::Context<tauri::Wry>) {
+    #[cfg(target_os = "linux")]
+    ensure_loopback_proxy_bypass();
     let argv: Vec<String> = std::env::args().collect();
     let launch = platform::parse_args(platform_key, &argv);
     let app_root = platform::find_app_root();
     logger::init(&app_root, launch.spec.key);
     win::apply_process_identity(launch.spec.key);
+    desktop::register(launch.spec, &app_root);
 
     let (report_tx, report_rx) = mpsc::channel::<bool>();
     let page = launch.spec.page;
@@ -346,7 +401,7 @@ pub fn run(platform_key: &'static str, mut context: tauri::Context<tauri::Wry>) 
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             bridge_config, shell_info, launch_platform, selftest_report, page_log,
-            startup_args, quit_app
+            startup_args, quit_app, set_island_input_region
         ])
         .setup(move |app| {
             let shell = app.state::<Arc<Shell>>().inner().clone();
@@ -417,10 +472,12 @@ fn supervise(shell: Arc<Shell>, app: tauri::AppHandle) {
             let stdin = child.stdin.take();
             match host::wait_ready(&state_path, service) {
                 Some(endpoint) => {
-                    logger::log(&format!("{name} ready on 127.0.0.1:{}", endpoint.port));
+                    logger::log(&format!(
+                        "{name} ready on 127.0.0.1:{} (pid {})", endpoint.port, child.id()));
                     *shell.host_stdin.lock().unwrap() = stdin;
                     *shell.host.lock().unwrap() = Some(child);
                     let _ = std::fs::remove_file(&state_path);
+                    monitor_host(shell.clone(), name);
                     match shell.spec.page {
                         Page::App | Page::FlowCanvas => shell.publish_bridge(endpoint),
                         Page::DefectGen => {
@@ -447,6 +504,39 @@ fn supervise(shell: Arc<Shell>, app: tauri::AppHandle) {
         }
         Err(e) => logger::log(&format!("{name} spawn failed: {e}")),
     }
+}
+
+/// Watch the supervised service process: an exit while the shell is still
+/// alive is logged with its status (a crash would otherwise only surface as
+/// an unexplained page connection failure).
+fn monitor_host(shell: Arc<Shell>, name: &'static str) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(500));
+        let exited = {
+            let mut slot = match shell.host.lock() {
+                Ok(guard) => guard,
+                Err(_) => return,
+            };
+            match slot.as_mut() {
+                None => return,   // stop_host took the child: expected shutdown
+                Some(child) => match child.try_wait() {
+                    Ok(Some(status)) => {
+                        *slot = None;
+                        Some(format!("{status}"))
+                    }
+                    Ok(None) => None,
+                    Err(e) => {
+                        *slot = None;
+                        Some(format!("wait failed: {e}"))
+                    }
+                },
+            }
+        };
+        if let Some(status) = exited {
+            logger::log(&format!("{name} exited unexpectedly: {status}"));
+            return;
+        }
+    });
 }
 
 /// Startup arguments of this shell process, handed to the page once it

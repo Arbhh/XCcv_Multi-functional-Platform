@@ -224,6 +224,9 @@ class SanitizeErrorTest(unittest.TestCase):
         self.assertNotIn("C:", sanitize_error("open failed: C:/fox/a.pt"))
         self.assertNotIn("\\\\server", sanitize_error("unc \\\\server\\share\\m.pt"))
         self.assertNotIn("/home", sanitize_error("missing /home/user/weights.pt"))
+        self.assertNotIn("/usr", sanitize_error("missing /usr/local/lib/x.pt"))
+        self.assertNotIn("Program Files", sanitize_error(
+            "无法读取 C:\\Program Files\\XCcv\\weights\\best.pt"))
         self.assertIn("<path>", sanitize_error("加载失败: D:\\x\\y.pt 不存在"))
 
     def test_keeps_plain_text(self):
@@ -287,9 +290,47 @@ class WsHardeningTest(unittest.TestCase):
             ws.send_bytes(b"x" * 8192)
             self.assertIsNotNone(ws.receive_json())
 
+    def test_non_dict_header_closed_1008(self):
+        c = self._connect(_cfg)
+        with c.websocket_connect("/v1/ws/infer") as ws:
+            ws.send_text("[]")
+            with self.assertRaises(Exception) as ctx:
+                ws.receive_json()
+            self.assertEqual(getattr(ctx.exception, "code", None), 1008)
+
+    def test_evil_origin_rejected(self):
+        c = self._connect(_cfg)
+        with self.assertRaises(Exception) as ctx, c.websocket_connect(
+                "/v1/ws/infer",
+                headers={"origin": "http://evil.example"}) as ws:
+            ws.receive_json()
+        self.assertEqual(getattr(ctx.exception, "code", None), 1008)
+
+    def test_connection_limit_closed_1013(self):
+        from xccv.service.api import routes_ws
+
+        c = self._connect(_cfg)
+        c.app.state.ws_active = routes_ws._MAX_WS_CONNECTIONS
+        with c.websocket_connect("/v1/ws/infer") as ws:
+            denial = ws.receive_json()
+            self.assertEqual(denial.get("code"), 1013)
+
 
 class ConfigAclTest(unittest.TestCase):
     """密钥落盘文件权限收紧：Windows 走 icacls，POSIX 降级 chmod 0600。"""
+
+    def test_atomic_write_no_leftover_tmp(self):
+        import tempfile
+
+        from xccv.service import config as cfg_mod
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            with mock.patch.object(cfg_mod, "SERVICE_DATA_DIR", root), \
+                    mock.patch.object(cfg_mod, "CONFIG_PATH", root / "config.json"):
+                cfg_mod.save_config(_cfg())
+            self.assertTrue((root / "config.json").is_file())
+            self.assertEqual(list(root.glob("*.tmp")), [])
 
     def test_tighten_best_effort(self):
         import stat
@@ -346,6 +387,28 @@ class DefectgenTokenTest(unittest.TestCase):
         r = self.c.get("/api/sam_status")
         self.assertEqual(r.status_code, 200)
         self.assertFalse(self.c.get("/api/session").json()["token_required"])
+
+    def test_raw_reshape_validated_and_header_encoding_safe(self):
+        import base64
+
+        self.dg.set_session_token("sess-tok")
+        try:
+            headers = {"X-XCcv-Session": "sess-tok"}
+            r = self.c.post("/api/paint_defect", headers=headers, json={
+                "base_raw_b64": base64.b64encode(b"abc").decode(),
+                "mask_raw_b64": base64.b64encode(b"d").decode(),
+                "raw_w": 4, "raw_h": 4})
+            self.assertEqual(r.status_code, 400)
+            r = self.c.post("/api/composite", headers=headers, json={
+                "target_b64": base64.b64encode(_png_bytes()).decode(),
+                "assets": {}, "instances": [],
+                "format": "png", "filename": "缺陷图"})
+            self.assertEqual(r.status_code, 200)
+            cd = r.headers.get("content-disposition", "")
+            self.assertIn("filename*=UTF-8''", cd)
+            r.headers.get("x-composite-notes", "").encode("latin-1")
+        finally:
+            self.dg.set_session_token(None)
 
 
 class BindSecurityTest(unittest.TestCase):
@@ -421,6 +484,80 @@ class DemoKeyDispatchTest(unittest.TestCase):
                / "deploy.py").read_text(encoding="utf-8")
         self.assertIn('env["XCCV_API_KEY"]', src)
         self.assertNotIn('"--key"', src)
+
+
+class MetricsSeriesCapTest(unittest.TestCase):
+    """指标序列护栏：单指标标签组合超上限并入 overflow 桶，内存有界。"""
+
+    def test_inc_series_capped(self):
+        from xccv.service.core.metrics import Registry
+
+        r = Registry()
+        for i in range(600):
+            r.inc("requests_total", (("endpoint", f"/p{i}"), ("method", "GET")))
+        with r._lock:
+            row = r._counters["xccv_requests_total"]
+        self.assertLessEqual(len(row), Registry._MAX_SERIES + 1)
+        self.assertIn((("series", "overflow"),), row)
+        self.assertEqual(row[(("series", "overflow"),)],
+                         600 - Registry._MAX_SERIES)
+
+    def test_observe_series_capped(self):
+        from xccv.service.core.metrics import Registry
+
+        r = Registry()
+        for i in range(600):
+            r.observe("infer_seconds", (("endpoint", f"/p{i}"),), 0.1)
+        with r._lock:
+            cells = r._histos["xccv_infer_seconds"][1]
+        self.assertLessEqual(len(cells), Registry._MAX_SERIES + 1)
+        self.assertIn((("series", "overflow"),), cells)
+
+
+class UnmatchedRouteMetricTest(unittest.TestCase):
+    """未匹配路由的指标标签归一：原始路径不得进 endpoint 标签（旧缺陷：
+    未鉴权请求逐路径撑爆指标基数）。"""
+
+    def test_unmatched_normalized(self):
+        app = create_app(_cfg())
+        c = TestClient(app)
+        c.get("/v1/health")
+        c.get("/no/such/route-xyz")
+        body = c.get("/metrics", headers={"X-XCcv-Key": _MKEY}).text
+        self.assertNotIn("/no/such/route-xyz", body)
+        self.assertIn('endpoint="unmatched"', body)
+
+
+class FlowUploadOutputPathRejectTest(unittest.TestCase):
+    """上传流程携带 out_dir/save_dir 一律 403（封堵服务端任意路径写文件的
+    远程注入面）；本地流程文件（运维自置）不受此限。"""
+
+    def setUp(self):
+        self.c = TestClient(create_app(_cfg()))
+
+    def _post(self, flow: dict):
+        import json as _json
+
+        return self.c.post(
+            "/v1/flow/run", headers={"X-XCcv-Key": _KEY},
+            files={"flow": ("f.json", _json.dumps(flow).encode("utf-8"),
+                            "application/json")})
+
+    def test_out_dir_rejected_with_403(self):
+        flow = {"version": 2, "nodes": [
+            {"type": "xccv2/result_output", "id": 2, "properties": {"out_dir": "D:/tmp"}},
+        ], "links": []}
+        r = self._post(flow)
+        self.assertEqual(r.status_code, 403)
+        self.assertIn("out_dir", r.json()["message"])
+
+    def test_save_dir_rejected_with_403(self):
+        flow = {"version": 2, "nodes": [
+            {"type": "xccv2/crop_save", "id": 3, "properties": {"save_dir": "D:/tmp"}},
+        ], "links": []}
+        r = self._post(flow)
+        self.assertEqual(r.status_code, 403)
+        self.assertIn("save_dir", r.json()["message"])
 
 
 if __name__ == "__main__":

@@ -9,7 +9,8 @@
         --dst <out> [--imgsz 640 | 586x1920]
 
 stdout 事件行：hello → phase(load/build/save) → progress(frac, text) →
-done(ok/message/metrics)；异常走 error 事件 + 退出码 1。
+done(ok/message/metrics)；异常走 error 事件 + 退出码 1；参数/用法错误走
+error 事件 + 退出码 2。
 torch / TensorRT / OpenVINO 全部在本进程加载——UI 壳层进程零推理内存。
 """
 
@@ -88,7 +89,11 @@ def main(argv=None) -> int:
                       "（或用 --selftest）")
         return 2
 
-    imgsz = _parse_imgsz(args.imgsz)
+    raw_imgsz = str(args.imgsz or "").strip()
+    imgsz = _parse_imgsz(raw_imgsz)
+    if raw_imgsz and imgsz is None:
+        _emit(event="log", level="warning",
+              text=f"非法 imgsz={raw_imgsz}（每侧 32~2048），已按模型默认尺寸导出")
     half = str(args.half).strip() not in ("0", "false", "False")
     _emit(event="phase", name="load",
           detail=f"backend={args.backend} src={args.src} imgsz={imgsz}")

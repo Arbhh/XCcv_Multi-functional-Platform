@@ -36,7 +36,12 @@ def current_violations() -> Counter:
         raise SystemExit(f"ruff 运行失败：{r.stderr[-800:]}")
     counter: Counter = Counter()
     for item in json.loads(r.stdout or "[]"):
-        key = f"{Path(item['filename']).relative_to(ROOT).as_posix()}:" f"{item['code']}"
+        try:
+            rel = (Path(item["filename"]).resolve().relative_to(ROOT.resolve())
+                   .as_posix())
+        except ValueError:
+            rel = Path(item["filename"]).as_posix()
+        key = f"{rel}:{item['code']}"
         counter[key] += 1
     return counter
 
@@ -69,7 +74,7 @@ def main() -> int:
         return 1
     print(
         f"ruff 增量门 OK（存量 {sum(cur.values())} 冻结于基线；"
-        f"本轮已改善 {len(fixed)} 槽位，可 --update-baseline 收缩）"
+        f"本次运行已改善 {len(fixed)} 槽位，可 --update-baseline 收缩）"
     )
     return 0
 

@@ -51,7 +51,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install -r requirements.txt
+          pip install -r requirements.txt -c constraints.txt
           pip install coverage==7.18.0
 
       - name: Syntax compile
@@ -85,6 +85,7 @@ jobs:
       - name: Black check (PR changed files, report-only)
         if: github.event_name == 'pull_request'
         continue-on-error: true
+        shell: bash
         run: |
           pip install black==26.10.1
           BASE=${{ github.event.pull_request.base.sha }}
@@ -137,6 +138,231 @@ jobs:
         run: |
           pnpm exec playwright install --with-deps chromium
           pnpm e2e
+
+  # Linux 桌面壳构建与自检：安装 Tauri 系统依赖 → 前端构建 → 10 平台壳
+  # → xvfb 下逐平台 --selftest（Linux 运行支持门禁，独立 job 不阻塞主矩阵）
+  linux-shell:
+    name: linux shell build (tauri)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1（与主 job 同源 SHA 钉版）
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1（SHA 钉版）
+        with:
+          version: 10.34.9
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0（SHA 钉版）
+        with:
+          node-version-file: xccv/webapp/.nvmrc
+          cache: pnpm
+          cache-dependency-path: xccv/webapp/pnpm-lock.yaml
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0（SHA 钉版）
+        with:
+          python-version: '3.11'
+      - name: Install Tauri system dependencies (Linux)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libssl-dev libxdo-dev patchelf pkg-config build-essential \
+            libgl1 libglib2.0-0 xvfb
+      - name: Install Rust toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Install runtime deps for shell selftest
+        run: |
+          python -m pip install --upgrade pip
+          pip install fastapi uvicorn websockets python-multipart requests \
+            numpy opencv-python-headless Pillow PyYAML natsort psutil loguru
+      - name: Build webapp
+        working-directory: xccv/webapp
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+      - name: Build Tauri shells
+        working-directory: xccv/webapp/src-tauri
+        run: cargo build --release --workspace --features custom-protocol
+      - name: Selftest all shells (xvfb)
+        run: |
+          set -e
+          export WEBKIT_DISABLE_DMABUF_RENDERER=1
+          export WEBKIT_DISABLE_COMPOSITING_MODE=1
+          export LIBGL_ALWAYS_SOFTWARE=1
+          for name in XCcv XCcvDeploy XCcvModelLoad XCcvCSharp XCcvFlow XCcvAnnotation XCcvTraining XCcvTesting XCcvTools XCcvDefectGen; do
+            echo "== selftest $name =="
+            timeout 180 xvfb-run -a -s "-screen 0 1600x1000x24" \
+              "xccv/webapp/src-tauri/target/release/$name" --selftest
+          done
+
+  # ===== 打包现代化（wheel 工程，单一发行包）：构建/内容断言 → 安装矩阵
+  # → 安装态契约 → 离线 wheelhouse。独立 job 链，不阻塞主矩阵；torch 等
+  # 重依赖仍单列安装。
+  wheels:
+    name: build-wheels + contents gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1（与主 job 同源 SHA 钉版）
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0（SHA 钉版）
+        with:
+          python-version: '3.11'
+      - name: Install build toolchain
+        run: |
+          python -m pip install --upgrade pip
+          pip install build==1.6.1 hatchling==1.33.0
+      # sdist（由暂存树构建）→ wheel（由 sdist 复构建，同时验证 sdist 完整性）；
+      # 内容断言门内建于 tools/build_wheels.py
+      - name: Build sdist + wheel (with contents gate)
+        run: python tools/build_wheels.py -o dist
+      - name: sha256 manifest
+        run: |
+          cd dist
+          sha256sum *.whl *.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Upload artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2（SHA 钉版）
+        with:
+          name: xccv-dist
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt
+          retention-days: 14
+          if-no-files-found: error
+
+  install-smoke:
+    name: install smoke (wheel, ${{ matrix.os }})
+    needs: wheels
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      PYTHONIOENCODING: utf-8    # Windows runner 控制台 cp1252 兼容
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1（SHA 钉版）
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0（SHA 钉版）
+        with:
+          python-version: '3.11'
+      - name: System libs for OpenCV (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2（SHA 钉版）
+        with:
+          name: xccv-dist
+          path: dist
+      - name: Resolve venv python path
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            echo "VPY=.smoke/Scripts/python.exe" >> "$GITHUB_ENV"
+          else
+            echo "VPY=.smoke/bin/python" >> "$GITHUB_ENV"
+          fi
+      # 单包全量安装（基础依赖随包；web extra 供推理服务冒烟，torch 等按需另装）
+      - name: Install wheel (fresh venv)
+        shell: bash
+        run: |
+          python -m venv .smoke
+          "$VPY" -m pip install --upgrade pip
+          "$VPY" -m pip install "$(ls dist/xccv-*.whl)[web]"
+      - name: CLI + doctor + data root
+        shell: bash
+        env:
+          XCCV_HOME: ${{ runner.temp }}/xccv-home
+        run: |
+          "$VPY" -m xccv.cli version
+          "$VPY" -m xccv.cli doctor
+          "$VPY" -c "import os, pathlib, xccv.app_paths as ap; dr = ap.data_root(); print('data root:', dr); assert str(dr) == str(pathlib.Path(os.environ['XCCV_HOME']).resolve()), dr"
+      - name: Inference service /v1/health (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          export XCCV_HOME="$RUNNER_TEMP/xccv-home"
+          "$VPY" -m xccv.cli service --host 127.0.0.1 --port 8611 &
+          ok=""
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:8611/v1/health; then ok=1; break; fi
+            sleep 1
+          done
+          test -n "$ok" || { echo "service health timeout"; exit 1; }
+          pkill -f "xccv.cli service" || true
+      # 引擎命令行（随包入口）可用性
+      - name: Engine CLI probe
+        shell: bash
+        run: |
+          "$VPY" -m xccv.engine.cli version
+          "$VPY" -m xccv.engine.cli predict --model missing.pt --image missing.png && exit 1 || test $? -eq 1
+
+  installed-contract:
+    name: installed contract (wheel install)
+    needs: wheels
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1（SHA 钉版）
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0（SHA 钉版）
+        with:
+          python-version: '3.11'
+      # runner 上下文在 job 级 env 不可用，故经 GITHUB_ENV 落数据根
+      - name: Point XCCV_HOME at the runner temp data root
+        run: echo "XCCV_HOME=${{ runner.temp }}/xccv-home" >> "$GITHUB_ENV"
+      - name: System libs for OpenCV (Linux)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2（SHA 钉版）
+        with:
+          name: xccv-dist
+          path: dist
+      - name: Install wheel (fresh venv)
+        run: |
+          python -m venv .smoke
+          .smoke/bin/python -m pip install --upgrade pip
+          .smoke/bin/python -m pip install $(ls dist/xccv-*.whl)
+      # -I 隔离 cwd 与脚本目录：导入只来自安装产物（契约不测源码树）
+      - name: Run contract suite against installed packages
+        run: .smoke/bin/python -I tools/installed_contract.py
+
+  offline-wheelhouse:
+    name: offline wheelhouse (core + web scope)
+    needs: wheels
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1（SHA 钉版）
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0（SHA 钉版）
+        with:
+          python-version: '3.11'
+      - name: System libs for OpenCV (Linux)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2（SHA 钉版）
+        with:
+          name: xccv-dist
+          path: dist
+      # 离线范围 = 随包基础依赖 + web 依赖（torch 等重依赖单列官方源，不入 wheelhouse）
+      - name: Export base+web pins from pyproject
+        run: |
+          python - <<'PYEOF'
+          import pathlib
+          import tomllib
+          data = tomllib.loads(pathlib.Path('pyproject.toml').read_text(encoding='utf-8'))
+          pins = (data['project']['dependencies']
+                  + data['project']['optional-dependencies']['web'])
+          pathlib.Path('pins-base-web.txt').write_text('\n'.join(pins) + '\n', encoding='utf-8')
+          print('\n'.join(pins))
+          PYEOF
+      - name: Download wheelhouse
+        run: pip download -r pins-base-web.txt -d wheelhouse
+      - name: Download wheelhouse
+        run: pip download -r pins-base-web.txt -d wheelhouse
+      - name: Offline install from wheelhouse + local wheels
+        run: |
+          python -m venv .wh
+          .wh/bin/python -m pip install --upgrade pip
+          .wh/bin/python -m pip install --no-index --find-links wheelhouse --find-links dist \
+            $(ls dist/xccv-*.whl)
+          XCCV_HOME="$RUNNER_TEMP/xccv-home" .wh/bin/python -m xccv.cli doctor
 
   # 依赖漏洞审计（仅 PR 触发；报告制不阻断——已知告警随日志评审）
   audit:

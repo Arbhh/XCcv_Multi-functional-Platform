@@ -40,7 +40,7 @@ def _dhash(img) -> int:
     """dHash 8×8：缩放到 9×8 灰度，相邻像素亮度比较生成 64 位哈希。"""
     import cv2
 
-    small = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    small = img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     small = cv2.resize(small, (9, 8), interpolation=cv2.INTER_AREA)
     h = 0
     for row in small:
@@ -60,9 +60,11 @@ def plan_estimate(plan: FramePlan) -> dict:
     cap = cv2.VideoCapture(str(plan.video))
     if not cap.isOpened():
         return {"ok": False, "error": "无法打开视频"}
-    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-    cap.release()
+    try:
+        fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+        total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    finally:
+        cap.release()
     if plan.target_fps > 0:
         step = max(1, round(fps / plan.target_fps))
     else:
@@ -111,31 +113,33 @@ def export_frames(plan: FramePlan) -> FrameResult:
     idx = -1
     emitted = 0
     while True:
-        ok, frame = cap.read()
-        if not ok:
-            break
-        idx += 1
-        if frame_limit is not None and idx >= frame_limit:
-            break
-        if idx % step != 0:
-            continue
-        result.total_scanned += 1
-        if plan.dedup:
-            h = _dhash(frame)
-            if last_hash is not None and _hamming(h, last_hash) <= plan.dedup_threshold:
-                result.skipped_dup += 1
+        try:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            idx += 1
+            if frame_limit is not None and idx >= frame_limit:
+                break
+            if idx % step != 0:
                 continue
-            last_hash = h
-        name = f"{stem}_f{idx:0{width}d}.png"
-        okw, buf = cv2.imencode(".png", frame)
-        if okw:
-            buf.tofile(str(plan.dst / name))
-            result.frames += 1
-            result.outputs.append(plan.dst / name)
-            emitted += 1
-        if plan.progress:
-            plan.progress(idx + 1, max(total, 1), name)
-        if plan.max_frames > 0 and emitted >= plan.max_frames:
-            break
-    cap.release()
+            result.total_scanned += 1
+            if plan.dedup:
+                h = _dhash(frame)
+                if last_hash is not None and _hamming(h, last_hash) <= plan.dedup_threshold:
+                    result.skipped_dup += 1
+                    continue
+                last_hash = h
+            name = f"{stem}_f{idx:0{width}d}.png"
+            okw, buf = cv2.imencode(".png", frame)
+            if okw:
+                buf.tofile(str(plan.dst / name))
+                result.frames += 1
+                result.outputs.append(plan.dst / name)
+                emitted += 1
+            if plan.progress:
+                plan.progress(idx + 1, max(total, 1), name)
+            if plan.max_frames > 0 and emitted >= plan.max_frames:
+                break
+        finally:
+            cap.release()
     return result

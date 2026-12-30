@@ -210,6 +210,8 @@ class JobRunner:
             except Exception:  # noqa: BLE001
                 log.debug("作业托管降级路径（不影响主流程）")
                 return  # 半行/非 JSON 噪声丢弃
+            if not isinstance(obj, dict):
+                return  # 合法 JSON 但非事件对象（[1,2]/null/"x"）按噪声丢弃
             if obj.get("event") == "hello" \
                     and obj.get("protocol_version") != 1:
                 # 协议 v1 轻校验：版本不符只告警不终止（防新旧壳
@@ -228,7 +230,7 @@ class JobRunner:
             if stdout is None:
                 log.warning("作业 stdout 管道缺失（pump 线程退出）")
                 return
-            lines: queue.Queue = queue.Queue()
+            lines: queue.Queue = queue.Queue(maxsize=4096)
 
             def _reader() -> None:
                 try:
@@ -247,36 +249,53 @@ class JobRunner:
                     try:
                         line = lines.get(timeout=0.1)
                     except queue.Empty:
-                        if proc.poll() is not None:
-                            # 进程已退出：短暂等待 reader 吐出尾行；孙进程
-                            # 继承管道未关也不得拖住闸/收尾（旧缺陷）
-                            try:
-                                line = lines.get(timeout=0.2)
-                            except queue.Empty:
-                                break
-                        else:
+                        if proc.poll() is None:
                             continue
+                        # 进程已退出：短暂等待 reader 吐完尾行与 EOF 哨兵
+                        # （带截止兜底）；孙进程继承管道未关也不得拖住闸/
+                        # 收尾（旧缺陷，泵须在退出后亚秒级收尾）——正常管道
+                        # 毫秒级排空，截止只为极端残留。
+                        deadline = time.monotonic() + 0.5
+                        while time.monotonic() < deadline:
+                            try:
+                                line = lines.get(timeout=0.1)
+                            except queue.Empty:
+                                continue
+                            if line is None:
+                                eof = True
+                                break
+                            _handle_line(line)
+                        break
                     if line is None:
                         eof = True
                         break
                     _handle_line(line)
+            except Exception:
+                log.exception("作业 %s 事件泵异常", handle.name)
             finally:
-                if not eof:
-                    while True:
-                        try:
-                            line = lines.get_nowait()
-                        except queue.Empty:
-                            break
-                        if line is not None:
-                            _handle_line(line)
-                code = proc.wait()
-                handle._close_pipes()
+                # 收尾任何一步异常都不得跳过闸释放与退出通知（否则该任务
+                # 类并发闸槽位永久泄漏，后续 spawn 全部 JobRejected）。
+                code = -1
                 try:
-                    self._jobs.remove(handle)   # 常驻 UI 进程句柄表回收
-                except ValueError:
-                    pass
-                gate.release()
-                handle.exited.set()
+                    if not eof:
+                        while True:
+                            try:
+                                line = lines.get_nowait()
+                            except queue.Empty:
+                                break
+                            if line is not None:
+                                _handle_line(line)
+                    code = proc.wait()
+                    handle._close_pipes()
+                    try:
+                        self._jobs.remove(handle)   # 常驻 UI 进程句柄表回收
+                    except ValueError:
+                        pass
+                except Exception:
+                    log.exception("作业 %s 收尾异常", handle.name)
+                finally:
+                    gate.release()
+                    handle.exited.set()
                 if code != 0 and handle.stderr_tail:
                     # 崩溃诊断（协议 v1 §三口径）：stderr 尾部落平台日志
                     log.error("作业 %s 异常退出（代码 %s）——stderr 尾部=%s",
@@ -317,12 +336,17 @@ class JobRunner:
 
         def _watch() -> None:
             limit = self._mem_limit_mb * 1024 * 1024
+            expected_ct = None
             while not handle.exited.is_set():
                 time.sleep(_WATCHDOG_INTERVAL_SEC)
-                if handle.exited.is_set():
+                if handle.exited.is_set() or handle._proc.poll() is not None:
                     return
                 try:
                     parent = psutil.Process(handle._proc.pid)
+                    if expected_ct is None:
+                        expected_ct = parent.create_time()
+                    elif abs(parent.create_time() - expected_ct) > 1e-3:
+                        return   # PID 已复用：不是本作业进程，不得采样/终止
                     total = parent.memory_info().rss
                     for ch in parent.children(recursive=True):
                         try:
@@ -336,6 +360,16 @@ class JobRunner:
                     log.debug("作业托管降级路径（不影响主流程）")
                     continue  # 进程已退出
                 if total > limit:
+                    # 终止前二次确认原进程仍在跑（防 PID 复用误杀无关进程）
+                    if handle._proc.poll() is not None:
+                        return
+                    try:
+                        if expected_ct is not None and abs(
+                                psutil.Process(handle._proc.pid).create_time()
+                                - expected_ct) > 1e-3:
+                            return
+                    except Exception:  # noqa: BLE001
+                        return
                     handle._kill_tree()
                     return
 

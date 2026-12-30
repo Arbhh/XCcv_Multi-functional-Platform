@@ -1,14 +1,14 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "XCcv Inference Service",
-  "version": "0.8.11",
+  "version": "0.9.0",
   "identifier": "com.xccv.platform.deploy",
   "build": {
     "devUrl": "http://127.0.0.1:5173",
     "frontendDist": "../../../dist"
   },
   "app": {
-    "withGlobalTauri": true,
+    "withGlobalTauri": false,
     "windows": [],
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: asset: http://asset.localhost; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost ws://127.0.0.1:* ws://localhost:*; worker-src 'self' blob: data:; object-src 'none'; base-uri 'self'",
@@ -23,7 +23,10 @@
     "targets": "all",
     "icon": [
       "../../icons/platform/deploy.ico",
-      "../../icons/platform/deploy.png"
+      "../../icons/platform/deploy.png",
+      "../../icons/platform/deploy-32.png",
+      "../../icons/platform/deploy-128.png",
+      "../../icons/platform/deploy-256.png"
     ]
   }
 }

@@ -1,7 +1,7 @@
 """Bridge host service: pages reach the local bridge over loopback WebSocket
 (zero Qt; shared by the desktop shell and browser development).
 
-    python -m xccv.bridge.ws_server [--key main] [--port 8766] [--token T]
+    python -m xccv.bridge.ws_server [--key main] [--port 8766]
                                     [--state-file PATH] [--no-log]
                                     [--exit-on-stdin-eof] [--allow-origin ORIGIN]
 
@@ -70,9 +70,24 @@ def _state_path(state_file: str | None) -> Path:
 
 def _write_state(path: Path, port: int, token: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"port": port, "token": token, "pid": os.getpid(),
-                                "started": time.strftime("%Y-%m-%d %H:%M:%S")}),
-                    encoding="utf-8")
+    # 原子落盘：半截状态文件会让壳读不到端口/令牌而启动失败
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.part")
+    try:
+        tmp.write_text(json.dumps({"port": port, "token": token,
+                                   "pid": os.getpid(),
+                                   "started": time.strftime("%Y-%m-%d %H:%M:%S")}),
+                       encoding="utf-8")
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        log.debug("state file permission tighten skipped", exc_info=True)
 
 
 def _clear_state(path: Path) -> None:
@@ -83,12 +98,17 @@ def _clear_state(path: Path) -> None:
 
 
 def _origin_allowed(origin: str, extra=()) -> bool:
-    """Exact Origin check: loopback development origins (http only) or the
-    desktop shell origins; look-alike hostnames never pass."""
+    """Exact Origin check: loopback development origins (http only), the
+    desktop shell origins, or an opaque "null" origin (WebKitGTK may
+    serialize custom-scheme pages as opaque); look-alike hostnames never
+    pass. The per-run token stays the admission gate either way."""
     from urllib.parse import urlsplit
 
     origin = origin.strip()
     if origin in extra:
+        return True
+    if origin == "null":
+        # 自定义协议页（Linux WebKitGTK）可能上报不透明来源；令牌校验仍是闸门
         return True
     try:
         parts = urlsplit(origin)
@@ -113,7 +133,7 @@ def _check_handshake(headers, params, token: str, extra=()) -> str | None:
     provided = provided.removeprefix("Bearer ")
     if not provided:
         provided = params.get("token", "")
-    if provided != token:
+    if not secrets.compare_digest(provided.encode("utf-8"), token.encode("utf-8")):
         return "unauthorized"
     return None
 
@@ -138,22 +158,48 @@ def create_app(backend=None, token: str | None = None, extra_origins=()):
 
     @app.websocket(PREFIX + "/ws")
     async def bridge_ws(websocket: WebSocket):
+        origin = websocket.headers.get("origin")
         bad = _check_handshake(websocket.headers, websocket.query_params,
                                tok, extra)
         if bad:
-            log.warning("bridge handshake rejected: %s", bad)
+            # 记录实际来源：握手被拒时页面只能看到连接关闭（1006），
+            # 排障依赖本日志区分「来源/令牌不符」与「网络层不可达」。
+            log.warning("bridge handshake rejected: %s (origin=%r)", bad, origin)
             await websocket.close(code=4403, reason=bad)
             return
         await websocket.accept()
+        log.info("bridge websocket connected (origin=%r)", origin)
         queue: asyncio.Queue = asyncio.Queue(maxsize=_MAX_QUEUE)
         loop = asyncio.get_running_loop()
+        dropped_responses: list = []   # 被丢弃响应的 id（sender 循环补发补偿）
 
         def _put(payload) -> None:
             def _go() -> None:
                 if queue.full():
-                    log.warning("bridge downstream queue overflow, oldest message dropped")
-                    with contextlib.suppress(asyncio.QueueEmpty):
-                        queue.get_nowait()
+                    # 有界下行队列背压：优先丢弃最旧的"事件"（进度/状态属
+                    # 瞬时信息）；事件之外只剩响应信封时丢弃最旧响应，并由
+                    # sender 循环补发补偿错误——请求不静默悬挂（旧缺陷：
+                    # drop-oldest 可丢响应，客户端等到超时）。
+                    victim = None
+                    buf: list = []
+                    while not queue.empty():
+                        item = queue.get_nowait()
+                        if victim is None and "event" in item \
+                                and "id" not in item:
+                            victim = item
+                            break
+                        buf.append(item)
+                    for item in buf:
+                        queue.put_nowait(item)
+                    if victim is None and not queue.empty():
+                        victim = queue.get_nowait()
+                        if isinstance(victim, dict) \
+                                and victim.get("id") is not None:
+                            dropped_responses.append(victim["id"])
+                    if victim is not None:
+                        log.warning("bridge downstream queue overflow: dropped %s",
+                                    "event" if isinstance(victim, dict)
+                                    and "event" in victim else "response")
                 queue.put_nowait(payload)
             loop.call_soon_threadsafe(_go)
 
@@ -190,16 +236,30 @@ def create_app(backend=None, token: str | None = None, extra_origins=()):
                         queue.get_nowait()
                 queue.put_nowait(None)
 
+        async def _send(obj) -> bool:
+            try:
+                await websocket.send_text(_dumps(obj))
+                return True
+            except (WebSocketDisconnect, RuntimeError):
+                return False
+
         task = asyncio.create_task(_reader())
         try:
             while True:
                 item = await queue.get()
                 if item is None:
                     break
-                try:
-                    await websocket.send_text(_dumps(item))
-                except (WebSocketDisconnect, RuntimeError):
+                if not await _send(item):
                     break
+                # 被丢弃响应的补偿（同一条连接顺序补发，避免并发写帧）
+                while dropped_responses:
+                    rid = dropped_responses.pop(0)
+                    if not await _send({
+                            "id": rid, "ok": False,
+                            "error": {"code": "bridge_overflow",
+                                      "message": tr("服务繁忙：该请求响应被"
+                                                    "丢弃，请重试")}}):
+                        return
         finally:
             task.cancel()
             off()
@@ -272,8 +332,6 @@ def main(argv=None) -> int:
                     help="platform key: selects the log file and teardown hooks")
     ap.add_argument("--port", type=int,
                     default=int(os.environ.get("XCCV_BRIDGE_PORT", "8766")))
-    ap.add_argument("--token", default="",
-                    help="access token (random per run when omitted)")
     ap.add_argument("--state-file", default="",
                     help="file holding port and token (default platform_data/bridge_dev.json)")
     ap.add_argument("--no-log", action="store_true",

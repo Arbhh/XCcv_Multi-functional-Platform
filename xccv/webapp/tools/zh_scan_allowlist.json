@@ -1,6 +1,6 @@
 [
-  {"file": "App.tsx", "text": "使用文档_EN.md"},
-  {"file": "App.tsx", "text": "使用文档.md"},
+  {"file": "App.tsx", "text": "使用手册_EN.md"},
+  {"file": "App.tsx", "text": "使用手册.md"},
 
   {"file": "bridge/commands.ts", "text": "目录有而前端未声明："},
   {"file": "bridge/commands.ts", "text": "前端声明而目录没有："},

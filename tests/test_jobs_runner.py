@@ -210,5 +210,54 @@ class JobsRunnerTest(unittest.TestCase):
         self.assertEqual(offenders, [], "\n".join(offenders))
 
 
+class JobsRunnerGuardTest(unittest.TestCase):
+    """事件泵守卫回归：非 dict JSON 行按噪声丢弃，闸槽在任何收尾路径都释放。"""
+
+    def setUp(self):
+        self.runner = JobRunner(mem_limit_mb=0)  # 本类用例不启用看门狗
+
+    def test_non_dict_json_lines_dropped_and_gate_released(self):
+        """合法 JSON 但非事件对象（[1,2]/null/"x"）不得让泵线程崩溃——
+        旧缺陷：obj.get 抛 AttributeError 冲出 finally，gate.release() 被
+        跳过，该任务类并发闸槽位永久泄漏（后续 spawn 全部 JobRejected）。"""
+        script = (
+            "import json, sys\n"
+            "def e(**k): sys.stdout.write(json.dumps(k) + chr(10)); sys.stdout.flush()\n"
+            "sys.stdout.write('[1,2]' + chr(10)); sys.stdout.flush()\n"
+            "sys.stdout.write('null' + chr(10)); sys.stdout.flush()\n"
+            "sys.stdout.write(chr(34) + 'x' + chr(34) + chr(10)); sys.stdout.flush()\n"
+            "e(event='hello', protocol_version=1, task_kind='t')\n"
+            "e(event='done', ok=True, message='')\n"
+        )
+        events = []
+        done = threading.Event()
+        self.runner.spawn(
+            "guard", [sys.executable, "-c", script],
+            on_event=events.append, on_exit=lambda code: done.set())
+        self.assertTrue(done.wait(30))
+        kinds = [e.get("event") for e in events if isinstance(e, dict)]
+        self.assertIn("hello", kinds)
+        self.assertIn("done", kinds)
+        # 闸槽已归还：同任务类可再次 spawn（旧缺陷下这里 JobRejected）
+        h2 = self.runner.spawn("guard", [sys.executable, "-c", _EVENTS_SCRIPT])
+        self.assertTrue(h2.exited.wait(30))
+
+    def test_trailing_done_line_seen_after_exit(self):
+        """进程退出后写入的尾行在截止排空窗口内仍被处理（final done 不丢）。"""
+        script = (
+            "import json, sys\n"
+            "sys.stdout.write(json.dumps({'event': 'done', 'ok': True}) + chr(10))\n"
+            "sys.stdout.flush()\n"
+        )
+        events = []
+        done = threading.Event()
+        self.runner.spawn(
+            "tail", [sys.executable, "-c", script],
+            on_event=events.append, on_exit=lambda code: done.set())
+        self.assertTrue(done.wait(30))
+        self.assertTrue(any(
+            isinstance(e, dict) and e.get("event") == "done" for e in events))
+
+
 if __name__ == "__main__":
     unittest.main()

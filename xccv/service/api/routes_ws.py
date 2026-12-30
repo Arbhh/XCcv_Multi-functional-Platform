@@ -46,80 +46,120 @@ async def _deny(ws: WebSocket, code: int, message: str) -> None:
     await ws.close(code=code)
 
 
+_MAX_WS_CONNECTIONS = 16
+
+
+def _origin_allowed(origin: str) -> bool:
+    """Browser Origin allowlist: loopback origins only (non-browser clients omit Origin)."""
+    from urllib.parse import urlparse
+
+    try:
+        host = (urlparse(origin).hostname or "").lower()
+    except ValueError:
+        return False
+    return host in ("localhost", "127.0.0.1", "::1")
+
+
 @router.websocket("/v1/ws/infer")
 async def ws_infer(ws: WebSocket):
-    await ws.accept()
-    cfg = get_config(ws)
-    try:
-        header = json.loads(await ws.receive_text())
-    except Exception:
-        log.debug("WebSocket 握手异常（已按 1008 关闭）", exc_info=True)
+    origin = ws.headers.get("origin")
+    if origin and not _origin_allowed(origin):
         await ws.close(code=1008)
         return
-    if not verify_key(str(header.get("api_key") or ""), cfg.api_key):
-        await ws.close(code=4401)
+    await ws.accept()
+    cfg = get_config(ws)
+    active = int(getattr(ws.app.state, "ws_active", 0) or 0)
+    if active >= _MAX_WS_CONNECTIONS:
+        try:
+            await ws.send_text(json.dumps(
+                {"code": 1013, "message": "WebSocket 连接数已达上限"},
+                ensure_ascii=False))
+            await asyncio.sleep(0.05)
+        except Exception:
+            log.debug("ws busy frame failed", exc_info=True)
+        await ws.close(code=1013)
         return
-    model_id = str(header.get("model_id") or "")
-    conf = header.get("conf")
-    iou = header.get("iou")
-    max_frame_b = int(max(0.0, float(cfg.ws_max_frame_mb)) * 1024 * 1024)
-    rate = max(0, int(cfg.ws_rate_limit))
-    frames: deque[float] = deque()
-    loopback = is_loopback_client(ws)
-    await ws.send_text(json.dumps({"ok": True, "model_id": model_id},
-                                  ensure_ascii=False))
+    ws.app.state.ws_active = active + 1
     try:
-        while True:
-            data = await ws.receive_bytes()
-            if max_frame_b and len(data) > max_frame_b:
-                await _deny(ws, 1009,
-                            f"单帧超过上限 {cfg.ws_max_frame_mb:g} MB"
-                            "（ws_max_frame_mb），请压缩图片或降低分辨率")
-                return
-            now = time.monotonic()
-            while frames and now - frames[0] > _RATE_WINDOW_S:
-                frames.popleft()
-            if rate and len(frames) >= rate:
-                await _deny(ws, 1013,
-                            f"帧率超过上限 {rate} 帧/秒（ws_rate_limit）")
-                return
-            frames.append(now)
-            gate = ws.app.state.gate
-            wait_s = max(0.0, float(
-                getattr(ws.app.state, "queue_wait_s", 0.0) or 0.0))
-            # 有界等待放线程池执行——不阻塞事件循环（否则拖慢全部连接）
-            acquired = await asyncio.to_thread(
-                gate.acquire, True, wait_s)
-            if not acquired:
-                m = getattr(ws.app.state, "metrics", None)
-                if m is not None:
-                    m.inc("rejected_total", (("reason", "queue_full"),))
-                await ws.send_text(json.dumps(
-                    {"code": 429, "message": "推理队列已满，请稍后重试",
-                     "retry_after": 1}))
-                continue
-            try:
-                t0 = time.perf_counter()
-                img = decode_image(data, "ws", max_pixels=cfg.max_pixels)
-                # 同步推理在线程池执行——不阻塞事件循环（否则拖慢全部连接）
-                payload, _entry, _pred = await run_in_threadpool(
-                    _infer_one, ws, img, "ws", model_id, conf, iou)
-                m = getattr(ws.app.state, "metrics", None)
-                if m is not None:
-                    m.observe("infer_seconds", (("endpoint", "ws"),),
-                              time.perf_counter() - t0)
-                await ws.send_text(json.dumps(payload, ensure_ascii=False))
-            except Exception as e:
-                log.warning("WS 推理失败: %s", e, exc_info=True)
-                msg = f"{type(e).__name__}: {e}"
-                if not loopback:
-                    msg = sanitize_error(msg)
-                await ws.send_text(json.dumps({"error": msg},
-                                              ensure_ascii=False))
-            finally:
-                release_gate(ws)
-    except Exception:
-        log.debug("WS 连接结束（客户端断开）", exc_info=True)
+        try:
+            header = json.loads(await ws.receive_text())
+        except Exception:
+            log.debug("WebSocket 握手异常（已按 1008 关闭）", exc_info=True)
+            await ws.close(code=1008)
+            return
+        if not isinstance(header, dict):
+            await ws.close(code=1008)
+            return
+        if not verify_key(str(header.get("api_key") or ""), cfg.api_key):
+            await ws.close(code=4401)
+            return
+        model_id = str(header.get("model_id") or "")
+        conf = header.get("conf")
+        iou = header.get("iou")
+        max_frame_b = int(max(0.0, float(cfg.ws_max_frame_mb)) * 1024 * 1024)
+        rate = max(0, int(cfg.ws_rate_limit))
+        frames: deque[float] = deque()
+        loopback = is_loopback_client(ws)
+        await ws.send_text(json.dumps({"ok": True, "model_id": model_id},
+                                      ensure_ascii=False))
+        try:
+            while True:
+                data = await ws.receive_bytes()
+                if max_frame_b and len(data) > max_frame_b:
+                    await _deny(ws, 1009,
+                                f"单帧超过上限 {cfg.ws_max_frame_mb:g} MB"
+                                "（ws_max_frame_mb），请压缩图片或降低分辨率")
+                    return
+                now = time.monotonic()
+                while frames and now - frames[0] > _RATE_WINDOW_S:
+                    frames.popleft()
+                if rate and len(frames) >= rate:
+                    await _deny(ws, 1013,
+                                f"帧率超过上限 {rate} 帧/秒（ws_rate_limit）")
+                    return
+                frames.append(now)
+                gate = ws.app.state.gate
+                wait_s = max(0.0, float(
+                    getattr(ws.app.state, "queue_wait_s", 0.0) or 0.0))
+                # 有界等待放线程池执行——不阻塞事件循环（否则拖慢全部连接）
+                acquired = await asyncio.to_thread(
+                    gate.acquire, True, wait_s)
+                if not acquired:
+                    m = getattr(ws.app.state, "metrics", None)
+                    if m is not None:
+                        m.inc("rejected_total", (("reason", "queue_full"),))
+                    await ws.send_text(json.dumps(
+                        {"code": 429, "message": "推理队列已满，请稍后重试",
+                         "retry_after": 1}))
+                    continue
+                try:
+                    t0 = time.perf_counter()
+                    # 解码同样在线程池执行（旧缺陷在事件循环内同步解码，大图
+                    # 会拖慢全部并发连接）
+                    img = await run_in_threadpool(
+                        decode_image, data, "ws", cfg.max_pixels)
+                    # 同步推理在线程池执行——不阻塞事件循环（否则拖慢全部连接）
+                    payload, _entry, _pred = await run_in_threadpool(
+                        _infer_one, ws, img, "ws", model_id, conf, iou)
+                    m = getattr(ws.app.state, "metrics", None)
+                    if m is not None:
+                        m.observe("infer_seconds", (("endpoint", "ws"),),
+                                  time.perf_counter() - t0)
+                    await ws.send_text(json.dumps(payload, ensure_ascii=False))
+                except Exception as e:
+                    log.warning("WS 推理失败: %s", e, exc_info=True)
+                    msg = f"{type(e).__name__}: {e}"
+                    if not loopback:
+                        msg = sanitize_error(msg)
+                    await ws.send_text(json.dumps({"error": msg},
+                                                  ensure_ascii=False))
+                finally:
+                    release_gate(ws)
+        except Exception:
+            log.debug("WS 连接结束（客户端断开）", exc_info=True)
+    finally:
+        ws.app.state.ws_active = max(
+            0, int(getattr(ws.app.state, "ws_active", 1) or 0) - 1)
 
 
 

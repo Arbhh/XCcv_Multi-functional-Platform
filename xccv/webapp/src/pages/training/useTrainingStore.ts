@@ -44,7 +44,7 @@ interface TrainingStore {
   stopping: boolean
   runName: string
   runDir: string
-  startAt: string
+  startAt: number
   epochs: TrainEpochLogs[]
   lastStatus: { text: string; frac: number | null }
   batchLine: { epoch: number; batch: number; total: number } | null
@@ -84,7 +84,7 @@ export const useTrainingStore = create<TrainingStore>()((set, get) => ({
   stopping: false,
   runName: '',
   runDir: '',
-  startAt: '',
+  startAt: 0,
   epochs: [],
   lastStatus: { text: '', frac: null },
   batchLine: null,
@@ -164,7 +164,7 @@ export const useTrainingStore = create<TrainingStore>()((set, get) => ({
         stopping: false,
         runName: r.name,
         runDir: r.run_dir,
-        startAt: new Date().toLocaleString(),
+        startAt: Date.now(),
         epochs: [],
         batchLine: null,
         lastStatus: { text: '', frac: null },

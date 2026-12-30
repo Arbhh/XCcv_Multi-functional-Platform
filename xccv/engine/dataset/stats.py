@@ -8,9 +8,9 @@
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..engine.dataset.base import TaskType
-from ..engine.dataset.ignore import IGNORE_LABEL
-from ..engine.dataset.reader import (
+from .base import TaskType
+from .ignore import IGNORE_LABEL
+from .reader import (
     scan_classification_dataset,
     scan_labelme_dataset,
     scan_negative_images,

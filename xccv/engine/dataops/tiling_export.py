@@ -12,7 +12,6 @@
 min_visibility=0.3。
 """
 
-import json
 import logging
 import random
 from dataclasses import dataclass, field
@@ -182,8 +181,9 @@ def plan_tiles(pairs: list, tile: int = TILE_DEFAULT, overlap: float = OVERLAP_D
     rng = random.Random(seed)
     outputs: list = []
     for pair in pairs:
-        img_path = pair.image if pair.image.exists() else (
-            pair.json.with_suffix(".png") if not pair.labeled else pair.image)
+        img_path = pair.image
+        if not img_path.exists() and pair.json is not None:
+            img_path = pair.json.with_suffix(".png")
         source = Path(img_path)
         if not source.exists():
             continue
@@ -246,15 +246,26 @@ def plan_tiles(pairs: list, tile: int = TILE_DEFAULT, overlap: float = OVERLAP_D
 
 
 def export_tiles(plan: list, dst: Path, progress=None) -> dict:
-    """执行裁图导出：写 tile 图片与同名标注 JSON（imageData 不内嵌）。"""
+    """执行裁图导出：写 tile 图片与同名标注 JSON（imageData 不内嵌）。
+
+    同一源图仅解码一次；编码失败跳过该 tile 的 JSON 写入并计数告警。
+    """
     import cv2
+
+    from ..io_utils import save_json
 
     dst = Path(dst)
     dst.mkdir(parents=True, exist_ok=True)
     n_img = n_json = 0
+    n_encode_failed = 0
     total = len(plan)
+    cur_source = None
+    cur_img = None
     for i, item in enumerate(plan):
-        img = imread_unicode(str(item.source))
+        if item.source != cur_source:
+            cur_source = item.source
+            cur_img = imread_unicode(str(item.source))
+        img = cur_img
         if img is None:
             if progress:
                 progress(i + 1, total, item.stem)
@@ -262,9 +273,14 @@ def export_tiles(plan: list, dst: Path, progress=None) -> dict:
         tile_img = img if item.full else img[item.y:item.y + item.h, item.x:item.x + item.w]
         name = item.stem + ".png"
         ok, buf = cv2.imencode(".png", tile_img)
-        if ok:
-            buf.tofile(str(dst / name))
-            n_img += 1
+        if not ok:
+            n_encode_failed += 1
+            log.warning("切图编码失败，跳过输出: %s", item.stem)
+            if progress:
+                progress(i + 1, total, item.stem)
+            continue
+        buf.tofile(str(dst / name))
+        n_img += 1
         # 背景 tile 也写空 shapes 的 JSON（负样本训练需要成对文件）
         data = {
             "version": "5.2.1",
@@ -275,12 +291,14 @@ def export_tiles(plan: list, dst: Path, progress=None) -> dict:
             "imageWidth": int(tile_img.shape[1]),
             "flags": {},
         }
-        with open(dst / (item.stem + ".json"), "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        save_json(dst / (item.stem + ".json"), data)
         n_json += 1
         if progress:
             progress(i + 1, total, item.stem)
-    return {"images": n_img, "jsons": n_json, "tiles": total}
+    result = {"images": n_img, "jsons": n_json, "tiles": total}
+    if n_encode_failed:
+        result["skipped_encode"] = n_encode_failed
+    return result
 
 
 def scan_dataset_for_tiles(root: Path) -> list:

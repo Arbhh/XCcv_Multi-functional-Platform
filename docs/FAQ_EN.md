@@ -24,7 +24,7 @@
 ## 1. Installation and environment
 
 **Q1.1  What are the requirements?**
-Windows 10 / 11 (x64) and Python 3.11. GPU is optional: with an NVIDIA GPU, training and inference are much faster; CPU also works (prefer small models and small input sizes). Dependencies occupy roughly 6–8 GB of disk.
+Windows 10 / 11 (x64) or Ubuntu 22.04 / 24.04 (x86_64) and Python 3.11. GPU is optional: with an NVIDIA GPU, training and inference are much faster; CPU also works (prefer small models and small input sizes). Dependencies occupy roughly 6–8 GB of disk. On Linux also install `libgl1 libglib2.0-0 fonts-noto-cjk` (see Q1.9).
 
 **Q1.2  `pip install -r requirements.txt` reports a torch version conflict?**
 torch is not part of requirements and must be installed separately first (torch==2.7.1 with torchvision==0.22.1, same as CI and the README), then the rest:
@@ -43,7 +43,7 @@ The launcher probes interpreters in this order, testing whether `xccv.bridge.ws_
 Writing one line with the full python.exe path into `python_path.txt` (gitignored) is recommended. When nothing works, the script calls `tools\env_check.py`, which prints why each candidate failed. Note that the `python` on PATH may be shadowed by another project's environment — if the install still fails, first check the interpreter path echoed by `install.bat`. The entries under `scripts\` locate the repo root relative to their own location and work from anywhere.
 
 **Q1.4  It says the desktop shell executable is missing, or the window shows a blank page?**
-The platform UI is hosted by the desktop shell (Tauri + WebView2). The release package (Release zip) ships all prebuilt shell executables under `xccv\webapp\src-tauri\target\release\` — unpack and install, no build step needed; when cloning the source repository (shell executables are not tracked in git), `install.bat` detects the missing shells and builds them automatically — it first produces the web bundle, then runs `cargo build --release --workspace --features custom-protocol` (Node and the Rust toolchain required); the command can also be run manually. Page errors and shell startup logs are written to `platform_data\logs\shell-<platform key>.log`.
+The platform UI is hosted by the desktop shell (Tauri + WebView2). The release package (Release zip) ships all prebuilt shell executables under `xccv\webapp\src-tauri\target\release\` — unpack and install, no build step needed; when cloning the source repository (shell executables are not tracked in git), `install.bat` detects the missing shells and builds them automatically — it first produces the web bundle, then runs `cargo build --release --workspace --features custom-protocol` (Node and the Rust toolchain required); the command can also be run manually. **When Node.js is missing the installer downloads the pinned v24.24.0** (SHA-256 verified, under `platform_data/tools/node/`; disable with `--no-download-node`); **when Rust is missing it asks y/n whether to install rustup** (`--install-rust` / `--no-install-rust` skip the prompt). Page errors and shell startup logs are written to `platform_data\logs\shell-<platform key>.log`.
 
 **Q1.5  Are non-ASCII (Chinese) paths supported?**
 Yes. Datasets, weights and output directories may contain Chinese characters; the platform uses Unicode-safe I/O throughout. A few third-party components (certain OpenCV builds) are sensitive to such paths; the platform ships compatibility wrappers.
@@ -56,6 +56,41 @@ First confirm `torch.cuda.is_available()` is true and the device resolves to the
 
 **Q1.8  Can I skip the virtual environment?**
 You can, but it is not recommended. The launchers (`run_main.bat` / `install.bat` at the repo root, and the entries plus developer shortcuts under `scripts\`) do not require a venv in the folder — `XCCV_PY` can point to any Python 3.11 environment. Mixing multiple torch versions is error-prone; prefer one environment per project.
+
+**Q1.9  How do I install and launch on Linux?**
+On Ubuntu 22.04 / 24.04 (x86_64):
+
+```bash
+sudo apt-get update
+sudo apt-get install -y python3.11 python3.11-venv libgl1 libglib2.0-0 fonts-noto-cjk
+# Building the desktop shells from source also needs (release packages skip this):
+sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev \
+  libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev patchelf
+bash install.sh     # creates venv, installs dependencies, writes python_path.txt, checks the env
+./run_main.sh       # launches the workbench; other platforms: scripts/run_*.sh
+```
+
+The release package ships prebuilt Linux desktop shells (`xccv/webapp/src-tauri/target/release/XCcv*`), so extracting it and running `bash install.sh` is enough — no Node/Rust needed; a source checkout builds the frontend and shells in one click: Node.js is auto-downloaded at the pinned v24.24.0 when missing, Rust installs on a y/n prompt when missing, and when the C compiler / Tauri dev libraries are missing `install.sh` lists them and offers an apt-get install prompt (`linker 'cc' not found` means `build-essential` is missing). Register the inference service as a systemd unit with `sudo bash xccv/service/install_service.sh`. Linux known differences: the C# test demo needs the Windows .NET Framework and has no entry; a tray left click opens the menu directly (including "Show inference service window"); desktops without a compositor fall back to an opaque capsule window for the status island. Each platform shell registers a `<exe>.desktop` entry under `~/.local/share/applications/` and installs its icon under `~/.local/share/icons/hicolor/512x512/apps/` on launch (unchanged files are not rewritten), so the taskbar/dock shows the platform icon and name.
+
+**Q1.10　How do the pip / wheel form and the desktop release package relate? How do I install offline?**
+The two are **parallel distribution tracks**: the desktop release package (source + prebuilt shell exes) carries the platform windows; the wheel form is a **single distribution** `xccv-<ver>-py3-none-any.whl` — the algorithm engine and the platform backends in one package (both the `xccv` and `xccv-engine` CLI entries ship with it), targeting engine use, inference services, headless bridge hosts and deployment automation. Installation and CLI usage: the README "pip / wheel distribution" section and [Engine_API_and_CLI_EN.md](Engine_API_and_CLI_EN.md). Runtime data lands in the user data root (Windows `%APPDATA%\XCcv`, Linux `~/.local/share/xccv`, overridable via `XCCV_HOME`), never inside the virtual environment; `xccv doctor` prints the current form and data root. Cross-machine deployment on Linux is natively served by install + systemd (`xccv/service/install_service.sh`); the container (`docker/Dockerfile`) is an optional appendix only.
+
+Offline environment (wheelhouse):
+
+```bash
+# Online machine: download the bundled base deps + web deps (torch etc. per the README policy, official index)
+pip download numpy==2.4.6 opencv-python==4.11.0.86 Pillow==13.0.0 PyYAML==6.0.3 \
+  natsort==8.4.0 psutil==7.2.2 requests==2.34.2 loguru==0.8.0 \
+  fastapi==0.168.0 uvicorn==0.56.0 websockets==17.1 pydantic==2.13.5 \
+  python-multipart==0.0.34 -d wheelhouse/
+pip download torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128 -d torchhouse/
+
+# Offline machine: local wheel + wheelhouse (--no-index)
+pip install --no-index --find-links wheelhouse/ xccv-<ver>-py3-none-any.whl
+XCCV_HOME=/data/xccv xccv doctor    # offline self-check; pre-place weights under <data root>/weights/
+```
+
+The CI `offline-wheelhouse` job exercises this path on every release.
 
 ---
 

@@ -252,6 +252,8 @@ class ClassifierModel(BaseModel):
             total, count = 0.0, 0
             nan_steps = 0
             for bi, (xb, yb) in enumerate(loader, start=1):
+                if reporter.stop_requested:
+                    break  # 界面请求停止：不再等整轮结束（CPU 长轮次会拖过停止宽限）
                 reporter.on_train_progress(epoch, bi, n_batches)  # 轮内进度上报
                 xb, yb = xb.to(self.device), yb.to(self.device)
                 opt.zero_grad()
@@ -273,6 +275,8 @@ class ClassifierModel(BaseModel):
                 sched.step()  # 预热/余弦按有效更新步推进（跳过的 NaN 步不计）
                 total += loss.item() * len(yb)
                 count += len(yb)
+            if reporter.stop_requested:
+                break  # 丢弃未完成轮次，按已完成轮次收尾
             if nan_steps:
                 log.warning("第 %d 轮共 %d/%d 步损失非有限（已跳过）",
                             epoch, nan_steps, n_batches)
@@ -310,8 +314,15 @@ class ClassifierModel(BaseModel):
             if early_stopped:
                 break
 
+        evaluated = best_state is not None
         if best_state is not None:
             self.net.load_state_dict(best_state)
+        # 收尾评估先行：首轮验证前停止（如 eval_interval>1 时立即停）时
+        # best_state 为空——绝不能把未评估的（近）随机权重伪装成 best.pt
+        # 落盘（旧缺陷），以收尾实测值作为落盘依据。
+        top1, top5, vloss, cm, _n_eval = self._evaluate(vloader, loss_fn, with_cm=True)
+        if not evaluated:
+            best_acc = top1
         # 训练产物明文落盘
         best_pt = cfg.output_dir / "best.pt"
         best_ckpt = {
@@ -325,11 +336,10 @@ class ClassifierModel(BaseModel):
             best_ckpt["pruned_v2"] = {"scheme": "shape-transplant"}
         torch.save(best_ckpt, best_pt)
 
-        top1, top5, vloss, cm, _n_eval = self._evaluate(vloader, loss_fn, with_cm=True)
         log.info("分类训练完成: arch=%s 最优 Top-1=%.4f 最终 Top-1=%.4f",
                  self.arch, best_acc, top1)
         return {
-            "best_val_top1": round(best_acc, 4),
+            "best_val_top1": round(best_acc, 4) if best_acc >= 0 else None,
             "final_val_top1": round(top1, 4),
             "final_val_top5": round(top5, 4),
             "loss_type": loss_type,

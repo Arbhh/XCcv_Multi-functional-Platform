@@ -201,7 +201,8 @@
     "cancelled": "批量预标注已取消",
     "failed": "批量预标注失败：{{err}}",
     "noRoot": "请先选择数据集目录",
-    "noWeights": "请先选择权重文件"
+    "noWeights": "请先选择权重文件",
+    "saveFailed": "当前图自动保存失败，已取消批量（避免覆盖未保存编辑）：{{err}}"
   },
   "review": {
     "title": "AI 复核 · 疑似漏标",

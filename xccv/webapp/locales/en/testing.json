@@ -279,5 +279,10 @@
     "readFailed": "Cannot read this image",
     "titleShort": "Open single-image result",
     "openFailed": "System open failed: {{error}}"
+  },
+  "fileTree": {
+    "aria": "Image list",
+    "collapse": "Collapse",
+    "expand": "Expand"
   }
 }

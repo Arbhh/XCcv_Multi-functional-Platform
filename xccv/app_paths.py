@@ -1,39 +1,78 @@
 r"""安装根定位：日志/权重/项目数据等运行期根目录的统一解析。
 
 三种形态：
-- 安装态（Cython 编译为 .pyd 随完整解释器分发，xccv 位于 site-packages）：
-  根 = 安装根（python 环境 <安装根>\app 的上一级），即安装器铺出的目录
-  本身（weights/、docs/、platform_data/ 都在安装根下——安装布局；
-  python 环境与 TRT 运行库 bin\ 留在 <安装根>\app\ 内部）；
-- 冻结态（Nuitka/PyInstaller 兼容）：根 = exe 所在目录；
-- 开发态（源码工作区）：根 = xccv 包的上级目录（仓库根）。
+- 开发态（源码工作区）：根 = xccv 包的上级目录（仓库根）；
+- 便携/桌面发布态（冻结态 / 传统安装布局 python 环境位于 <安装根>\app）：
+  根 = 安装根（exe 所在目录或 <安装根>），维持既有行为；
+- pip 安装态（xccv 位于普通 venv 的 site-packages）：数据根 =
+  `XCCV_HOME` → Windows `%APPDATA%/XCcv` / Linux `$XDG_DATA_HOME/xccv`
+  （缺省 `~/.local/share/xccv`）；运行数据（platform_data/weights/日志）都落
+  在数据根，绝不写入 venv/site-packages。包内只读资源直接用 `__file__` 定位。
 """
 
 import logging
+import os
 import sys
 from pathlib import Path
 
 log = logging.getLogger(__name__)
 
 
+def _module_path() -> Path:
+    return Path(__file__).resolve()
+
+
 def is_installed() -> bool:
-    """xccv 是否以安装形态位于 site-packages（编译产物随解释器环境分发）。"""
+    """xccv 是否以安装形态位于 site-packages（pip 安装 / 编译产物分发）。"""
     if getattr(sys, "frozen", False):
         return False
-    return "site-packages" in Path(__file__).resolve().parts
+    return "site-packages" in _module_path().parts
+
+
+def _is_legacy_app_layout() -> bool:
+    """旧安装布局：python 环境固定在 <安装根>\\app（数据根 = 安装根）。"""
+    if not is_installed():
+        return False
+    try:
+        # 显式切分正反斜杠：POSIX 上 Windows 风格路径不按 \ 分段
+        prefix = str(Path(sys.prefix)).replace("\\", "/")
+        return prefix.rsplit("/", 1)[-1].lower() == "app"
+    except OSError:
+        return False
+
+
+def is_pip_install() -> bool:
+    """pip 安装态（普通 venv 的 site-packages，不走旧 <安装根>\\app 布局）。"""
+    return is_installed() and not _is_legacy_app_layout()
+
+
+def data_root() -> Path:
+    """pip 安装态运行数据根（XCCV_HOME 优先；平台用户数据目录）。"""
+    env = os.environ.get("XCCV_HOME", "").strip()
+    if env:
+        return Path(env).expanduser().resolve()
+    if os.name == "nt":
+        base = os.environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming")
+        return Path(base) / "XCcv"
+    xdg = os.environ.get("XDG_DATA_HOME", "").strip()
+    base = Path(xdg).expanduser() if xdg else (Path.home() / ".local" / "share")
+    return base / "xccv"
 
 
 def app_root() -> Path:
     """运行期根目录（platform_data/、weights/、docs/ 的落点）。"""
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
-    here = Path(__file__).resolve()
+    here = _module_path()
     if "site-packages" in here.parts:
-        # 安装态：python 环境固定在 <安装根>\app（安装布局），
-        # 运行期根 = 安装根。异常形态（环境不在 app\ 下）退回环境目录，
-        # 保证 weights/platform_data 永远落在可解析的位置。
-        env = Path(sys.prefix).resolve()
-        return env.parent if env.name.lower() == "app" else env
+        if _is_legacy_app_layout():
+            # 传统安装布局：python 环境在 <安装根>\app，运行根 = 安装根
+            # （显式归一反斜杠：POSIX 上 Windows 风格路径不按 \ 分段，
+            #   且不得 resolve——相对形态会被 cwd 污染）
+            prefix = str(Path(sys.prefix)).replace("\\", "/")
+            return Path(prefix).parent
+        # pip 安装态：数据落用户数据根，不写 venv/site-packages
+        return data_root()
     return here.parents[1]  # 开发态：xccv 包上级 = 仓库根
 
 
@@ -45,8 +84,8 @@ def _wire_engine_paths() -> None:
         app_bridge.set_app_root_factory(app_root)
 
         def _weights_dir():
-            # 安装态/冻结态：运行根 weights/（打包脚本负责复制）；
-            # 开发态返回 None，引擎回退引擎包内 weights/。
+            # 安装态/冻结态：运行根 weights/（打包脚本负责复制）；pip 安装态
+            # 同样落数据根；开发态返回 None，引擎回退引擎包内 weights/。
             if is_installed() or getattr(sys, "frozen", False):
                 return app_root() / "weights"
             return None
@@ -76,7 +115,7 @@ _wire_engine_paths()
 def engine_python() -> str:
     """任务子进程解释器路径（单虚拟环境：与桥宿主共用同一 venv）。
 
-    读取仓库根 ``python_path.txt``（install.bat 写入的解释器路径），
+    读取运行根 ``python_path.txt``（install.bat 写入的解释器路径），
     文件缺失或路径不可用时回退 ``sys.executable``。
 
     jobs 域所有子进程（训练/剪枝/导出/批量任务）统一经本函数取解释器。
@@ -91,6 +130,3 @@ def engine_python() -> str:
     except Exception:  # noqa: BLE001  读不到即回退当前解释器
         log.debug("解释器候选 python_path.txt 不可读")
     return sys.executable
-
-
-

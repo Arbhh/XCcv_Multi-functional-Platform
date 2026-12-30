@@ -19,6 +19,7 @@ import requests
 
 from ...app_paths import app_root, engine_python
 from ...engine.result_compare import compare_results  # 一致性口径单一实现；本模块再导出
+from ...i18n import tr
 from ...platform_win import NO_WINDOW_FLAGS, find_csc, kill_process_tree
 from ...service.config import ServiceConfig, generate_api_key, load_config, save_config
 from ...sessions.infer import InferSession
@@ -26,6 +27,8 @@ from ..catalog import command
 from ..errors import BridgeError
 
 log = logging.getLogger(__name__)
+
+IS_WINDOWS = os.name == "nt"
 
 _STARTING_WINDOW_S = 45.0   # 启动中态宽限窗口（三态口径）
 _STOP_GRACE_S = 6.0
@@ -382,7 +385,10 @@ def _start_flow(be, cfg: ServiceConfig, host: str, port: int) -> dict:
                 st.proc = subprocess.Popen(
                     cmd, creationflags=NO_WINDOW_FLAGS, cwd=str(app_root()),
                     stdin=subprocess.DEVNULL, stdout=logf,
-                    stderr=subprocess.STDOUT)
+                    stderr=subprocess.STDOUT,
+                    # POSIX 独立进程组：kill_process_tree 的 killpg 只命中
+                    # 服务树，不误杀桥宿主自身进程组（Windows 走 taskkill /T）
+                    start_new_session=(os.name != "nt"))
         except OSError as e:
             st.proc = None
             st.status, st.tip = "stopped", f"服务进程启动失败：{e}"
@@ -818,6 +824,9 @@ def _build_demo(exe: Path) -> str | None:
 
 @command("deploy.csharp", desc="编译（必要时）并非阻塞启动 C# Demo（失败回原因文案）")
 def deploy_csharp(be, args):
+    if not IS_WINDOWS:
+        return {"ok": False,
+                "message": tr("C# 测试仅支持 Windows（需要 .NET Framework 编译器）")}
     cfg, cfg_error = _load_cfg()
     if cfg_error:
         raise BridgeError("internal", cfg_error)

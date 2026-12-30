@@ -286,7 +286,12 @@ class ToolsTest(unittest.TestCase):
             self.assertEqual(preview["rows"][0]["hits"], [[0, "old", "new"]])
             self.assertIn("old", json_file.read_text(encoding="utf-8"))
             apply_args = dict(args, action="apply")
-            applied = tools_cmd.tools_dataop(be, apply_args)
+            with self.assertRaises(BridgeError):
+                tools_cmd.tools_dataop(be, apply_args)   # 缺显式 confirm 拒绝破坏性执行
+            self.assertIn("old", json_file.read_text(encoding="utf-8"))
+            applied = tools_cmd.tools_dataop(be, {
+                "tool": "label_replace", "action": "apply",
+                "args": dict(args["args"], confirm=True)})
             self.assertTrue(applied["ok"])
             self.assertEqual(applied["result"]["shapes"], 1)
             self.assertIn("new", json_file.read_text(encoding="utf-8"))
@@ -433,7 +438,11 @@ class DeployTest(unittest.TestCase):
         with mock.patch.object(deploy_cmd, "_port_in_use", return_value=False):
             out = deploy_cmd.deploy_csharp(self.be, {})
         self.assertFalse(out["ok"])
-        self.assertIn("未运行", out["message"])
+        if deploy_cmd.IS_WINDOWS:
+            self.assertIn("未运行", out["message"])
+        else:
+            # 非 Windows 先命中平台守卫文案（C# 测试平台仅支持 Windows）
+            self.assertIn("仅支持 Windows", out["message"])
 
 
 if __name__ == "__main__":

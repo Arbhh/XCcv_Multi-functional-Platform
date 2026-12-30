@@ -1,11 +1,12 @@
-"""生成/刷新 mypy 增量基线：xccv/engine 层，报告制口径的机器载体。
+"""生成/刷新 mypy 增量基线：engine + 领域层（training/jobs），报告制口径的机器载体。
 
 复现命令：
-    python -m mypy xccv/engine --ignore-missing-imports --no-incremental
+    python -m mypy xccv/engine xccv/training xccv/jobs --ignore-missing-imports --no-incremental --follow-imports=silent
 
 输出 tools/mypy_baseline.json：键 = "<文件>:<错误码>"，值 = 存量条数。
 CI mypy 步（报告制）按同口径对账：仅"新增违规"打印明细（不阻断），
 CHANGELOG 的"逐版收缩"自此有机器可核载体——修一处即可 --update 收缩。
+--follow-imports=silent：仅校验显式子目标，不因依赖解析把未纳入范围的文件错误计入。
 """
 import json
 import re
@@ -16,8 +17,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "tools" / "mypy_baseline.json"
-CMD = ["-m", "mypy", "xccv/engine", "--ignore-missing-imports",
-       "--no-incremental"]
+CMD = ["-m", "mypy", "xccv/engine", "xccv/training", "xccv/jobs",
+       "--ignore-missing-imports", "--no-incremental", "--follow-imports=silent"]
 
 # mypy 输出行：xccv/engine/models/yolo.py:123: error: ... [code]
 _LINE_RE = re.compile(

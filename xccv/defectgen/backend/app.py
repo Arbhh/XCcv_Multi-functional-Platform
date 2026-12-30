@@ -18,7 +18,6 @@ import logging
 
 log = logging.getLogger(__name__)
 import base64
-import glob
 import hmac
 import importlib.util
 import json
@@ -36,6 +35,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from ...engine import image_limits
 from ...engine.image_limits import ImageLimitError
@@ -96,6 +96,70 @@ async def no_cache_ui(request, call_next):
     if p == "/" or p.endswith((".html", ".js", ".mjs", ".css")):
         resp.headers["Cache-Control"] = "no-cache, must-revalidate"
     return resp
+
+
+# ---------------------------------------------------------------- 请求体上限
+_DEFECT_MAX_BODY_MB = int(os.environ.get("XCCV_DEFECTGEN_MAX_BODY_MB", "200"))
+
+
+class _BodyLimitExceeded(Exception):
+    """Streamed body exceeded the limit (raised from wrapped receive)."""
+
+
+class _BodyLimitMiddleware:
+    """ASGI 请求体上限：声明长度预检 + 分块流式计数（chunked 同样受限）。
+
+    旧缺陷：body 读取阶段无上限，超大请求在 image_limits 解码检查前就
+    耗尽内存/带宽（口径对齐推理服务 main._BodyLimitMiddleware）。"""
+
+    def __init__(self, app, limit_mb: float = 200.0):
+        self.app = app
+        self.limit_mb = float(limit_mb)
+
+    async def _reject(self, scope, receive, send) -> None:
+        resp = JSONResponse(status_code=413, content={
+            "ok": False,
+            "message": f"请求体超过上限 {self.limit_mb:g} MB，请压缩图片"})
+        await resp(scope, receive, send)
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        headers = dict(scope.get("headers") or [])
+        cl = headers.get(b"content-length", b"").decode("latin-1")
+        if cl.isdigit() and int(cl) > int(max(1.0, self.limit_mb)) * 1024 * 1024:
+            await self._reject(scope, receive, send)
+            return
+        limit = int(max(1.0, self.limit_mb)) * 1024 * 1024
+        state = {"total": 0, "exceeded": False}
+
+        async def limited_receive():
+            msg = await receive()
+            if msg.get("type") == "http.request":
+                state["total"] += len(msg.get("body") or b"")
+                if state["total"] > limit:
+                    state["exceeded"] = True
+                    raise _BodyLimitExceeded()
+            return msg
+
+        async def limited_send(message):
+            if state["exceeded"]:
+                return
+            await send(message)
+
+        try:
+            await self.app(scope, limited_receive, limited_send)
+        except _BodyLimitExceeded:
+            pass
+        except Exception:
+            if not state["exceeded"]:
+                raise
+        if state["exceeded"]:
+            await self._reject(scope, receive, send)
+
+
+app.add_middleware(_BodyLimitMiddleware, limit_mb=_DEFECT_MAX_BODY_MB)
 
 _JOBS: dict[str, dict] = {}
 _JOBS_LOCK = threading.Lock()
@@ -307,15 +371,10 @@ def _mask_payload_b64(m: np.ndarray) -> str:
     return img_to_b64(rgba)
 
 
-@app.post("/api/extract")
-async def api_extract(file: UploadFile = File(...),  # noqa: B008 - FastAPI 文件参数声明
-                      engine: str = Form("grabcut"),
-                      iters: int = Form(4),
-                      shape: str = Form("polygon"),
-                      geometry: str = Form(...),
-                      shrink: int = Form(0),
-                      feather: float = Form(0.0)):
-    data = await file.read()
+def _extract_sync(data: bytes, engine: str, iters: int, shape: str,
+                  geometry: str, shrink: int, feather: float) -> dict:
+    """抠图全链（解码/选区/SAM/GrabCut/编码均为重 CPU）——同步函数，
+    由端点放入线程池执行。"""
     image_limits.check_bytes(data, max_pixels=_DEFECT_MAX_PIXELS)
     img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     if img is None:
@@ -339,8 +398,8 @@ async def api_extract(file: UploadFile = File(...),  # noqa: B008 - FastAPI 文�
                 ys, xs = np.where(m > 0)
                 bbox = ([int(xs.min()), int(ys.min()), int(xs.max() - xs.min() + 1),
                          int(ys.max() - ys.min() + 1)] if len(xs) else [0, 0, 0, 0])
-                return JSONResponse({"mask_b64": _mask_payload_b64(m), "engine_used": engine,
-                                     "bbox": bbox, "note": note, "notes": notes})
+                return {"mask_b64": _mask_payload_b64(m), "engine_used": engine,
+                        "bbox": bbox, "note": note, "notes": notes}
             except Exception as e:  # 权重加载/推理失败 → 降级
                 log.warning("%s 推理失败，回退 GrabCut: %s", engine.upper(), e,
                             exc_info=True)
@@ -350,14 +409,29 @@ async def api_extract(file: UploadFile = File(...),  # noqa: B008 - FastAPI 文�
     ys, xs = np.where(m > 0)
     bbox = ([int(xs.min()), int(ys.min()), int(xs.max() - xs.min() + 1),
              int(ys.max() - ys.min() + 1)] if len(xs) else [0, 0, 0, 0])
-    return JSONResponse({"mask_b64": _mask_payload_b64(m), "engine_used": engine_used,
-                         "bbox": bbox, "note": note, "notes": notes})
+    return {"mask_b64": _mask_payload_b64(m), "engine_used": engine_used,
+            "bbox": bbox, "note": note, "notes": notes}
 
 
-@app.post("/api/decode_image")
-async def api_decode_image(request: Request):
-    """浏览器解不了的格式（TIFF/16 位等）转 8 位 PNG。"""
-    data = await request.body()
+@app.post("/api/extract")
+async def api_extract(file: UploadFile = File(...),  # noqa: B008 - FastAPI 文件参数声明
+                      engine: str = Form("grabcut"),
+                      iters: int = Form(4),
+                      shape: str = Form("polygon"),
+                      geometry: str = Form(...),
+                      shrink: int = Form(0),
+                      feather: float = Form(0.0)):
+    data = await file.read()
+    # 重活在线程池执行（旧缺陷：GrabCut/SAM 在事件循环内同步跑，单请求
+    # 拖慢整窗页面与全部并发连接）
+    payload = await run_in_threadpool(
+        _extract_sync, data, engine, int(iters), shape, geometry,
+        int(shrink), float(feather))
+    return JSONResponse(payload)
+
+
+def _decode_convert_sync(data: bytes) -> bytes:
+    """TIFF/16 位等转 8 位 PNG（重 CPU 同步函数，线程池执行）。"""
     image_limits.check_bytes(data, max_pixels=_DEFECT_MAX_PIXELS)
     img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_UNCHANGED)
     if img is None:
@@ -369,7 +443,15 @@ async def api_decode_image(request: Request):
     ok, buf = cv2.imencode(".png", img)
     if not ok:
         raise HTTPException(500, "PNG 编码失败")
-    return Response(content=buf.tobytes(), media_type="image/png")
+    return buf.tobytes()
+
+
+@app.post("/api/decode_image")
+async def api_decode_image(request: Request):
+    """浏览器解不了的格式（TIFF/16 位等）转 8 位 PNG。"""
+    data = await request.body()
+    buf = await run_in_threadpool(_decode_convert_sync, data)
+    return Response(content=buf, media_type="image/png")
 
 
 @app.get("/api/sam_status")
@@ -467,9 +549,16 @@ async def api_paint_defect(req: PaintDefectReq):
     """程序化缺陷绘制：把笔迹掩码着色为缺陷形貌层（RGBA），颜色继承底层纹理。"""
     from .composite import paint_defect_layer
     if req.base_raw_b64 and req.mask_raw_b64 and req.raw_w > 0 and req.raw_h > 0:
-        base = np.frombuffer(base64.b64decode(req.base_raw_b64), np.uint8).reshape(
+        if req.raw_w * req.raw_h > _DEFECT_MAX_PIXELS:
+            raise HTTPException(400, "raw 尺寸超过像素上限")
+        base_raw = base64.b64decode(req.base_raw_b64)
+        mask_raw = base64.b64decode(req.mask_raw_b64)
+        if len(base_raw) != req.raw_w * req.raw_h * 3 or \
+                len(mask_raw) != req.raw_w * req.raw_h:
+            raise HTTPException(400, "raw 尺寸与数据不匹配")
+        base = np.frombuffer(base_raw, np.uint8).reshape(
             req.raw_h, req.raw_w, 3)                     # BGR
-        mask = np.frombuffer(base64.b64decode(req.mask_raw_b64), np.uint8).reshape(
+        mask = np.frombuffer(mask_raw, np.uint8).reshape(
             req.raw_h, req.raw_w)                        # 单通道 α
     else:
         base = b64_to_img(req.base_b64)
@@ -675,9 +764,17 @@ async def api_composite(req: CompositeReq):
     out = render_scene(target, assets, [i.model_dump() for i in req.instances], notes)
     data, ext, media = encode_image(out, req.format, req.quality)
     name = (req.filename or "composite") + ext
+    safe_name = name.replace("\\", "_").replace("/", "_").replace('"', "'")
+    ascii_fallback = safe_name.encode("ascii", "ignore").decode("ascii").strip() \
+        or f"composite{ext}"
+    from urllib.parse import quote
+
+    disposition = (f'attachment; filename="{ascii_fallback}"; '
+                   f"filename*=UTF-8''{quote(safe_name, safe='')}")
     return Response(data, media_type=media,
-                    headers={"Content-Disposition": f'attachment; filename="{name}"',
-                             "X-Composite-Notes": json.dumps(notes, ensure_ascii=False)})
+                    headers={"Content-Disposition": disposition,
+                             "X-Composite-Notes": json.dumps(
+                                 notes, ensure_ascii=True)})
 
 
 # ---------------------------------------------------------------- 目录白名单
@@ -724,10 +821,11 @@ def _load_allowed_extras() -> list[Path]:
 
 
 def _save_allowed_extras(extras: list[Path]) -> None:
+    from ...engine.io_utils import save_json
+
     p = _registry_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps([str(r) for r in extras], ensure_ascii=False,
-                            indent=1), encoding="utf-8")
+    save_json(p, [str(r) for r in extras])
 
 
 def _allowed_roots() -> list[Path]:
@@ -791,11 +889,11 @@ async def api_allowed_dirs():
 
 @app.post("/api/allow_dir")
 async def api_allow_dir(req: AllowDirReq):
-    # 目录登记必须携带显式确认（confirm=true，由界面确认弹窗
-    # 产生）——令牌泄露时调用方不再能直接把任意目录写进授权注册表
-    #（读接口与作业接口仍按注册表白名单校验，泄露面收敛为"只读"）。
-    # 信任边界：本接口是唯一登记入口，仅本机回环可达；路径先 resolve 再做
-    # is_dir 探测属登记语义（探测对象由用户在本机界面选择），随后才写入注册表。
+    # 目录登记要求显式确认（confirm=true，由界面确认弹窗产生）：
+    # 该标志是界面层的二次确认护栏，不是安全边界——持有会话令牌的调用方
+    # 可自行传 confirm=true 扩展授权目录（服务仅监听回环，会话令牌仍是主闸门；
+    # 登记后读写仍受图片后缀与 _synth 命名限制）。信任边界：本接口是唯一
+    # 登记入口；路径先 resolve 再做 is_dir 探测属登记语义，随后写入注册表。
     if not req.confirm:
         raise HTTPException(
             403, "目录登记需要用户在界面上显式确认（confirm=true）。"
@@ -854,7 +952,10 @@ def _run_batch(job_id: str, req: BatchReq):
         assets = {aid: to_bgra(b64_to_img(a.rgba_b64)) for aid, a in req.assets.items()}
         if req.background.get("mode") == "dir":
             d = req.background["dir"]
-            paths = sorted(p for p in glob.glob(os.path.join(d, "*")) if p.lower().endswith(IMG_EXTS))
+            dpath = Path(d)
+            paths = sorted(
+                str(p) for p in dpath.iterdir()
+                if p.is_file() and p.name.lower().endswith(IMG_EXTS))
             if not paths:
                 job["error"] = f"背景目录中未找到图像文件: {d}"
                 job["done"] = True

@@ -1,1 +1,7 @@
-{}
+{
+ "xccv/engine/models/anomaly.py:arg-type": 1,
+ "xccv/engine/models/anomaly.py:call-overload": 1,
+ "xccv/engine/models/anomaly.py:union-attr": 1,
+ "xccv/engine/models/cif.py:call-overload": 1,
+ "xccv/engine/models/subspacead.py:call-overload": 1
+}

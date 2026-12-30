@@ -64,10 +64,14 @@ export class WsTransport implements Transport {
         window.clearTimeout(timer)
         resolve(ws)
       }
-      ws.onclose = () => {
-        // 握手完成前关闭：宿主未启动或握手被拒
+      ws.onclose = (ev) => {
+        // 握手完成前关闭：宿主未启动、握手被拒或网络层不可达；
+        // 关闭码随错误上抛，便于从壳日志定位（1006=网络/握手失败，4403=宿主拒收）
         window.clearTimeout(timer)
-        reject(new Error(bridgeMsg('wsRefused')))
+        const detail = ev.code
+          ? ` (code ${ev.code}${ev.reason ? `: ${ev.reason}` : ''})`
+          : ''
+        reject(new Error(`${bridgeMsg('wsRefused')}${detail}`))
       }
       ws.onerror = () => {
         // 错误统一由关闭事件收口
