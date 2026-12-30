@@ -5,7 +5,7 @@
 - 节点数：内置 ops + 旧链兼容委托节点的总和（前端画布展示口径）；
 - 模型数：models/catalog.py 的 MODEL_CATALOG 字面量键数（模型清单的
   单一事实源；registry 在其上挂创建工厂）；
-- SECURITY.md 支持版本表须含当前支持线（0.8.x）；
+- SECURITY.md 支持版本表须含当前支持线（由 xccv/__init__.py 主次版本派生）；
 - 版本矩阵：torch/torchvision 安装口径在 README（中英）/ requirements.txt
   注释 / ci.yml 三方一致（requirements.txt 本身不含 torch——对账的是
   "口径一致"：三处出现的版本号与安装源必须相同，而非字面相同）。
@@ -23,7 +23,7 @@ from pathlib import Path
 BUILTIN_OPS_MODULES = ("ai_bridge", "crop", "det_filters", "external_ops",
                        "listops", "locate", "logic", "measure", "output",
                        "preprocess", "source")
-CURRENT_SUPPORT_LINE = "0.8.x"
+CURRENT_SUPPORT_LINE = "0.8.x"   # 兼容旧引用；实际校验用 current_support_line(root)
 
 # 版本矩阵内置基准（单一真相源为 tools/versions.json；临时仓库夹具等
 # 缺失场景回退此表——真实仓库缺失时由 check_dependency_matrix 报错）
@@ -330,6 +330,15 @@ def check_platform_support(root: Path, problems: list) -> None:
             problems.append(f"{name} 缺 Node 版本口径 .nvmrc={node_v}")
 
 
+def current_support_line(root: Path) -> str:
+    """当前支持线（<major>.<minor>.x）由版本单源自动派生，避免文档与门禁同时过期。"""
+    text = (root / "xccv" / "__init__.py").read_text(encoding="utf-8")
+    m = re.search(r'^__version__\s*=\s*["\'](\d+)\.(\d+)\.', text, re.M)
+    if not m:
+        return CURRENT_SUPPORT_LINE
+    return f"{m.group(1)}.{m.group(2)}.x"
+
+
 def check_packaging_gate(root: Path, problems: list) -> None:
     """wheel 工程对账（单包口径）：基础依赖与 extras 钉版一致、构建入口与
     门禁脚本齐备、版本单源全载体一致（tools/sync_version.py --check）。"""
@@ -462,8 +471,12 @@ def main() -> int:
                     "README_EN.md")
 
     sec = (root / "SECURITY.md").read_text(encoding="utf-8")
-    if CURRENT_SUPPORT_LINE not in sec:
-        problems.append(f"SECURITY.md 缺当前支持线 {CURRENT_SUPPORT_LINE}")
+    support_line = current_support_line(root)
+    if support_line not in sec:
+        problems.append(f"SECURITY.md 缺当前支持线 {support_line}")
+    sec_en = (root / "SECURITY_EN.md").read_text(encoding="utf-8")
+    if support_line not in sec_en:
+        problems.append(f"SECURITY_EN.md 缺当前支持线 {support_line}")
 
     check_dependency_matrix(root, problems)
     check_result_schema(root, problems)

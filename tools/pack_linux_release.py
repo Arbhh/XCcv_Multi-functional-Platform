@@ -18,6 +18,7 @@ Output: <out>/XCcv-Platform-src-<version>-linux-x86_64.tar.gz
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import io
 import os
@@ -37,9 +38,18 @@ SKIP_DIRS = {
     "test-results", ".git", "testdata", "traintest",
 }
 SKIP_SUFFIXES = (".pyc", ".pyo", ".pt", ".pth", ".onnx", ".engine",
-                 ".ovir", ".xva", ".xcs")
+                 ".ovir", ".xva", ".xcs", ".log", ".env", ".bak", ".orig",
+                 ".tmp", ".swp", ".swo", ".pem", ".key")
 WEIGHTS_KEEP = {"download_weights.py", "ensure_weight.py",
                 "ensure_family_weights.py", "__init__.py"}
+
+
+def _is_junk_name(name: str) -> bool:
+    low = name.lower()
+    return (name.startswith(".") or name.endswith("~")
+            or low.endswith((".log", ".env", ".bak", ".orig", ".tmp",
+                             ".swp", ".swo", ".pem", ".key"))
+            or low.startswith(".env"))
 
 
 def repo_version(root: Path) -> str:
@@ -88,8 +98,11 @@ def iter_source_files(root: Path) -> list[Path]:
 
     def walk_dir(base: Path) -> None:
         for dp, dn, fn in os.walk(base):
-            dn[:] = [d for d in dn if d not in SKIP_DIRS]
+            dn[:] = [d for d in dn if d not in SKIP_DIRS
+                     and not d.startswith(".")]
             for f in sorted(fn):
+                if _is_junk_name(f):
+                    continue
                 p = Path(dp) / f
                 rel = p.relative_to(root).as_posix()
                 in_weights = "/xccv/engine/weights/" in "/" + rel
@@ -144,7 +157,11 @@ def build(root: Path, shells_dir: Path, out_dir: Path) -> Path:
     files = iter_source_files(root)
     bins = shell_binaries(shells_dir)
     count = 0
-    with tarfile.open(archive, "w:gz", format=tarfile.PAX_FORMAT) as tar:
+    # gzip 头 mtime=0：同输入产物字节可复现（旧实现写入当前时间）
+    with open(archive, "wb") as raw, \
+            gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as gz, \
+            tarfile.open(fileobj=gz, mode="w",
+                         format=tarfile.PAX_FORMAT) as tar:
         for p in files:
             rel = p.relative_to(root).as_posix()
             data = p.read_bytes()
@@ -185,12 +202,18 @@ def verify(archive: Path) -> int:
     for req in ("install.sh", "run_main.sh", "scripts/xccv.desktop",
                 "xccv/service/install_service.sh",
                 "xccv/service/xccv-inference.service",
-                "xccv/webapp/dist/index.html"):
+                "LICENSE", "README.md", "requirements.txt", "constraints.txt",
+                "pyproject.toml", "install.bat"):
         arc = f"{TOP}/{req}"
-        if req == "xccv/webapp/dist/index.html":
-            continue  # dist is built on the packaging host, not in the source tree
         if arc not in names:
             problems.append(f"missing required file: {req}")
+    for n in names:
+        base = n.rsplit("/", 1)[-1]
+        low = base.lower()
+        if (low.startswith(".env") or base.endswith("~")
+                or low.endswith((".log", ".bak", ".orig", ".tmp", ".swp",
+                                 ".swo", ".pem", ".key"))):
+            problems.append(f"junk file leaked: {n}")
     if problems:
         print("verify FAIL:")
         for p in problems:
