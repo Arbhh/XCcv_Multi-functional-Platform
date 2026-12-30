@@ -310,8 +310,8 @@ export class MockState {
     switch (cmd as CommandName) {
       case 'system.bootstrap':
         return {
-          lang: this.lang, theme: this.theme, version: '0.8.11-mock', host: 'dev' as const,
-          app_root: 'E:/demo', engine_python: 'E:/demo/venv-engine/Scripts/python.exe',
+          lang: this.lang, theme: this.theme, version: '0.9.0-mock', host: 'dev' as const,
+          app_root: 'E:/demo', engine_python: 'E:/demo/venv/Scripts/python.exe',
           engine_ready: true, platform: 'win32', commands: [...COMMAND_NAMES],
         }
       case 'system.set_lang': {
@@ -859,7 +859,7 @@ export class MockState {
           form: path.endsWith('.engine') ? 'trt' : path.endsWith('.ovir') ? 'ov' : path.endsWith('.onnx') ? 'onnx' : 'pt',
           build_cc: path.endsWith('.engine') ? [7, 5] : null,
           flow: { path: '', base: '', mismatch: [] },
-          engine_env: 'venv-engine · torch 2.7.1+cu128 · CUDA（Mock GPU）',
+          engine_env: 'venv · torch 2.7.1+cu128 · CUDA（Mock GPU）',
           load_ms: 880,
         }
         this.model = info

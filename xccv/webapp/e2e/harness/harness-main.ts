@@ -1,18 +1,18 @@
 /**
  * grid harness 入口（E2E 专用）：直接渲染对比视图命名导出组件
  * （DataGridPanel / CompareView，训练域尚未挂载这两个面板）。
- * 独立模块文件：harness.html 外链本模块，不经 vite html-proxy。
+ * 独立模块文件：grid.html 外链本模块，不经 vite html-proxy。
  * 模式与参数走 hash（如 #view=compare&project=Demo&runs=a,b），query 会让
  * html-proxy 注册与实际模块请求不一致（vite 7 已知问题）。
  */
 import React from 'react'
 import { createRoot } from 'react-dom/client'
-import '../../i18n/index.ts'
-import '../../styles/tokens.css'
-import '../../App.css'
-import './grid.css'
-import { DataGridPanel } from './DataGridPanel'
-import { CompareView } from './CompareView'
+import '../../src/i18n/index.ts'
+import '../../src/styles/tokens.css'
+import '../../src/App.css'
+import '../../src/pages/grid/grid.css'
+import { DataGridPanel } from '../../src/pages/grid/DataGridPanel'
+import { CompareView } from '../../src/pages/grid/CompareView'
 
 const q = new URLSearchParams(window.location.hash.replace(/^#/, ''))
 const compare = q.get('view') === 'compare'

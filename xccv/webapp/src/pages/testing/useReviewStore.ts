@@ -90,7 +90,7 @@ export function fixedThresholds(state: DimState, currentDim: string): DimThresho
   return out
 }
 
-const seq = { groups: 0, sweep: 0, metrics: 0, run: 0 }
+const seq = { groups: 0, sweep: 0, metrics: 0, run: 0, project: 0 }
 
 export const useReviewStore = create<ReviewState>()((set, get) => ({
   projects: [],
@@ -127,6 +127,7 @@ export const useReviewStore = create<ReviewState>()((set, get) => ({
     seq.sweep += 1
     seq.metrics += 1
     seq.run += 1
+    const ticket = ++seq.project
     set({
       project: name, detail: null, run: '', dataset: '',
       summary: null, dimState: {}, currentDim: 'score', scope: 'evaluated',
@@ -138,6 +139,7 @@ export const useReviewStore = create<ReviewState>()((set, get) => ({
     if (!name) return
     try {
       const detail = await projectApi.get(name)
+      if (ticket !== seq.project) return   // 乱序响应：快速切项目时旧详情不覆盖（旧缺陷无守卫）
       const latest = detail.runs.find((r) => r.has_best) ?? detail.runs[0]
       set({
         detail,

@@ -123,7 +123,7 @@ export default function WorkbenchPage() {
     if (!chain.length) { void message.info(t('chainNeedOps')); return }
     if (!imagePath.trim()) { void message.info(t('needImage')); return }
     setRunning(true)
-    appendLog(`—— ${t('chainTitle').split(p('openParen'))[0]}${p('colon')}${chain.length} ——`)
+    appendLog(`—— ${t('chainTitleShort')}${p('colon')}${chain.length} ——`)
     try {
       // 每步参数取 schema 默认值（Web 版链参数暂按默认口径；TODO 单步参数编辑）
       const steps = chain.map((name) => ({ op: name }))

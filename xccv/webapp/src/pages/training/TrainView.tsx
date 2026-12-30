@@ -89,6 +89,7 @@ export default function TrainView() {
   const stopping = useTrainingStore((s) => s.stopping)
   const runDir = useTrainingStore((s) => s.runDir)
   const startAt = useTrainingStore((s) => s.startAt)
+  const selectedProject = useTrainingStore((s) => s.selected ?? '')
   const epochs = useTrainingStore((s) => s.epochs)
   const lastStatus = useTrainingStore((s) => s.lastStatus)
   const batchLine = useTrainingStore((s) => s.batchLine)
@@ -262,7 +263,8 @@ export default function TrainView() {
     return () => clearInterval(timer)
   }, [isLiveSelected])
 
-  const liveStartTs = isLiveSelected ? Date.parse(startAt) : Number.NaN
+  const liveStartTs = isLiveSelected ? startAt : Number.NaN
+  const startText = startAt ? new Date(startAt).toLocaleString() : '—'
   const liveDuration = Number.isFinite(liveStartTs) ? Math.max(0, (nowTs - liveStartTs) / 1000) : null
 
   const final = hist?.final ?? {}
@@ -373,7 +375,7 @@ export default function TrainView() {
     ? [{
         name: t('train.running'), run_dir: runDir, status: 'running',
         status_text: t('train.statusRunning'),
-        start_time: startAt, end_time: '', duration_sec: null,
+        start_time: startAt ? startText : '', end_time: '', duration_sec: null,
         epochs_done: epochs.length, epochs_planned: planned,
         progress: percent, model_name: String(params.model_name ?? ''), has_best: false,
       },
@@ -436,7 +438,7 @@ export default function TrainView() {
         <fieldset className="qt-group">
           <legend>{t('g.progress')}</legend>
           <div className="progress-meta">
-            <span>{t('run.start')}: <b>{isLiveSelected ? startAt : selectedRec?.start_time || '—'}</b></span>
+            <span>{t('run.start')}: <b>{isLiveSelected ? startText : selectedRec?.start_time || '—'}</b></span>
             <span>{t('run.end')}: <b>{isLiveSelected ? '—' : selectedRec?.end_time || '—'}</b></span>
             <span>{t('run.duration')}: <b>{isLiveSelected
               ? (liveDuration !== null ? fmtDuration(liveDuration, t) : '—')
@@ -547,7 +549,7 @@ export default function TrainView() {
 
       <Modal open={compareOpen} forceRender footer={null} width={1200}
         title={t('run.compare')} onCancel={() => setCompareOpen(false)}>
-        <CompareView project={useTrainingStore.getState().selected ?? ''} runDirs={compareSel} />
+        <CompareView project={selectedProject} runDirs={compareSel} />
       </Modal>
     </div>
   )

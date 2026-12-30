@@ -79,11 +79,18 @@ function ToolForm({ tool }: { tool: ToolKey }) {
   const { message } = AntdApp.useApp()
   const [args, setArgs] = useState<Record<string, unknown>>(() => defaultsOf(tool))
   const [rows, setRows] = useState<Record<string, unknown>[]>([])
+  const [previewedArgs, setPreviewedArgs] = useState<Record<string, unknown> | null>(null)
   const [hint, setHint] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
 
-  const setArg = (key: string, value: unknown) => setArgs((prev) => ({ ...prev, [key]: value }))
+  const setArg = (key: string, value: unknown) => {
+    setArgs((prev) => ({ ...prev, [key]: value }))
+    // 参数变化使预览失效：确认弹窗必须基于当前参数的新预览（旧缺陷：
+    // 确认弹窗显示过期预览的条数，执行却按改动后的参数跑）
+    setPreviewedArgs(null)
+    setRows([])
+  }
 
   const browse = async (field: FieldDef) => {
     try {
@@ -102,6 +109,7 @@ function ToolForm({ tool }: { tool: ToolKey }) {
       const action = tool === 'video_frames' ? 'estimate' : 'preview'
       const r: DataOpResult = await toolsApi.dataop(tool, action, args)
       setRows(r.rows ?? [])
+      setPreviewedArgs({ ...args })   // 冻结本次预览所依据的参数
       const n = r.count ?? r.rows?.length ?? 0
       setHint(r.ok ? t('toolbox.previewCount', { n }) : r.message)
       void message[r.ok ? 'success' : 'error'](r.message)
@@ -115,10 +123,13 @@ function ToolForm({ tool }: { tool: ToolKey }) {
   const execute = async () => {
     setBusy(true)
     try {
-      const r: DataOpResult = await toolsApi.dataop(tool, 'execute', { ...args, confirm: true })
+      // 执行参数 = 预览时冻结的参数（确认内容与实际执行严格一致）
+      const runArgs = previewedArgs ?? args
+      const r: DataOpResult = await toolsApi.dataop(tool, 'execute', { ...runArgs, confirm: true })
       const n = r.count ?? (typeof r.result?.count === 'number' ? r.result.count : 0)
       setHint(r.ok ? t('toolbox.resultCount', { n }) : r.message)
       setRows([])
+      setPreviewedArgs(null)
       void message[r.ok ? 'success' : 'error'](r.message)
       if (r.ok) setConfirmOpen(false)
     } catch (e) {

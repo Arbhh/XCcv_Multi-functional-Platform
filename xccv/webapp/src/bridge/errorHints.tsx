@@ -14,7 +14,7 @@ function partsOf(err: unknown): { code: string; text: string } {
 
 // 消息片段 → 归一 code（与 xccv/error_hints.py _PATTERNS 同源；顺序即优先级）。
 const PATTERNS: [RegExp, string][] = [
-  [/out of memory|显存|CUDA|VRAM/i, 'gpu_oom'],
+  [/out of memory|显存|VRAM/i, 'gpu_oom'],
   [/API Key/i, 'error_401'],
   [/队列已满|queue is full/i, 'error_429'],
   [/端口|port \d+ is already in use/i, 'port_conflict'],

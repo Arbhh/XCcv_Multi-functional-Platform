@@ -1,4 +1,5 @@
 import { CaretDownFilled, CaretRightFilled } from '@ant-design/icons'
+import { useTranslation } from 'react-i18next'
 
 export interface FileTreeNode {
   key: string
@@ -35,10 +36,11 @@ export default function FileTree({ nodes, current, expanded, onToggle, onSelect 
   onToggle: (key: string) => void
   onSelect: (key: string) => void
 }) {
+  const { t } = useTranslation('testing')
   const rows: Row[] = []
   flatten(nodes, expanded, 0, rows)
   return (
-    <div role="tree" aria-label="images">
+    <div role="tree" aria-label={t('fileTree.aria')}>
       {rows.map(({ node, depth }) => (
         <div
           key={node.key}
@@ -55,7 +57,7 @@ export default function FileTree({ nodes, current, expanded, onToggle, onSelect 
             <button
               type="button"
               className="ft-arrow"
-              aria-label={expanded.has(node.key) ? 'collapse' : 'expand'}
+              aria-label={expanded.has(node.key) ? t('fileTree.collapse') : t('fileTree.expand')}
               onClick={() => onToggle(node.key)}
             >
               {expanded.has(node.key) ? <CaretDownFilled /> : <CaretRightFilled />}

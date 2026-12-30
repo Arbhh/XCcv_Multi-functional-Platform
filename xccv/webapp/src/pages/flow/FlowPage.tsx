@@ -1,9 +1,10 @@
 import { showBridgeError } from '../../bridge/errorHints'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { App as AntdApp, Alert, Button, Input, Progress, Select, Tag } from 'antd'
 import { useTranslation } from 'react-i18next'
 import { flowApi, systemApi } from '../../bridge/api'
 import { p } from '../../lib/punct'
+import { joinPath } from '../../lib/format'
 import { useBridgeEvent } from '../../bridge/react'
 import type { FlowFileInfo, FlowPreview } from '../../bridge/contracts'
 import SegTabs from '../../app/SegTabs'
@@ -74,12 +75,19 @@ export default function FlowPage() {
   const [problems, setProblems] = useState<string[] | null>(null)
   const [batch, setBatch] = useState({ running: false, done: 0, total: 0 })
 
+  // 乱序响应守卫：快速切目录/搜索时迟到的旧列表不覆盖新状态（旧缺陷无守卫）
+  const listSeq = useRef(0)
+  const flowsSeq = useRef(0)
+
   const loadImageList = (root: string, query: string) => {
     if (!root) { setImages([]); return }
+    const ticket = ++listSeq.current
     flowApi.listImages(root, query || undefined).then((r) => {
+      if (ticket !== listSeq.current) return
       setImages(r.files)
       setTruncated(r.truncated)
     }).catch((e) => {
+      if (ticket !== listSeq.current) return
       setImages([])
       showBridgeError(e)
     })
@@ -87,11 +95,16 @@ export default function FlowPage() {
 
   const refreshFlows = (dir: string) => {
     if (!dir) { setFlows([]); return }
+    const ticket = ++flowsSeq.current
     flowApi.listFlows(dir).then((r) => {
+      if (ticket !== flowsSeq.current) return
       setFlows(r.flows)
       setFlowPath((cur) => r.flows.some((f) => f.path === cur)
         ? cur : (r.flows[0]?.path ?? ''))
-    }).catch((e) => showBridgeError(e))
+    }).catch((e) => {
+      if (ticket !== flowsSeq.current) return
+      showBridgeError(e)
+    })
   }
 
   // 挂载：恢复批量在途状态（切页回来进度条不断档）
@@ -99,26 +112,30 @@ export default function FlowPage() {
     flowApi.batchState().then((s) => {
       if (s.running) setBatch({ running: true, done: s.done, total: s.total })
     }).catch(() => undefined)
-     
+
   }, [])
 
   // 搜索防抖（QFileSystemWatcher 300ms 防抖同口径）
   useEffect(() => {
     const timer = window.setTimeout(() => loadImageList(dataRoot, search), SEARCH_DEBOUNCE_MS)
     return () => window.clearTimeout(timer)
-     
+
   }, [dataRoot, search])
 
-  // 点选图片 → 原图预览（长边 1600）
+  // 点选图片 → 原图预览（长边 1600）；快速切图时旧图迟到的预览不覆盖新图
   useEffect(() => {
     if (!selectedImage || !dataRoot) { setOriginalUrl(null); return }
-    flowApi.imageData(`${dataRoot}\\${selectedImage.replace(/\//g, '\\')}`)
-      .then((r) => setOriginalUrl(r.data_url))
+    let alive = true
+    flowApi.imageData(joinPath(dataRoot, selectedImage))
+      .then((r) => {
+        if (alive) setOriginalUrl(r.data_url)
+      })
       .catch((e) => {
+        if (!alive) return
         setOriginalUrl(null)
         showBridgeError(e)
       })
-     
+    return () => { alive = false }
   }, [selectedImage, dataRoot])
 
   // 批量事件（进度 / 完成 / 失败）
@@ -203,7 +220,7 @@ export default function FlowPage() {
       // 已选图传图覆盖读图节点；未选图传空串（后端视为未提供，
       // 直接用流程自带 image_loader 的 path 运行，对齐画布编辑器）
       const img = selectedImage
-        ? `${dataRoot}\\${selectedImage.replace(/\//g, '\\')}` : ''
+        ? joinPath(dataRoot, selectedImage) : ''
       const r = await flowApi.run(fp, img)
       setVisual(r.preview)
       const failed = Object.keys(r.summary.errors ?? {}).length

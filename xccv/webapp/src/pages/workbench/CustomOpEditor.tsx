@@ -23,6 +23,9 @@ export function CustomOpEditor({ definition, onSaved, onCancel }: {
   const { message } = AntdApp.useApp()
   const [def, setDef] = useState<CustomOpDef>(definition)
   const [saving, setSaving] = useState(false)
+  const [compositeText, setCompositeText] = useState(() =>
+    JSON.stringify(definition.composite ?? {}, null, 1))
+  const [compositeInvalid, setCompositeInvalid] = useState(false)
 
   const patch = (p: Partial<CustomOpDef>) => setDef((d) => ({ ...d, ...p }))
   const patchParam = (key: string, p: Partial<FlowParamSpec>) =>
@@ -41,6 +44,10 @@ export function CustomOpEditor({ definition, onSaved, onCancel }: {
       return { ...d, [side]: list }
     })
   const save = async () => {
+    if (def.kind === 'composite' && compositeInvalid) {
+      void message.error(`${t('opSaveFail')}${p('colon')}invalid JSON`)
+      return
+    }
     setSaving(true)
     try {
       const r = await flowApi.customSave(def)
@@ -194,12 +201,16 @@ export function CustomOpEditor({ definition, onSaved, onCancel }: {
       <Input.TextArea
         data-testid="coe-composite"
         rows={14}
-        value={JSON.stringify(def.composite ?? {}, null, 1)}
+        value={compositeText}
         onChange={(e) => {
+          setCompositeText(e.target.value)
           try {
             patch({ composite: JSON.parse(e.target.value) as Record<string, unknown> })
+            setCompositeInvalid(false)
           } catch {
-            // 编辑中途非法 JSON 不落盘；保存时由桥层校验给出真实错误
+            // 编辑中途非法 JSON 保留输入原文不落盘（不回滚未完成编辑）；
+            // 保存时拒绝对非法 JSON 提交，由桥层做最终校验
+            setCompositeInvalid(true)
           }
         }}
       />

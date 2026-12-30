@@ -16,15 +16,46 @@ export interface DataGridPanelProps {
   title?: string
 }
 
+// 缩略图并发上限：旧实现每张缩略图各自直发图片加载，千图网格挂载瞬间
+// 打满桥通道（桥侧逐请求排队，页面整体卡顿）；排队器限流加载。
+const MAX_THUMB_CONCURRENCY = 6
+const thumbQueue: Array<() => void> = []
+let thumbActive = 0
+
+function pumpThumbs(): void {
+  while (thumbActive < MAX_THUMB_CONCURRENCY && thumbQueue.length) {
+    const next = thumbQueue.shift()
+    if (next) next()
+  }
+}
+
+/** 入队一个缩略图加载任务；返回取消函数（未开始则跳过，已开始无效果）。 */
+function enqueueThumb(task: () => Promise<unknown>): () => void {
+  let cancelled = false
+  const start = () => {
+    if (cancelled) {
+      pumpThumbs()
+      return
+    }
+    thumbActive += 1
+    void task().catch(() => undefined).finally(() => {
+      thumbActive -= 1
+      pumpThumbs()
+    })
+  }
+  thumbQueue.push(start)
+  pumpThumbs()
+  return () => { cancelled = true }
+}
+
 function Thumb({ entry }: { entry: GridEntry }) {
   const [src, setSrc] = useState('')
   useEffect(() => {
-    let alive = true
     setSrc('')
-    void imageApi.load(entry.path, 120).then((r) => {
-      if (alive) setSrc(r.data_url)
-    }).catch(() => undefined)
-    return () => { alive = false }
+    const cancel = enqueueThumb(() => imageApi.load(entry.path, 120).then((r) => {
+      setSrc(r.data_url)
+    }))
+    return cancel
   }, [entry.path])
 
   const badge = entry.badge || (entry.is_ok ? '[OK]' : entry.n_ignore ? `⊘${entry.n_ignore}` : '')

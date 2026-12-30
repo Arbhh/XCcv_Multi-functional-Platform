@@ -63,11 +63,3 @@ export class BridgeCallError extends Error {
     this.code = code
   }
 }
-
-export function isBridgeError(value: unknown): value is BridgeError {
-  return (
-    typeof value === 'object' && value !== null &&
-    typeof (value as BridgeError).code === 'string' &&
-    typeof (value as BridgeError).message === 'string'
-  )
-}

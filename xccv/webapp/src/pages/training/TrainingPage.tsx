@@ -276,8 +276,9 @@ export function ProjectStandalone() {
   const detail = useTrainingStore((s) => s.detail)
   const message = useTrainingStore((s) => s.message)
   const openProject = useTrainingStore((s) => s.openProject)
-  const projectName = decodeURIComponent(
-    new URLSearchParams(window.location.search).get('project') ?? '')
+  // URLSearchParams.get 已做一次 URI 解码，不再二次 decodeURIComponent
+  // （旧缺陷双解码：项目名含 % 或 + 字符时解析错值）
+  const projectName = new URLSearchParams(window.location.search).get('project') ?? ''
   useTrainingEvents()
 
   useBridgeReadyEffect(() => {

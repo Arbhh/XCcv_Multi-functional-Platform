@@ -58,6 +58,7 @@
   "opCancel": "Cancel",
   "opSave": "Save (hot reload)",
   "chainTitle": "Operator Chain Test (auto-linked in join order)",
+  "chainTitleShort": "Operator Chain Test",
   "chainListHint": "After running the chain, click an operator in the chain to preview that step's result",
   "chainAdd": "Add selected operator",
   "chainRemove": "Remove selected",

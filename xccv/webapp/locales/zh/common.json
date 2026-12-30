@@ -79,7 +79,7 @@
       "resetGuideBtn": "重置",
       "resetGuideDone": "已重置：下次进入主界面将重新显示新手引导"
     },
-    "docsMissing": "未找到本地文档（docs/使用文档.md）。",
+    "docsMissing": "未找到本地文档（docs/使用手册.md）。",
     "about": {
       "title": "关于 XCcv",
       "line1": "零基础工业视觉平台：",

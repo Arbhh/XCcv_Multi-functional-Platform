@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      E2E 专用 harness（不进生产构建）：直接挂载数据网格 / 对比视图命名导出组件。
+      逻辑在 harness-main.ts：内联模块脚本会走 vite html-proxy（当前 dev 实例
+      不注册代理），外链模块文件可绕开该限制；页面由开发服务器按相对路径提供。
+    -->
+    <title>grid harness</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/e2e/harness/harness-main.ts"></script>
+  </body>
+</html>

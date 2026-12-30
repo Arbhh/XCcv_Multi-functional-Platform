@@ -71,6 +71,9 @@ export interface AnnotBatchRun {
 
 const HISTORY_LIMIT = 100
 
+// 目录列表请求序号：快速切换数据集时，迟到的旧目录响应按乱序丢弃
+let loadListSeq = 0
+
 function cloneShapes(shapes: AnnotShape[]): AnnotShape[] {
   return JSON.parse(JSON.stringify(shapes)) as AnnotShape[]
 }
@@ -202,8 +205,8 @@ interface AnnotateState {
 
   loadList: (root: string) => Promise<void>
   pickRoot: () => Promise<void>
-  requestOpen: (path: string) => Promise<void>
-  openFile: (path: string) => Promise<void>
+  requestOpen: (path: string) => Promise<boolean>
+  openFile: (path: string) => Promise<boolean>
   openNext: (copyShapes: boolean) => Promise<void>
   openPrev: (copyShapes: boolean) => Promise<void>
   saveCurrent: () => Promise<AnnotSaveOutcome>
@@ -305,8 +308,15 @@ export const useAnnotateStore = create<AnnotateState>((set, get) => ({
       s.showNotice(i18next.t('annotate:batch.noWeights'), 'error')
       return
     }
-    // 批量会为图片写 sidecar：先把当前图的未保存编辑落盘，避免互相覆盖
-    if (s.dirty && s.currentPath) await s.saveCurrent()
+    // 批量会为图片写 sidecar：先把当前图的未保存编辑落盘，避免互相覆盖；
+    // 保存失败即中止批量（旧缺陷忽略返回值，批量覆盖失败时未落盘的编辑）
+    if (s.dirty && s.currentPath) {
+      const saveRes = await s.saveCurrent()
+      if (!saveRes.ok) {
+        s.showNotice(i18next.t('annotate:batch.saveFailed', { err: saveRes.error }), 'error')
+        return
+      }
+    }
     try {
       const res = await annotateApi.batchStart({ folder: s.root, weights, skipExisting })
       set({ batchDialogOpen: false, batch: { jobId: res.job_id, done: 0, total: 0, name: '' } })
@@ -551,13 +561,19 @@ export const useAnnotateStore = create<AnnotateState>((set, get) => ({
   reorderShape: (from, to) => set((s) => {
     if (from === to || from < 0 || to < 0 || from >= s.shapes.length || to >= s.shapes.length) return {}
     const past = [...s.past, { shapes: cloneShapes(s.shapes), hidden: [...s.hidden] }]
-    const shapes = s.shapes.slice()
-    const [moved] = shapes.splice(from, 1)
-    shapes.splice(to, 0, moved)
+    const order = s.shapes.map((_, i) => i)
+    const [moved] = order.splice(from, 1)
+    order.splice(to, 0, moved)
+    const remap = new Map<number, number>()
+    order.forEach((oldIdx, newIdx) => remap.set(oldIdx, newIdx))
+    const shapes = order.map((oldIdx) => s.shapes[oldIdx])
+    const mapIdx = (i: number) => remap.get(i)
     return {
       past: past.length > HISTORY_LIMIT ? past.slice(past.length - HISTORY_LIMIT) : past,
       future: [],
       shapes,
+      hidden: s.hidden.map(mapIdx).filter((v): v is number => v !== undefined),
+      selected: s.selected.map(mapIdx).filter((v): v is number => v !== undefined),
       shapesVersion: s.shapesVersion + 1,
       dirty: true,
     }
@@ -613,15 +629,18 @@ export const useAnnotateStore = create<AnnotateState>((set, get) => ({
 
   loadList: async (root) => {
     if (!root) return
+    const seq = ++loadListSeq
     set({ loading: true, error: null })
     try {
       const res = await annotateApi.list(root)
+      if (seq !== loadListSeq) return   // 乱序响应：迟到的旧目录列表不再覆盖新目录（旧缺陷无守卫）
       set((s) => {
         const classes = mergeLabelLists(res.classes, s.classes)
         const active = s.activeLabel && classes.includes(s.activeLabel) ? s.activeLabel : null
         return { root, files: res.files, classes, activeLabel: active, loading: false }
       })
     } catch (err) {
+      if (seq !== loadListSeq) return
       set({ loading: false, error: String((err as Error)?.message ?? err) })
     }
   },
@@ -637,32 +656,32 @@ export const useAnnotateStore = create<AnnotateState>((set, get) => ({
 
   requestOpen: async (path) => {
     const s = get()
-    if (!s.root || path === s.currentPath) return
+    // 同路径但图片未加载成功（上次打开失败）允许重试；已加载/加载中才早退
+    if (!s.root || (path === s.currentPath && (s.image || s.loading))) return false
     if (s.dirty && s.currentPath) {
       if (s.autoSave) {
         const res = await get().saveCurrent()
         if (res.ok) {
-          await get().openFile(path)
-          return
+          return await get().openFile(path)
         }
         // 自动保存失败：交由用户决定（守卫弹窗）
         set({ guard: { path } })
-        return
+        return false
       }
       set({ guard: { path } })
-      return
+      return false
     }
-    await get().openFile(path)
+    return await get().openFile(path)
   },
 
   openFile: async (path) => {
     const { root } = get()
-    if (!root) return
+    if (!root) return false
     const seq = ++openSeq
     set({ currentPath: path, loading: true, error: null })
     try {
       const res = await annotateApi.open(root, path)
-      if (seq !== openSeq) return
+      if (seq !== openSeq) return false
       set((s) => {
         const classes = mergeLabelLists(res.classes, s.classes)
         const active = s.activeLabel && classes.includes(s.activeLabel) ? s.activeLabel : null
@@ -687,12 +706,14 @@ export const useAnnotateStore = create<AnnotateState>((set, get) => ({
         }
       })
       if (res.corrupt) get().showNotice(i18next.t('annotate:notice.corrupt'), 'error')
+      return true
     } catch (err) {
-      if (seq !== openSeq) return
+      if (seq !== openSeq) return false
       set({
         image: null, shapes: [], selected: [], loading: false,
         error: String((err as Error)?.message ?? err),
       })
+      return false
     }
   },
 
@@ -703,8 +724,8 @@ export const useAnnotateStore = create<AnnotateState>((set, get) => ({
     const target = idx >= 0 ? files[Math.min(files.length - 1, idx + 1)] : files[0]
     if (!target || target.path === currentPath) return
     const carried = copyShapes ? cloneShapes(get().shapes) : null
-    await get().requestOpen(target.path)
-    if (carried && get().currentPath === target.path) {
+    const ok = await get().requestOpen(target.path)
+    if (carried && ok && get().currentPath === target.path) {
       get().pushHistory()
       set((s) => ({
         shapes: carried,
@@ -721,8 +742,8 @@ export const useAnnotateStore = create<AnnotateState>((set, get) => ({
     const target = idx >= 0 ? files[Math.max(0, idx - 1)] : files[0]
     if (!target || target.path === currentPath) return
     const carried = copyShapes ? cloneShapes(get().shapes) : null
-    await get().requestOpen(target.path)
-    if (carried && get().currentPath === target.path) {
+    const ok = await get().requestOpen(target.path)
+    if (carried && ok && get().currentPath === target.path) {
       get().pushHistory()
       set((s) => ({
         shapes: carried,
@@ -733,7 +754,7 @@ export const useAnnotateStore = create<AnnotateState>((set, get) => ({
   },
 
   saveCurrent: async () => {
-    const { root, currentPath, image, shapes, classes, imageFlags, imageOtherData } = get()
+    const { root, currentPath, image, shapes, classes, imageFlags, imageOtherData, shapesVersion } = get()
     if (!root || !currentPath || !image) return { ok: false, error: '' }
     set({ saving: true })
     try {
@@ -741,7 +762,11 @@ export const useAnnotateStore = create<AnnotateState>((set, get) => ({
         imageFlags, imageOtherData)
       set((s) => ({
         saving: false,
-        dirty: false,
+        // 保存窗口内的新编辑/切图不得被标为已存（旧缺陷无条件 dirty:false，
+        // 保存期间的编辑在导航时丢失）
+        dirty: (s.shapesVersion !== shapesVersion || s.currentPath !== currentPath)
+          ? s.dirty
+          : false,
         savedAt: res.mtime || Date.now() / 1000,
         classes: mergeLabelLists(res.classes, s.classes),
         files: s.files.map((f) => (f.path === currentPath

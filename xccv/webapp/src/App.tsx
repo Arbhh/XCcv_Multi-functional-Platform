@@ -87,12 +87,14 @@ export default function App() {
   // 非本壳域时原地校正回本壳主域，主界面页在本壳不可达；
   // 浏览器开发态保留自由导航。
   const isMainShell = inShell && mainRoutes.includes(initialRoute ?? '')
-  const allowedRoutes = isMainShell ? mainRoutes : inShell ? [initialRoute ?? ''] : [...mainRoutes, 'testing', 'training', 'tools', 'annotate']
+  const allowedRoutes = useMemo(
+    () => isMainShell ? mainRoutes : inShell ? [initialRoute ?? ''] : [...mainRoutes, 'testing', 'training', 'tools', 'annotate'],
+    [isMainShell, inShell, initialRoute])
   const homeRoute = initialRoute ?? ''
   const routeForRender = inShell && !allowedRoutes.includes(route) ? homeRoute : route
   useEffect(() => {
     if (inShell && !allowedRoutes.includes(route)) navigate(homeRoute, true)
-  }, [inShell, route, homeRoute])
+  }, [inShell, route, homeRoute, allowedRoutes])
 
   // 主窗页（主界面壳）：AI 平台分发页 + 三页内嵌；浏览器开发态同构
   const isMainPage = mainRoutes.includes(routeForRender) && !standaloneDeployView
@@ -139,9 +141,16 @@ export default function App() {
 
   // 桌面壳：单实例二次启动/启动参数转发、窗口间消息、子窗关闭通知
   useEffect(() => {
+    let active = true
     let off: (() => void) | null = null
-    void installShellEvents((r) => navigate(r)).then((fn) => { off = fn }).catch(() => undefined)
-    return () => off?.()
+    void installShellEvents((r) => navigate(r)).then((fn) => {
+      if (active) off = fn
+      else fn()
+    }).catch(() => undefined)
+    return () => {
+      active = false
+      off?.()
+    }
   }, [])
 
   // 桌面壳：窗口标题随界面语言与视图同步（壳创建窗口时按偏好给初值）
@@ -315,13 +324,14 @@ function MainShell({ route, go, browser, prefs, onLang, onTheme }: {
   }
 
   const openDocs = () => {
-    // 按界面语言优先打开对应版本（对齐 Qt _open_docs 的顺序回退）
+    // 按界面语言优先打开对应版本，缺失时回退另一语言
     void systemApi.bootstrap().then(async (b) => {
       const names = prefs.lang === 'en'
-        ? ['使用文档_EN.md', '使用文档.md']
-        : ['使用文档.md', '使用文档_EN.md']
+        ? ['使用手册_EN.md', '使用手册.md']
+        : ['使用手册.md', '使用手册_EN.md']
       for (const name of names) {
-        const p = `${b.app_root}\\docs\\${name}`
+        const root = b.app_root.replace(/[\\/]+$/, '')
+        const p = `${root}/docs/${name}`
         const r = await systemApi.openPath(p)
         if (r.opened) return
       }
