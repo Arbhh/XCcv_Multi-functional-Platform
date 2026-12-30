@@ -6,12 +6,6 @@ Notable changes to the XCcv Multi-functional Platform. The format follows
 
 Chinese changelog: [CHANGELOG.md](CHANGELOG.md)
 
-## [0.9.1] - 2026-12-30
-
-### Fixed
-
-- **`xccv-engine` CLI version output**: `xccv-engine version` / `--version` showed `0.0.0` (it still looked up the legacy `xccv-engine` distribution name, while the single distribution is named `xccv` and the engine version is single-sourced from the main package); it now reads the in-package single-source version, matching `xccv` (`0.9.1`), with a version-parity assertion lock added.
-
 ## [0.9.0] - 2026-12-29
 
 > Theme: native Linux support + packaging modernization (single pip/wheel distribution) + a full-repo hardening pass from an external review.
@@ -61,6 +55,7 @@ Chinese changelog: [CHANGELOG.md](CHANGELOG.md)
   - **Service / bridge**: the service WebSocket validates Origin, first-frame shape and a connection cap; model loading has a concurrency gate (parallel requests no longer bypass capacity); data tools require an explicit confirm flag (omitting it no longer deletes/moves data); image/annotation open paths gained pixel and size guards; defect synthesis enumerates directories without glob (tighter whitelist boundary), encodes response filenames per RFC 5987, and returns 400 on raw-pixel length mismatch; flow-session path comparison follows platform case semantics;
   - **Error guidance**: CUDA-related errors match specific symptoms first, so not every CUDA message suggests "reduce batch_size".
 - **Closeout cleanup**: shipped comments normalized to the "requirement / implementation / usage" style with internal development numbering removed; the retired dataset-stats compatibility shim deleted (single implementation in the engine package); stale retired-directory whitelist entries and tool references cleaned.
+- **`xccv-engine` CLI version output**: `xccv-engine version` / `--version` showed `0.0.0` (it still looked up the legacy `xccv-engine` distribution name, while the single distribution is named `xccv` and the engine version is single-sourced from the main package); it now reads the in-package single-source version, matching `xccv`, with a version-parity assertion lock added.
 
 ### Removed
 
