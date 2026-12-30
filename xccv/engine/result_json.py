@@ -170,11 +170,23 @@ def build_result_json(*, task, source: dict, model: dict | None = None,
             if det_scores:
                 payload["image_score"] = _round(max(det_scores))
     if score_semantics:
-        # 追加契约键：分数语义元数据（schema 只增不改）
+        # 追加契约键：分数语义元数据（schema 只增不改）；range 下界保持
+        # 数值（旧口径 [0.0, None]），非数值项规范为 0.0 / None，避免
+        # 对外 JSON 出现 [null, null] 破坏数值消费方。
+        raw_range = score_semantics.get("range") or [0.0, 1.0]
+        try:
+            lo, hi = list(raw_range)[:2]
+        except (TypeError, ValueError):
+            lo, hi = 0.0, 1.0
+        if isinstance(lo, bool) or not isinstance(lo, (int, float)):
+            lo = 0.0
+        if hi is not None and (isinstance(hi, bool)
+                               or not isinstance(hi, (int, float))):
+            hi = None
         payload["score_semantics"] = {
             "key": str(score_semantics.get("key") or "conf"),
             "name": str(score_semantics.get("name") or "置信度"),
-            "range": list(score_semantics.get("range") or [0.0, 1.0]),
+            "range": [lo, hi],
             "higher": str(score_semantics.get("higher") or ""),
         }
     return _sanitize_json(payload)

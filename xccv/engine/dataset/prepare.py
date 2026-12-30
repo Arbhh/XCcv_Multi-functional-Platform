@@ -11,7 +11,6 @@
 
 import hashlib
 import logging
-import os
 import random
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -47,24 +46,9 @@ _REPARSE_POINT = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT（Windows）
 
 def _iter_dataset_files(root: Path):
     """深度优先枚举数据集文件；连接点/符号链接目录不跟随（防环）。"""
-    stack = [root]
-    while stack:
-        try:
-            entries = list(os.scandir(stack.pop()))
-        except OSError:
-            continue
-        for e in entries:
-            try:
-                if e.is_dir(follow_symlinks=False):
-                    st = e.stat(follow_symlinks=False)
-                    if getattr(st, "st_file_attributes", 0) & _REPARSE_POINT \
-                            or e.is_symlink():
-                        continue
-                    stack.append(Path(e.path))
-                elif e.is_file() and not e.name.startswith("."):
-                    yield Path(e.path)
-            except OSError:
-                continue
+    from ..io_utils import iter_files
+
+    yield from iter_files(root, skip_hidden_files=True, skip_hidden_dirs=False)
 
 
 def dataset_fingerprint(dataset_dir: Path) -> str:

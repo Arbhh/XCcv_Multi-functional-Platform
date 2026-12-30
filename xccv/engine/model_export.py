@@ -148,12 +148,22 @@ def _ensure_trt_dll_search_path() -> None:
                 continue
             os.environ["LD_LIBRARY_PATH"] = (
                 f"{d}{os.pathsep}{os.environ.get('LD_LIBRARY_PATH', '')}")
+            # 运行期改 LD_LIBRARY_PATH 对当前进程 dlopen 无效，须显式预载；
+            # 先 nvinfer 再 plugin / onnxparser（后者依赖前者符号）
+            loaded_ok = False
             try:
                 import ctypes
 
-                ctypes.CDLL(str(libs[0]), mode=ctypes.RTLD_GLOBAL)
+                for pattern in ("libnvinfer.so*", "libnvinfer_plugin.so*",
+                                "libnvonnxparser.so*"):
+                    for lib in sorted(d.glob(pattern))[:1]:
+                        ctypes.CDLL(str(lib), mode=ctypes.RTLD_GLOBAL)
+                        if pattern == "libnvinfer.so*":
+                            loaded_ok = True
             except OSError:
                 log.debug("TensorRT 运行库预加载失败: %s", libs[0])
+                continue
+            if not loaded_ok:
                 continue
             log.info("TensorRT 运行库目录: %s", d)
             break

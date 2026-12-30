@@ -112,8 +112,8 @@ def export_frames(plan: FramePlan) -> FrameResult:
     last_hash = None
     idx = -1
     emitted = 0
-    while True:
-        try:
+    try:
+        while True:
             ok, frame = cap.read()
             if not ok:
                 break
@@ -140,6 +140,6 @@ def export_frames(plan: FramePlan) -> FrameResult:
                 plan.progress(idx + 1, max(total, 1), name)
             if plan.max_frames > 0 and emitted >= plan.max_frames:
                 break
-        finally:
-            cap.release()
+    finally:
+        cap.release()
     return result

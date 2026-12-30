@@ -380,9 +380,14 @@ class Executor:
                      op_type: str = "") -> dict:
         """节点调用入口：先解包单元素集合，多张集合再逐张映射（并行输入语义）。
 
-        自定义算子（custom/ 前缀）走截止兜底执行。
+        自定义算子（custom/ 前缀）同样遵守并行输入映射（逐张调用并各自
+        走截止兜底）；单张调用直接走截止兜底。
         """
         if op_type.startswith("custom/"):
+            inputs = self._scalarize_singletons(inputs)
+            bundles = self._bundles(inputs)
+            if bundles:
+                return self._map_over(cls, inputs, params, bundles, guarded=True)
             return self._invoke_custom_op_guarded(cls, inputs, params)
         if not getattr(cls, "HANDLES_LIST", False):
             inputs = self._scalarize_singletons(inputs)
@@ -396,7 +401,8 @@ class Executor:
 
         脚本在宿主进程内运行（非子进程沙箱），线程不可强杀——超时后本
         节点按失败收尾、同会话后续自定义算子拒绝执行（防游离线程叠加），
-        流程与服务主链路不再被死循环脚本拖死。
+        流程与服务主链路不再被死循环脚本拖死。游离标记写共享键表，复合
+        算子子上下文同样生效；超时后清空输入引用，避免游离线程继续持有大图。
         """
         ctx = self.ctx
         if getattr(ctx, "custom_op_runaway", False):
@@ -404,10 +410,11 @@ class Executor:
                 "本会话已有超时游离的自定义算子，后续自定义算子不再执行"
                 "（请修正脚本后新建会话重跑）")
         box: dict = {}
+        holder = {"inputs": inputs}
 
         def _work() -> None:
             try:
-                box["out"] = cls().run(inputs, params, ctx)
+                box["out"] = cls().run(holder["inputs"], params, ctx)
             except BaseException as e:  # noqa: BLE001 — 异常对象原样转交主线程判定
                 box["err"] = e
 
@@ -415,8 +422,9 @@ class Executor:
         th.start()
         th.join(_CUSTOM_OP_TIMEOUT_SEC)
         if th.is_alive():
+            holder["inputs"] = None
             try:
-                ctx.custom_op_runaway = True   # 动态标记：RunContext 无 __slots__
+                ctx.custom_op_runaway = True
             except Exception:
                 log.debug("会话游离标记失败（不影响超时收尾）", exc_info=True)
             raise RuntimeError(
@@ -426,7 +434,8 @@ class Executor:
             raise box["err"]
         return box.get("out")  # type: ignore[return-value]
 
-    def _map_over(self, cls, inputs: dict, params: dict, bundles: dict) -> dict:
+    def _map_over(self, cls, inputs: dict, params: dict, bundles: dict,
+                  *, guarded: bool = False) -> dict:
         """逐张映射：标量输入广播、集合输入按 k 取第 k 张，输出重新集合。
 
         - 图像输出 → ImageList（每张的 meta 继承输入项 meta——roi_rect/
@@ -449,7 +458,10 @@ class Executor:
             sub = {name: self._unwrap_at(v, k) if isinstance(v, (ImageList, ResultList))
                    else v for name, v in inputs.items()}
             try:
-                out = cls().run(sub, params, self.ctx)
+                if guarded:
+                    out = self._invoke_custom_op_guarded(cls, sub, params)
+                else:
+                    out = cls().run(sub, params, self.ctx)
             except Exception as e:  # noqa: BLE001  上下文并入消息，由上层统一转译
                 raise ValueError(f"第 {k} 张执行失败：{e}") from None
             for name, v in out.items():

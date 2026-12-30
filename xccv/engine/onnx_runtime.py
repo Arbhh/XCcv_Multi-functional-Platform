@@ -513,8 +513,10 @@ class OnnxDetectionModel:
         raw = np.asarray(outs[0], dtype=np.float32)
         out_cfg = self.spec.output
         fmt = out_cfg["format"]
-        thr = float(conf) if conf and conf > 0 else float(out_cfg["conf_threshold"])
-        nms_iou = float(iou) if iou and iou > 0 else float(out_cfg["iou_threshold"])
+        thr = (float(out_cfg["conf_threshold"]) if conf is None
+               else float(conf))
+        nms_iou = (float(out_cfg["iou_threshold"]) if iou is None
+                   else float(iou))
         boxes, scores, labels = self._decode(raw, fmt, out_cfg["scores"])
         valid = (scores >= thr) & (labels >= 0) & (labels < self.num_classes)
         boxes, scores, labels = boxes[valid], scores[valid], labels[valid]

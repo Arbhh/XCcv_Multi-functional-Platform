@@ -183,8 +183,19 @@ def unpack_to_dir(path, max_total_bytes: int | None = None,
     传入 notices 列表时回填内嵌 pickle 模型的导入提示（不改变返回值）。
     """
     flow, models = load_xvap(path, max_total_bytes)
-    # 按包名分子目录存放模型：多个流程包共用同一父目录时互不覆盖同名模型
-    out_dir = Path(path).parent / "流程模型" / Path(path).stem
+    # 按包名分子目录存放模型：多个流程包共用同一父目录时互不覆盖同名模型。
+    # 包名净化：Path("..xvap").stem == "." / Path("...xvap").stem == ".."
+    # 会把 out_dir 解析到包的父目录（解包写穿）；拒绝 . / .. / 分隔符。
+    import re as _re
+
+    stem = Path(path).stem
+    stem = _re.sub(r"[^0-9A-Za-z_.\-\u4e00-\u9fff]", "_", stem)
+    if not stem or stem in (".", "..") or not stem.strip("."):
+        stem = "flow"
+    base_dir = (Path(path).parent / "流程模型").resolve()
+    out_dir = (base_dir / stem).resolve()
+    if out_dir.parent != base_dir:
+        raise ValueError(f".xvap 文件名非法（解包目标越界）：{Path(path).name!r}")
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, data in models.items():
         (out_dir / PureWindowsPath(name).name).write_bytes(data)
@@ -200,4 +211,12 @@ def unpack_to_dir(path, max_total_bytes: int | None = None,
         if notices is not None:
             notices.extend(notice)
     return flow, out_dir
+
+
+def unpack_to_dir_with_notices(path, max_total_bytes: int | None = None
+                               ) -> tuple[dict, "Path", list[str]]:
+    """解包 .xvap 并强制返回内嵌模型提示（服务端/流程页等调用方统一出口）。"""
+    notices: list[str] = []
+    flow, out_dir = unpack_to_dir(path, max_total_bytes, notices=notices)
+    return flow, out_dir, notices
 
