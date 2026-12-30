@@ -39,10 +39,11 @@ def load_ledger(dst_dir: Path) -> dict:
 
 
 def save_ledger(dst_dir: Path, ledger: dict) -> None:
-    """写台账（直写目标文件）。"""
-    p = ledger_path(dst_dir)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(ledger, ensure_ascii=False, indent=2), encoding="utf-8")
+    """写台账（原子落盘——台账是防重复回流的唯一依据，半截即失效）。"""
+    from ..engine.io_utils import save_text_atomic
+
+    save_text_atomic(ledger_path(dst_dir),
+                     json.dumps(ledger, ensure_ascii=False, indent=2))
 
 
 def file_sha1(path: Path, chunk: int = 1 << 20) -> str:

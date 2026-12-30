@@ -49,9 +49,9 @@ def load_review(path: Path) -> dict:
 
 
 def save_review(path: Path, data: dict) -> None:
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    Path(path).write_text(
-        json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    from ..engine.io_utils import save_text_atomic
+
+    save_text_atomic(path, json.dumps(data, ensure_ascii=False, indent=1))
 
 
 def suggest_status(entry: dict) -> str:
@@ -133,10 +133,12 @@ def execute_reflow(actions: list[dict]) -> tuple[int, list[str]]:
                     "width": payload.get("width") or 0,
                     "height": payload.get("height") or 0},
                     "detections": payload.get("detections") or []}
-                a["dst_json"].write_text(
+                from ..engine.io_utils import save_text_atomic
+
+                save_text_atomic(
+                    a["dst_json"],
                     json.dumps(to_labelme(payload), ensure_ascii=False,
-                               indent=1),
-                    encoding="utf-8")
+                               indent=1))
             copied += 1
             log.info("回流: %s → %s（%s）", a["image"], a["dst_image"],
                      "原标注" if a.get("json") is not None else "预测框")
