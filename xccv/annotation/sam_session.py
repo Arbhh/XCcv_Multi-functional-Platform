@@ -105,15 +105,20 @@ class _RemoteSam:
                                   image_png=_png_b64(image),
                                   params=dict(_PARAMS), timeout=600.0)
         seq = int(data["seq"])
+        # gen = worker 进程代次（重启后旧 seq 会与新缓存序号重合，decode
+        # 携带不符即被拒绝）；旧 worker 无 gen 时退回客户端会话代次
+        gen = str(data.get("gen") or self._session.gen)
         return ImageEmbedding(weights=self.name, key=str(seq).encode("ascii"),
-                              meta={"seq": seq, "gen": self._session.gen})
+                              meta={"seq": seq, "gen": gen})
 
     def decode(self, embedding: ImageEmbedding, points, labels,
                multimask: bool = True) -> Annotation | None:
         if points is None or len(points) == 0:   # ndarray 禁真值判断
             return None
+        meta = getattr(embedding, "meta", None) or {}
         data = self._session.call(
-            "decode", seq=int((getattr(embedding, "meta", None) or {}).get("seq", -1)),
+            "decode", seq=int(meta.get("seq", -1)),
+            gen=str(meta.get("gen", "")),
             points=[[float(p[0]), float(p[1])] for p in points],
             labels=[int(v) for v in labels], multimask=bool(multimask),
             params=dict(_PARAMS), timeout=600.0)

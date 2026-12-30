@@ -189,13 +189,14 @@ def write_labelme_json(path: Path, image_path: Path, shapes: list) -> None:
     validate_shapes(shapes)
     from PIL import Image
 
+    from ..engine.io_utils import save_text_atomic
+
     with Image.open(image_path) as im:
         w, h = im.size
     data = {"version": "5.8.1", "flags": {}, "shapes": shapes,
             "imagePath": image_path.name, "imageData": None,
             "imageHeight": int(h), "imageWidth": int(w)}
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2),
-                    encoding="utf-8")
+    save_text_atomic(path, json.dumps(data, ensure_ascii=False, indent=2))
 
 
 def annotate_folder(model_path: str, folder: str, conf: float = 0.25,

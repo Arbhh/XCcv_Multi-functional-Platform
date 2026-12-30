@@ -42,6 +42,7 @@ _LABEL_VERSION = "5.8.1"
 _NUM_SPLIT = re.compile(r"(\d+)")
 # (mtime_ns, size, has_content) cache for the labeled probe, invalidated on save/delete.
 _CONTENT_CACHE: dict = {}
+_CONTENT_CACHE_CAP = 4096
 
 
 def _ok_dir_checker():
@@ -90,7 +91,10 @@ def _label_file_has_content(label_file: Path) -> bool:
             flags = data.get("flags")
             if isinstance(flags, dict) and any(bool(v) for v in flags.values()):
                 has = True
+    _CONTENT_CACHE.pop(key, None)
     _CONTENT_CACHE[key] = (st.st_mtime_ns, st.st_size, has)
+    while len(_CONTENT_CACHE) > _CONTENT_CACHE_CAP:
+        _CONTENT_CACHE.pop(next(iter(_CONTENT_CACHE)))
     return has
 
 
@@ -262,6 +266,12 @@ def open_item(root: str | Path, path: str | Path) -> dict:
         raise ValueError(tr("图片文件不存在"))
     if img.suffix.lower() not in IMAGE_EXTS:
         raise ValueError(tr("仅支持图片文件"))
+    from ..engine import image_limits
+
+    try:
+        image_limits.check_file(img)
+    except image_limits.ImageLimitError as e:
+        raise ValueError(str(e)) from e
     width, height = _read_image_info(img)
     json_path = img.with_suffix(".json")
     shapes, corrupt, data = [], False, {}

@@ -32,6 +32,7 @@ import os
 import queue
 import sys
 import threading
+import time
 from collections import OrderedDict
 
 import cv2
@@ -46,12 +47,18 @@ _EMB_KEEP = 12          # 嵌入缓存上限（客户端画布按图缓存 3 张
 
 
 class _State:
-    """SAM 会话状态：已建引擎 + 编码嵌入缓存（请求逐个处理）。"""
+    """SAM 会话状态：已建引擎 + 编码嵌入缓存（请求逐个处理）。
+
+    gen = 本进程代次标识（pid + 启动时刻）：worker 重启后旧客户端缓存的
+    seq 会与新进程的缓存序号重合——decode 携带 gen 不符即拒绝（旧缺陷：
+    旧嵌入可能解码到别的图）。
+    """
 
     def __init__(self):
         self.engines: dict = {}
         self.embs: OrderedDict[int, tuple] = OrderedDict()
         self.seq = 0
+        self.gen = f"{os.getpid()}-{time.time_ns()}"
         self.params: dict | None = None
         self.stop_event = threading.Event()
 
@@ -129,17 +136,28 @@ def _handle(state: _State, cmd: str, req: dict, selftest: bool) -> dict:
         if not isinstance(emb, ImageEmbedding):
             raise RuntimeError("编码返回了非契约嵌入")
         state.seq += 1
-        state.embs[state.seq] = (str(req.get("name") or ""), emb)
+        params_snapshot = dict(state.params or {})
+        state.embs[state.seq] = (str(req.get("name") or ""), emb, params_snapshot)
         state.embs.move_to_end(state.seq)
         while len(state.embs) > _EMB_KEEP:
             state.embs.popitem(last=False)
-        return {"seq": state.seq, "name": str(req.get("name") or "")}
+        return {"seq": state.seq, "name": str(req.get("name") or ""),
+                "gen": state.gen}
     if cmd == "decode":
-        _sync_params(state, req)
         entry = state.embs.get(int(req.get("seq") or 0))
         if entry is None:
             raise RuntimeError("编码缓存已回收（请切换一次图片重新编码）")
-        name, emb = entry
+        want_gen = str(req.get("gen") or "")
+        if want_gen and want_gen != state.gen:
+            raise RuntimeError(
+                "引擎已重启（嵌入代次不符）——请切换一次图片重新编码后再试")
+        name, emb, enc_params = entry
+        # 解码沿用编码时的参数快照：编码后客户端改参数不得改变本次嵌入的解码口径
+        if enc_params is not None and enc_params != state.params:
+            from .ai_assist import set_params
+
+            set_params(**enc_params)
+            state.params = dict(enc_params)
         eng = _engine_of(state, name)
         ann = eng.decode(emb,
                          np.asarray(req.get("points") or [], dtype=float),
