@@ -134,6 +134,30 @@ class TransformTest(unittest.TestCase):
                          "random_flip_v", "random_brightness", "random_contrast"})
 
 
+class AugmentRobustnessTest(unittest.TestCase):
+    """增强算子可复现与错误可读性：噪声走注入 rng；未知算子给可选清单。"""
+
+    def test_gaussian_noise_follows_rng_seed(self):
+        import random as _random
+
+        img = np.full((16, 16, 3), 128, np.uint8)
+        a, _ = T.gaussian_noise(img, [], sigma=5, rng=_random.Random(3))
+        b, _ = T.gaussian_noise(img, [], sigma=5, rng=_random.Random(3))
+        c, _ = T.gaussian_noise(img, [], sigma=5, rng=_random.Random(4))
+        self.assertTrue(np.array_equal(a, b))
+        self.assertFalse(np.array_equal(a, c))
+
+    def test_unknown_op_readable_error(self):
+        import random as _random
+
+        img = np.zeros((8, 8, 3), np.uint8)
+        with self.assertRaises(ValueError) as cm:
+            T.apply_ops(img, [], {"no_such_op": {}})
+        self.assertIn("未知增强算子", str(cm.exception))
+        with self.assertRaises(ValueError):
+            T.preview_apply_ops(img, {"no_such_op": {}}, rng=_random.Random(0))
+
+
 class MaybeApplyOpsTest(unittest.TestCase):
     """随机启用增强：命中概率内既有增强也有原图，且与数据倍增无关。"""
 
@@ -415,7 +439,7 @@ class FingerprintTest(unittest.TestCase):
             self.assertEqual(f1, dataset_fingerprint(root))
 
     def test_copy_dir_same_content_same_fingerprint(self):
-        """v2 口径：拷贝目录（mtime 重置、大小不变）不改变指纹。"""
+        """v3 口径：拷贝目录（mtime 重置、大小不变）不改变指纹。"""
         import os
 
         with tempfile.TemporaryDirectory() as td:
@@ -425,7 +449,10 @@ class FingerprintTest(unittest.TestCase):
             os.utime(root / "a.txt", (0, 0))   # mtime 重置（拷贝语义）
             self.assertEqual(f1, dataset_fingerprint(root),
                              "mtime 变化不得改变指纹（拷贝误报修复）")
-            self.assertTrue(f1.startswith("v2:"))
+            self.assertTrue(f1.startswith("v3:"))
+            (root / "a.txt").write_text("2", encoding="utf-8")   # 同尺寸改内容
+            self.assertNotEqual(f1, dataset_fingerprint(root),
+                                "同尺寸内容修改必须改变指纹")
 
 
 class BuildLabelsFromShapesTest(unittest.TestCase):
@@ -626,6 +653,74 @@ class ReaderConverterTest(unittest.TestCase):
     def test_prepare_family_task_mismatch(self):
         with self.assertRaises(ValueError):
             prepare(TaskType.DETECTION, "folder", self.det_dir, val_ratio=0.2)
+
+
+class SplitInsufficientGuardTest(unittest.TestCase):
+    """划分不足守卫：互斥口径下验证集为空不再静默复用训练集（防泄漏失效、
+    指标失真——旧缺陷：组全落训练侧时 val=train 无任何提示）。"""
+
+    @staticmethod
+    def _tiles(prefix: str, n: int):
+        from types import SimpleNamespace
+
+        return [SimpleNamespace(image_path=f"C:/d/{prefix}__x{r}_y{c}.png")
+                for r in range(n) for c in range(n)]
+
+    def test_group_split_insufficient_raises(self):
+        # 2 组互斥划分、验证比例 0.2：组全落训练侧 → 显式报错
+        samples = self._tiles("a", 2) + self._tiles("b", 2)
+        with self.assertRaises(ValueError):
+            split_samples(samples, 0.2, seed=1, group_split=True)
+
+    def test_group_split_zero_ratio_keeps_reuse(self):
+        # val_ratio=0 的既定语义（验证集复用训练集）保持不变
+        samples = self._tiles("a", 2)
+        train, val = split_samples(samples, 0.0, seed=1, group_split=True)
+        self.assertEqual(len(val), len(train))
+        self.assertTrue(train)
+
+    def test_group_split_enough_groups_still_disjoint(self):
+        samples = self._tiles("a", 2) + self._tiles("b", 2)
+        train, val = split_samples(samples, 0.5, seed=1, group_split=True,
+                                   train_ratio=0.5)
+        self.assertTrue(val)
+        tr_groups = {Path(s.image_path).stem.rsplit("__", 1)[0] for s in train}
+        va_groups = {Path(s.image_path).stem.rsplit("__", 1)[0] for s in val}
+        self.assertFalse(tr_groups & va_groups,
+                         "同一原图的 tile 不得同时落入训练与验证集")
+
+    def test_sample_split_insufficient_reuses_with_fallback(self):
+        """样本级划分不足（样本过少）沿用回退语义：val=train 可用——
+        小数据集体检/演示数据集不被硬报错卡死（分组路径才硬报错）。"""
+        from types import SimpleNamespace
+
+        samples = [SimpleNamespace(image_path=f"C:/d/img{i}.png")
+                   for i in range(3)]
+        train, val = split_samples(samples, 0.1, seed=1, train_ratio=0.9)
+        self.assertEqual(len(val), len(train))
+        self.assertEqual(len(train), 3)
+
+
+class SizeOutlierPairingTest(unittest.TestCase):
+    """尺寸离群配对回归：未知尺寸样本不再让 zip 错位（点名到别的图）。"""
+
+    def test_unknown_size_does_not_mispair(self):
+        from types import SimpleNamespace
+
+        from xccv.training.data_health import _check_size_outliers
+
+        def s(name, w, h):
+            return SimpleNamespace(image_path=f"C:/d/{name}.png",
+                                   width=w, height=h)
+
+        samples = ([s("u", 0, 0)]
+                   + [s(f"ok{i}", 100, 100) for i in range(6)]
+                   + [s("odd", 40, 40)])
+        opt = SimpleNamespace(size_outlier_mad=8.0)
+        issues = _check_size_outliers(samples, opt)
+        self.assertTrue(issues, "40x40 应被点名为尺寸离群")
+        self.assertIn("odd.png", issues[0].detail)
+        self.assertNotIn("u.png", issues[0].detail)
 
 if __name__ == '__main__':
     unittest.main()

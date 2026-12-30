@@ -2,6 +2,8 @@
 
 行为级口径：load_all() 导入即注册、执行器拓扑语义、IR 往返。
 自定义节点用 modfx_ 前缀（注册表进程级全局，避免跨模块重名）。
+注意：导入期会向进程级注册表注册节点，必须经 tools/run_tests.py 的逐模块
+子进程隔离执行；不可用 unittest discover 同进程连跑（注册表会跨模块保留）。
 """
 
 import unittest

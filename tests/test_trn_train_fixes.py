@@ -14,6 +14,7 @@
 - tiling 纯逻辑（网格覆盖/中心归属去重/可见面积过滤/背景保留/整图混入）
   + RcnnDataset 切图条目 CPU tiny 冒烟 + 开关关闭=现状（len 不变）。
 """
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -368,6 +369,167 @@ class SlimHeadTest(unittest.TestCase):
         for k, v in rt.items():
             self.assertEqual(v.shape, model_sd[k].shape, k)
         net.load_state_dict(rt, strict=True)
+
+class YoloStopBridgeTest(unittest.TestCase):
+    """YOLO 停止通道：trainer 挂在 YOLO 对象上（model.model.trainer），
+    置位后走 ultralytics 批级定时停止（避免 CPU 长轮次拖过停止宽限）。"""
+
+    def test_request_trainer_stop_resolves_yolo_object(self):
+        from xccv.training.train_worker import (
+            _request_trainer_stop,
+            _resolve_trainer,
+        )
+
+        class _Args:
+            time = 0
+
+        class _Trainer:
+            def __init__(self):
+                self.stop = False
+                self.args = _Args()
+
+        class _YoloObj:
+            def __init__(self):
+                self.trainer = _Trainer()
+
+        class _Model:
+            family = "yolo"
+
+            def __init__(self):
+                self.model = _YoloObj()
+
+        m = _Model()
+        self.assertIs(_resolve_trainer(m), m.model.trainer)
+        self.assertTrue(_request_trainer_stop(m))
+        self.assertTrue(m.model.trainer.stop)
+        self.assertEqual(m.model.trainer.args.time, 1e-6)
+
+        class _Direct:
+            def __init__(self):
+                self.trainer = _Trainer()
+
+        d = _Direct()
+        self.assertTrue(_request_trainer_stop(d))
+        self.assertTrue(d.trainer.stop)
+        # R-CNN/分类/OCR 无 trainer：返回 False，走 stop_requested 逐批路径
+        self.assertFalse(_request_trainer_stop(object()))
+
+
+class StdinWatcherForkSafetyTest(unittest.TestCase):
+    """POSIX stdin 监听不得阻塞在缓冲对象上（fork 子进程 close(stdin) 死锁回归）。"""
+
+    def test_posix_watchers_read_raw_fd(self):
+        worker = (ROOT / "xccv" / "training" / "train_worker.py").read_text(
+            encoding="utf-8")
+        self.assertIn("def _watch_stdin_posix", worker)
+        self.assertIn("select.select", worker)
+        self.assertNotIn("for line in sys.stdin:", worker)
+        self.assertIn("console=False", worker)
+        self.assertIn("install_excepthook", worker)
+        control = (ROOT / "xccv" / "jobs" / "workers" / "control.py").read_text(
+            encoding="utf-8")
+        self.assertIn("select.select", control)
+        self.assertNotIn("for raw in sys.stdin.buffer:", control)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX fork stdin-lock regression")
+    def test_fork_child_can_close_stdin_while_watcher_runs(self):
+        import subprocess
+        import sys
+        import textwrap
+
+        script = textwrap.dedent("""
+            import os, sys, threading, time
+            from xccv.training.train_worker import _watch_stdin
+            stop = threading.Event()
+            threading.Thread(target=_watch_stdin, args=(stop,), daemon=True).start()
+            time.sleep(0.3)
+            pid = os.fork()
+            if pid == 0:
+                try:
+                    sys.stdin.close()
+                finally:
+                    os._exit(0)
+            deadline = time.time() + 10
+            while time.time() < deadline:
+                done, _ = os.waitpid(pid, os.WNOHANG)
+                if done == pid:
+                    sys.exit(0)
+                time.sleep(0.1)
+            os.kill(pid, 9)
+            sys.exit(3)
+        """)
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")
+        proc = subprocess.Popen([sys.executable, "-c", script],
+                                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.PIPE, env=env)
+        try:
+            try:
+                proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                self.fail("fork 子进程关闭 stdin 卡死（监听线程持有缓冲锁）")
+        finally:
+            if proc.stdin is not None:
+                proc.stdin.close()
+            if proc.poll() is None:
+                proc.kill()
+        err = (proc.stderr.read() or b"").decode("utf-8", "replace")
+        self.assertEqual(proc.returncode, 0, err)
+
+
+class TrainingRobustnessTest(unittest.TestCase):
+    """训练域健壮性：坏指标/项目文件、删除失败、学习率回退。"""
+
+    def test_load_run_non_dict_history(self):
+        import json as _json
+
+        from xccv.training.runs import load_run
+
+        with tempfile.TemporaryDirectory() as td:
+            run = Path(td) / "20260101_000000_yolo11n"
+            run.mkdir()
+            (run / "metrics.json").write_text(_json.dumps({
+                "status": "completed", "history": [1, 2]}), encoding="utf-8")
+            rec = load_run(run)
+            self.assertIsNotNone(rec)
+            self.assertEqual(rec.epochs_done, 2)
+
+    def test_load_project_file_corrupt_and_old_string_size(self):
+        import json as _json
+        from unittest import mock
+
+        from xccv.training import project as pj
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            bad = root / "bad.json"
+            bad.write_text("{", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                pj.load_project_file(bad)
+            good = root / "ok.json"
+            good.write_text(_json.dumps({
+                "name": "p", "dataset_dir": str(root),
+                "model_dir": str(root / "m"), "task": "detection",
+                "image_size": "oops"}), encoding="utf-8")
+            project = pj.load_project_file(good)
+            self.assertEqual(project.name, "p")
+            # 删除失败不静默成功
+            (root / "p").mkdir()
+            with mock.patch.object(pj, "PROJECTS_DIR", root), \
+                    mock.patch.object(pj.shutil, "rmtree",
+                                      side_effect=OSError("locked")), \
+                    self.assertRaises(RuntimeError):
+                pj.delete_project("p")
+
+    def test_preflight_lr_family_fallback(self):
+        from xccv.training.preflight import _suggest_lr
+
+        self.assertEqual(_suggest_lr("yolo11n"), 0.01)
+        self.assertEqual(_suggest_lr("yolo11x"), 0.01)
+        self.assertEqual(_suggest_lr("maskrcnn_future"), 0.005)
+        self.assertIsNone(_suggest_lr("totally_unknown"))
+
 
 if __name__ == '__main__':
     unittest.main()

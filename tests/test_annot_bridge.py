@@ -173,6 +173,30 @@ class AnnotStoreTest(unittest.TestCase):
         self.assertEqual(ctx.exception.code, "bad_args")
 
 
+class AnnotOpenLimitTest(unittest.TestCase):
+    def test_open_item_rejects_over_limit_image(self):
+        from unittest import mock
+
+        import numpy as np
+
+        from xccv.annotation import annot_store
+        from xccv.engine import image_limits
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            img = root / "big.png"
+            import cv2
+
+            ok, buf = cv2.imencode(".png", np.zeros((8, 8, 3), np.uint8))
+            self.assertTrue(ok)
+            buf.tofile(str(img))
+            with mock.patch.object(
+                    image_limits, "check_file",
+                    side_effect=image_limits.ImageLimitError("too big")), \
+                    self.assertRaises(ValueError):
+                annot_store.open_item(root, img)
+
+
 class AnnotContentSemanticsTest(unittest.TestCase):
     """labeled 判定 / 空标注删除 / flags 保留 / linestrip+mask / label.txt / 合并标签 / 自然排序。"""
 

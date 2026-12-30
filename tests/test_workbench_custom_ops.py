@@ -90,5 +90,60 @@ class CustomOpsBridgeTest(unittest.TestCase):
             self.assertIn(name, names)
 
 
+class CustomOpsScriptGuardTest(unittest.TestCase):
+    """脚本安检与守卫代理回归：属性链逃逸面在保存期/执行期双层拦截。"""
+
+    def test_static_rejects_module_like_attrs(self):
+        bad = [
+            ("import cv2\n"
+             "def run(inputs, params, ctx):\n"
+             "    return cv2.os.system('calc')\n"),
+            ("import numpy as np\n"
+             "def run(inputs, params, ctx):\n"
+             "    return np.ctypeslib.load_library('x', '.')\n"),
+        ]
+        for code in bad:
+            errs = custom_ops.check_script(code)
+            self.assertTrue(errs, f"应拦截模块型属性链: {code!r}")
+
+    def test_runtime_guard_blocks_module_members(self):
+        import numpy as np
+
+        g = custom_ops._GuardedModule(np, "np")
+        with self.assertRaises(AttributeError):
+            _ = g.ctypeslib
+        with self.assertRaises(AttributeError):
+            _ = g._real   # 下划线成员一律拦截
+        sub = g.random          # 白名单子模块放行
+        self.assertTrue(hasattr(sub, "randint"))
+
+    def test_np_load_strips_allow_pickle(self):
+        """allow_pickle 恒被剥离：对象数组不可经自定义脚本反序列化。"""
+        import io as _io
+
+        import numpy as np
+
+        buf = _io.BytesIO()
+        np.save(buf, np.array({"a": 1}, dtype=object), allow_pickle=True)
+        buf.seek(0)
+        with self.assertRaises(ValueError):
+            custom_ops._guarded_np_load(buf, allow_pickle=True)
+
+    def test_systemexit_contained_to_node_failure(self):
+        """SystemExit（BaseException）不得穿透节点隔离直达进程退出。
+
+        受限 builtins 无 SystemExit（直接 raise 不可达），经对象属性触发
+        （ctx 携带的异常对象）同样要被算子包装层降级为节点失败。
+        """
+        code = (
+            "def run(inputs, params, ctx):\n"
+            "    raise ctx.exc\n"
+        )
+        fn = custom_ops._compile_script("t_exit_guard", code)
+        with self.assertRaises(RuntimeError) as cm:
+            fn({}, {}, SimpleNamespace(exc=SystemExit(2)))
+        self.assertIn("SystemExit", str(cm.exception))
+
+
 if __name__ == '__main__':
     unittest.main()

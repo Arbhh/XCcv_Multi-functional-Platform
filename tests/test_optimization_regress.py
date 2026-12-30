@@ -36,6 +36,9 @@ class ErrorHintsCatalogTest(unittest.TestCase):
         self.assertEqual(hint_for("internal", "CUDA out of memory")["reason"],
                          hint_for("internal")["reason"])
         self.assertIsNone(hint_for("no_such_code", "普通消息不带特征片段"))
+        # CUDA 驱动/设备类消息不得被误归因为显存不足
+        hint = hint_for("no_such", "CUDA driver version is insufficient")
+        self.assertTrue(hint is None or hint["reason"] != hint_for("gpu_oom")["reason"])
 
     def test_unknown_code_returns_none(self):
         from xccv.error_hints import hint_for
@@ -72,7 +75,7 @@ class DatasetStatsQualityTest(unittest.TestCase):
             self.points = points
 
     def test_shape_quality_aggregates(self):
-        from xccv.training.dataset_stats import shape_quality
+        from xccv.engine.dataset.stats import shape_quality
 
         shapes = [
             self._Shape("defect_a", [[0, 0], [100, 0], [100, 80], [0, 80]]),   # 4 点大目标
@@ -87,7 +90,7 @@ class DatasetStatsQualityTest(unittest.TestCase):
         self.assertEqual(avg, 3.0)
 
     def test_dataset_stats_t3_fields_default(self):
-        from xccv.training.dataset_stats import DatasetStats
+        from xccv.engine.dataset.stats import DatasetStats
 
         s = DatasetStats()
         self.assertEqual(s.n_annotated, 0)

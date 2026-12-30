@@ -314,6 +314,9 @@ class CifIntegrationTest(unittest.TestCase):
             self.assertEqual(len(pred.masks), len(pred.boxes))
         self.assertEqual(len(pred.probs), 1)
 
+    def test_score_semantics_allows_negative_z(self):
+        self.assertEqual(self.model.score_semantics["range"], [None, None])
+
 
 class CollectStatsAnomalyTest(unittest.TestCase):
     """回归锁：ANOMALY 数据集（OK/NG 子目录纯图）统计必须非零。"""
@@ -321,7 +324,7 @@ class CollectStatsAnomalyTest(unittest.TestCase):
     def test_collect_stats_counts_plain_image_dirs(self):
         import tempfile
 
-        from xccv.training.dataset_stats import collect_stats
+        from xccv.engine.dataset.stats import collect_stats
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -470,6 +473,7 @@ class AnomalyEngineTest(unittest.TestCase):
         self.assertTrue(data.val_samples)
 
     def test_z_from_conf_monotonic(self):
+        self.assertEqual(self.model.score_semantics["range"], [None, None])
         self.assertAlmostEqual(_z_from_conf(0.25), 3.0, places=6)
         self.assertGreater(_z_from_conf(0.1), _z_from_conf(0.5))
 
@@ -603,6 +607,10 @@ class OcrEngineTest(unittest.TestCase):
         payload = build_result_json(task="ocr", source={"file": "a.png"},
                                     prediction=pred, classes=["文本"])
         self.assertEqual(payload["detections"][0]["text"], "CAT")
+
+    def test_metrics_have_truncated_targets_counter(self):
+        self.assertIn("truncated_targets", self.metrics)
+        self.assertIsInstance(self.metrics["truncated_targets"], int)
 
     def test_levenshtein(self):
         self.assertEqual(_levenshtein("CAT", "CAT"), 0)

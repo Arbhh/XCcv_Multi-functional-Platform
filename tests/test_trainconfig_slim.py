@@ -60,8 +60,8 @@ class PrepareTrainingFamilyParams(unittest.TestCase):
     """装配链路：Project 家族字段 → TrainConfig.model_params → 属性兼容读回。"""
 
     def test_family_params_packed_into_model_params(self):
+        from xccv.engine.dataset.stats import DatasetStats
         from xccv.training import train_spec
-        from xccv.training.dataset_stats import DatasetStats
         from xccv.training.project import Project
 
         class _FakeModel:
@@ -92,13 +92,27 @@ class PrepareTrainingFamilyParams(unittest.TestCase):
 
 
 class SnapshotAndManifestCompat(unittest.TestCase):
-    """快照与 manifest 契约：键面与消费方兼容。"""
+    """快照与 manifest 契约：键面与消费方兼容。
+
+    dataset_dir 用隔离空目录：_with_run_meta 会对数据集根做指纹遍历，
+    指向仓库根会把 node_modules（含 pnpm 连接点网）整个扫一遍。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        import tempfile
+
+        cls._tmp = tempfile.TemporaryDirectory()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
 
     def _cfg(self):
         from xccv.engine.models.base import TrainConfig
 
-        return TrainConfig(task="detection", dataset_dir=Path("."),
-                           output_dir=Path("."), model_name="fasterrcnn",
+        return TrainConfig(task="detection", dataset_dir=Path(self._tmp.name),
+                           output_dir=Path(self._tmp.name), model_name="fasterrcnn",
                            model_params={"rpn_reduced": True})
 
     def test_metrics_config_keeps_flat_family_keys(self):

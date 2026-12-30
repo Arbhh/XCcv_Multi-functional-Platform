@@ -206,7 +206,7 @@ class RealModelE2ETest(unittest.TestCase):
         cls._tmp.cleanup()
 
     def test_task_mismatch_rejected(self):
-        """Q5 拆分后节点校验任务类型：分类权重放进检测节点要被拒绝。"""
+        """节点校验任务类型：分类权重放进检测节点要被拒绝。"""
         with tempfile.TemporaryDirectory():
             weight = next(iter(Path(self.weight_path).parent.glob("best.*")))
             with self.assertRaises(ValueError) as cm:
@@ -506,9 +506,12 @@ class ScriptOpTest(_TmpRootCase):
                 "    return {'image': inputs['image']}\n")
         self.assertEqual(co.check_script(code), [])
         fn = co._compile_script("t", code)
-        self.assertNotIn("open", fn.__globals__["__builtins__"])
+        # 内省对象 = 脚本函数本体（__wrapped__）；外层 SystemExit 守卫包装
+        # 定义在模块作用域，受限 builtins 在脚本函数的 globals 里
+        script_fn = getattr(fn, "__wrapped__", fn)
+        self.assertNotIn("open", script_fn.__globals__["__builtins__"])
         with self.assertRaises(ImportError):
-            fn.__globals__["__builtins__"]["__import__"]("os")
+            script_fn.__globals__["__builtins__"]["__import__"]("os")
 
 
 class CompositeOpTest(_TmpRootCase):

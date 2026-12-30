@@ -481,6 +481,43 @@ class LegacyCanvasPageTest(unittest.TestCase):
         lg = (REPO / "xccv" / "modeltools" / "web" / "litegraph.js").read_text(encoding="utf-8")
         self.assertNotIn("Function(ctor_code)", lg)
         self.assertNotIn("Function(code)", lg)
+        self.assertRegex(lg, r"allow_scripts\s*=\s*false|allow_scripts:\s*false")
+
+
+class FlowWebRobustnessTest(unittest.TestCase):
+    def test_new_flow_same_second_no_overwrite(self):
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            with mock.patch.object(flow_web.time, "strftime",
+                                   return_value="20260101_000000"):
+                p1 = flow_web.new_flow_json(root)
+                p2 = flow_web.new_flow_json(root)
+            self.assertNotEqual(p1, p2)
+            self.assertTrue(p1.is_file() and p2.is_file())
+
+    def test_pack_flow_backs_up_existing_package(self):
+        from unittest import mock
+
+        from xccv.modeltools import flow_shared
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            flow = _invert_flow()
+            fp = root / "流程.json"
+            fp.write_text(json.dumps(flow, ensure_ascii=False), encoding="utf-8")
+            with mock.patch.object(flow_shared, "validate_flow_for_pack",
+                                   return_value=[]):
+                r1 = flow_web.pack_flow(fp, flow)
+                self.assertTrue(r1["ok"])
+                xvap = Path(r1["path"])
+                xvap.write_bytes(b"OLD")
+                r2 = flow_web.pack_flow(fp, flow)
+            self.assertTrue(r2["ok"])
+            bak = xvap.with_name(xvap.name + ".bak")
+            self.assertTrue(bak.is_file())
+            self.assertEqual(bak.read_bytes(), b"OLD")
 
 
 if __name__ == "__main__":

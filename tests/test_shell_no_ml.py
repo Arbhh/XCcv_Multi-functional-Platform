@@ -96,13 +96,14 @@ def _resolve_from(pkg_parts: list, level: int, module: str | None) -> str:
     return ".".join(base + ([module] if module else []))
 
 
-def _imported_modules(rel: str) -> set:
+def _imported_modules(rel: str, base: Path = REPO) -> set:
     """静态解析模块的全部 import 目标（不执行代码）。
 
     相对导入按模块所在包逐级还原：`xccv/bridge/handlers/testing.py` 的
     `from ...engine import io_utils` → `xccv.engine.io_utils`。
+    base 可覆盖仓库根（负向验证用临时目录树）。
     """
-    path = REPO / rel
+    path = Path(base) / rel
     tree = ast.parse(path.read_text(encoding="utf-8"))
     pkg_parts = _module_dotted(rel).split(".")[:-1]   # 所在包（不含模块名）
     found: set = set()
@@ -143,7 +144,7 @@ class ShellNoMlTest(unittest.TestCase):
         self.assertNotIn("xccv.catalog", mods)
 
     def test_guard_detects_model_chain_intrusion(self):
-        """负向验证：把模型链写进壳层模块，守卫必须报出来。"""
+        """负向验证：把模型链写进壳层模块，真实扫描路径必须报出来。"""
         import tempfile
 
         src = "from ...engine.models import load_model\n"
@@ -151,13 +152,11 @@ class ShellNoMlTest(unittest.TestCase):
             fake = Path(td) / "xccv" / "bridge" / "handlers" / "testing.py"
             fake.parent.mkdir(parents=True)
             fake.write_text(src, encoding="utf-8")
-            # 直接复用解析逻辑：按同路径规则还原后须命中禁止清单
-            resolved = _resolve_from(
-                ["xccv", "bridge", "handlers"], 3, "engine")
-            self.assertEqual(resolved, "xccv.engine")
-            self.assertTrue(any(
-                m == "xccv.engine.models" or m.startswith("xccv.engine.models.")
-                for m in (resolved, f"{resolved}.models")))
+            mods = _imported_modules("xccv/bridge/handlers/testing.py",
+                                     base=Path(td))
+            self.assertIn("xccv.engine.models", mods)
+            self.assertTrue(any(_is_forbidden(m) for m in mods),
+                            "真实扫描路径必须把侵入的模型链判为禁止")
 
     def test_forbidden_list_covers_torch_entrypoints(self):
         """禁止清单须覆盖 torch 与模型加载入口（防清单被削薄）。"""
