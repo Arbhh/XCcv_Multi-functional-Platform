@@ -2,10 +2,13 @@
 
 This guide walks you through your first detection project: **Annotate → Train → Test**.
 
-> First run: double-click `install.bat` in the repo root. The release package ships
+> First run: double-click `install.bat` in the repo root (Linux: `bash install.sh`). The release package ships
 > prebuilt desktop shells with the frontend embedded, so installing dependencies is
 > enough; a source checkout has the shells built in one click by the installer
-> (Node.js >=18 and the Rust toolchain required).
+> (Node.js is downloaded automatically at the pinned v24.24.0 when missing, and
+> Rust installs on a y/n prompt when missing; preinstalling Node.js and the Rust
+> toolchain also works). Launch the workbench with
+> `run_main.bat` on Windows or `./run_main.sh` on Linux.
 
 (Chinese version: [quickstart.md](quickstart.md))
 

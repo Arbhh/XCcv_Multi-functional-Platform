@@ -1,6 +1,6 @@
 # XCcv Multi-functional Platform · Project Report
 
-> All-in-one offline desktop platform for industrial vision · Document version 0.8.11 · December 23, 2026
+> All-in-one offline desktop platform for industrial vision · Document version 0.9.0 · December 29, 2026
 
 > The typeset docx edition ships with the release package (not tracked in git); this file is the same-source Markdown edition.
 
@@ -493,7 +493,7 @@ Deliverables to date: the fully open-source source tree; the release package on 
 | Service endpoints | 8 HTTP groups + binary WebSocket streaming + Prometheus metrics |
 | Automated testing | 36 test modules + 103 E2E cases + ten-platform selftest |
 | UI locale entries | 1931 (bilingual reconciliation gate) |
-| Release package | 689 source members + 10 prebuilt executables + 2 typeset project reports (≈ 88 MB) |
+| Release package | 753 source members + 10 prebuilt executables + 2 typeset project reports (≈ 96.3 MB) |
 | License | AGPL-3.0 |
 
 ## 7.3  Future Work Directions

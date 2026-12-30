@@ -42,8 +42,9 @@
 
 | 退出码 | 语义 |
 |---|---|
-| 0 | 正常收尾（done 已发，含 ok=false 的优雅停止/失败收尾） |
-| 1 | 异常（error 已发或崩溃；父侧读日志尾部上报） |
+| 0 | 正常收尾（done 已发，含 ok=false 的优雅停止/失败收尾——推理复盘失败走此路径） |
+| 1 | 异常（error 已发或崩溃；训练异常为 error + done(ok=false) + 退出码 1；父侧读日志尾部上报） |
+| 2 | 参数/用法错误（error 已发：export_worker 缺 backend/dst、infer_worker 复盘缺必填参数等） |
 | 其他 | 崩溃/被杀（Job Object 终止常见 1/137）；父侧按无 done 处理 |
 
 ## 四、父侧托管语义（jobs/ 运行器契约）

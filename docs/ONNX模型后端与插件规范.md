@@ -155,3 +155,4 @@ rem 分类专用兼容入口：--export-classifier best.pt --dst best.onnx
 | 插件 `input.size` 与模型输入尺寸不一致 | 对齐导出时的 `imgsz` 与清单 `input.size`（或 `[高, 宽]`） |
 | yolov8/yolov5 输出形状与类别数不匹配 | 核对 `classes` 数量与模型实际输出通道数 |
 | 插件清单被跳过 | 查看运行日志中的 `ONNX plugin manifest skipped` 原因 |
+| Linux 上想用 ONNX Runtime GPU | `requirements.txt` 默认装的是 CPU 包（`onnxruntime`）；GPU 推理可改用 `onnxruntime-gpu`（与本机 CUDA/cuDNN 版本匹配）或明确使用 CPU 执行提供器，二者不要同时安装 |

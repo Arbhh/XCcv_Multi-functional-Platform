@@ -14,10 +14,12 @@
   annotation, training, testing, model loading, C# test, flow editor, model
   tools, inference service (deployment) and defect synthesis — taskbar and Task
   Manager distinguish them by icon and process name; they do not interfere.
-- Opening: double-click `run_main.bat` for the main window and launch the
-  sub-platforms from its cards; the `run_*.bat` scripts under `scripts\` start
+- Opening: double-click `run_main.bat` (Windows) or run `./run_main.sh` (Linux)
+  for the main window and launch the sub-platforms from its cards; the
+  `run_*.bat` (Windows) or `scripts/run_*.sh` (Linux) scripts start
   sub-platforms directly. Closing a window is not quitting: programs with a tray
-  presence exit from the tray menu.
+  presence exit from the tray menu. On Linux the C# test entry is not available
+  (it needs the Windows .NET Framework) and a tray left click opens the menu.
 - Language and theme: switch Chinese / English and light / dark in the main
   window's Settings; every platform window restyles automatically and the
   preference is shared.
@@ -173,7 +175,8 @@
 4. **C# test**: one-click builds the demo host and connects to the service (the
    SDK is a single file, `xccv\service\csharp\XCcv.Vision.Sdk.cs`,
    .NET Framework 4.5+, compiled by the system csc with no third-party
-   dependencies; `xccv\service\csharp\build_demo.bat` does the same).
+   dependencies; `xccv\service\csharp\build_demo.bat` does the same). Windows
+   only; no entry on Linux.
 5. **Desktop island**: a draggable capsule showing live service status with
    quick actions on hover; position follows the shared preferences.
 
@@ -192,6 +195,12 @@ chapter uses nginx for copy-paste configurations.
 | Loopback | host and client on one machine, 127.0.0.1 | Default, zero configuration |
 | Direct cross-machine | client → service port | Isolated intranets only; credentials and images cross the network in plain text — not recommended |
 | Production cross-machine | client → nginx + TLS → service | Recommended; the mainline of this chapter |
+
+Start on boot: on Windows register an NSSM service with `xccv\service\install_service.bat`;
+on Linux register the systemd unit `xccv-inference.service` with
+`sudo bash xccv/service/install_service.sh` (`Restart=on-failure`, logs under
+`platform_data/logs/`; `--print` renders the unit only, `--user NAME` selects the
+service account).
 
 ### 8.2 Service Configuration
 
@@ -253,7 +262,9 @@ server {
 }
 ```
 
-- X-Forwarded-For records the real client IP for audit;
+- X-Forwarded-For records the real client IP for audit; the reverse proxy must
+  append the real peer IP with `$proxy_add_x_forwarded_for` and must not pass
+  through a client-supplied XFF as-is;
 - The service grades loopback vs cross-machine by TCP source; through the proxy
   the source is the local proxy address, and health grading / error masking
   follow `health_detail`;

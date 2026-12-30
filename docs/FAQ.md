@@ -22,7 +22,7 @@
 ## 1. 安装与环境
 
 **Q1.1　需要什么环境？**
-Windows 10 / 11（x64）加 Python 3.11。GPU 可选：有 NVIDIA 显卡时训练和推理会快很多，CPU 也能跑（建议用小模型、小输入尺寸）。依赖大约占 6～8 GB 磁盘。
+Windows 10 / 11（x64）或 Ubuntu 22.04 / 24.04（x86_64）加 Python 3.11。GPU 可选：有 NVIDIA 显卡时训练和推理会快很多，CPU 也能跑（建议用小模型、小输入尺寸）。依赖大约占 6～8 GB 磁盘。Linux 另需系统库 `libgl1 libglib2.0-0 fonts-noto-cjk`（见 Q1.9）。
 
 **Q1.2　`pip install -r requirements.txt` 报 torch 版本冲突？**
 torch 不在 requirements 里，需要先单独安装（版本为 torch==2.7.1 加 torchvision==0.22.1，与 CI 和 README 一致），再装其余依赖：
@@ -41,7 +41,7 @@ pip install -r requirements.txt
 推荐在仓库根写一行 `python_path.txt`（python.exe 的完整路径，已加入 gitignore）。全都找不到时，脚本会调用 `tools\env_check.py` 打印每个候选失败的原因。注意 PATH 里的 `python` 可能是别的项目装的环境，装完还报错时先核对 `install.bat` 回显的解释器路径是否符合预期。`scripts\` 下的平台入口会以脚本自身位置回溯仓库根，从任何位置双击都能用。
 
 **Q1.4　提示找不到桌面壳可执行文件，或打开窗口后页面空白？**
-平台界面由桌面壳（Tauri + WebView2）承载。发布包（Release zip）内已在 `xccv\webapp\src-tauri\target\release\` 附带全部预编译壳可执行文件，解压安装即可使用，无需自行构建；从源码仓库克隆时（壳 exe 不入 git 库）`install.bat` 会检测缺壳并自动一键构建——先产出前端产物再执行 `cargo build --release --workspace --features custom-protocol`（需 Node 与 Rust 工具链），也可手工执行该命令。页面错误与壳启动日志在 `platform_data\logs\shell-<平台键>.log`。
+平台界面由桌面壳（Tauri + WebView2）承载。发布包（Release zip）内已在 `xccv\webapp\src-tauri\target\release\` 附带全部预编译壳可执行文件，解压安装即可使用，无需自行构建；从源码仓库克隆时（壳 exe 不入 git 库）`install.bat` 会检测缺壳并自动一键构建——先产出前端产物再执行 `cargo build --release --workspace --features custom-protocol`（需 Node 与 Rust 工具链），也可手工执行该命令。**缺 Node.js 时安装器会自动下载版本矩阵固定版本 v24.24.0**（SHA-256 校验，落 `platform_data/tools/node/`，`--no-download-node` 可关闭）；**缺 Rust 时安装器会提示 y/n 询问是否自动安装 rustup**（`--install-rust` / `--no-install-rust` 可免交互）。页面错误与壳启动日志在 `platform_data\logs\shell-<平台键>.log`。
 
 **Q1.5　可以用中文路径吗？**
 可以。数据集、权重、输出目录都能包含中文，平台内部读写统一走 Unicode 接口。个别第三方组件（某些 OpenCV 版本）对中文路径敏感，平台已做兼容处理。
@@ -54,6 +54,49 @@ pip install -r requirements.txt
 
 **Q1.8　能不能不用虚拟环境？**
 能，但不推荐。启动脚本（`run_main.bat` / `install.bat`，以及 `scripts\` 下的平台入口）不要求本目录内有 venv，可以用 `XCCV_PY` 指向任意 Python 3.11 环境。混装多个 torch 版本容易出问题，建议一个项目一个环境。
+
+**Q1.9　Linux 上怎么安装和启动？**
+Ubuntu 22.04 / 24.04（x86_64）执行：
+
+```bash
+sudo apt-get update
+sudo apt-get install -y python3.11 python3.11-venv libgl1 libglib2.0-0 fonts-noto-cjk
+# 从源码构建桌面壳另需（发布包自带预编译壳可跳过）：
+sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev \
+  libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev patchelf
+bash install.sh     # 创建 venv、装依赖、写 python_path.txt、体检（等价于 install.bat）
+./run_main.sh       # 启动主界面；其余平台入口为 scripts/run_*.sh
+```
+
+发布包自带预编译 Linux 桌面壳（`xccv/webapp/src-tauri/target/release/XCcv*`），解压后执行 `bash install.sh` 即可，无需 Node/Rust；源码克隆时安装器会一键构建前端与壳：缺 Node 自动下载版本矩阵版本 v24.24.0，缺 Rust 以 y/n 询问是否安装，缺 C 编译器/Tauri 开发库时 `install.sh` 会列出缺包并询问是否用 apt-get 安装（报 `linker 'cc' not found` 即缺 `build-essential`）。推理服务可注册 systemd 单元：`sudo bash xccv/service/install_service.sh`。Linux 已知差异：C# 测试示例依赖 Windows .NET Framework，Linux 不提供入口；托盘左键直接弹菜单（含「显示推理服务窗」）；无合成器的桌面环境自动把灵动岛降级为不透明胶囊窗。各平台壳启动时会在 `~/.local/share/applications/` 写入对应的 `<可执行名>.desktop` 并在 `~/.local/share/icons/hicolor/512x512/apps/` 安装图标（内容未变不重写），供任务栏/停靠栏显示平台图标与名称。
+
+**Q1.10　pip / wheel 形态和桌面发布包什么关系？离线环境怎么装？**
+两者是**并行的分发轨道**：桌面发布包（源码 + 预编译壳 exe）承载各平台图形界面；
+wheel 形态是**单一发行包** `xccv-<版本>-py3-none-any.whl`——算法引擎与平台后端
+一体（`xccv` 与 `xccv-engine` 两个命令行入口都随包提供），面向引擎使用、推理
+服务、无头桥宿主与部署自动化。安装与命令行用法见 README「pip / wheel 形态」
+与 [引擎API与CLI](引擎API与CLI.md)。安装态运行数据落在用户数据根
+（Windows `%APPDATA%\XCcv`、Linux `~/.local/share/xccv`，可用 `XCCV_HOME`
+指定），不写虚拟环境；`xccv doctor` 输出当前形态与数据根。Linux 跨机部署
+主口径为原生安装 + systemd（`xccv/service/install_service.sh`）；容器
+（`docker/Dockerfile`）只是可选附录。
+
+离线环境（wheelhouse）：
+
+```bash
+# 联网机：下载随包基础依赖 + Web 依赖（torch 等重依赖按 README 口径单列官方源）
+pip download numpy==2.4.6 opencv-python==4.11.0.86 Pillow==13.0.0 PyYAML==6.0.3 \
+  natsort==8.4.0 psutil==7.2.2 requests==2.34.2 loguru==0.8.0 \
+  fastapi==0.168.0 uvicorn==0.56.0 websockets==17.1 pydantic==2.13.5 \
+  python-multipart==0.0.34 -d wheelhouse/
+pip download torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128 -d torchhouse/
+
+# 离线机：本地 wheel + wheelhouse 安装（--no-index 禁网）
+pip install --no-index --find-links wheelhouse/ xccv-<版本>-py3-none-any.whl
+XCCV_HOME=/data/xccv xccv doctor    # 离线自检；权重预置到数据根 weights/
+```
+
+CI 的 `offline-wheelhouse` job 每次发布都会实证该路径可用。
 
 ---
 
