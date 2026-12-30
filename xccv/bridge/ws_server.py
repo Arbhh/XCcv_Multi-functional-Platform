@@ -70,15 +70,27 @@ def _state_path(state_file: str | None) -> Path:
 
 def _write_state(path: Path, port: int, token: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    # 原子落盘：半截状态文件会让壳读不到端口/令牌而启动失败
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.part")
+    # 原子落盘：半截状态文件会让壳读不到端口/令牌而启动失败。临时文件
+    # 以 O_EXCL + 0600 创建（旧实现先按 umask 0644 创建再 chmod，存在
+    # 短暂可读窗口）；名称带随机段防并发/预置冲突。
+    import uuid
+
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex}.part")
+    fd = None
     try:
-        tmp.write_text(json.dumps({"port": port, "token": token,
-                                   "pid": os.getpid(),
-                                   "started": time.strftime("%Y-%m-%d %H:%M:%S")}),
-                       encoding="utf-8")
+        fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fd = None
+            fh.write(json.dumps({"port": port, "token": token,
+                                 "pid": os.getpid(),
+                                 "started": time.strftime("%Y-%m-%d %H:%M:%S")}))
         os.replace(tmp, path)
     except BaseException:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
         try:
             tmp.unlink()
         except OSError:
@@ -174,33 +186,61 @@ def create_app(backend=None, token: str | None = None, extra_origins=()):
         dropped_responses: list = []   # 被丢弃响应的 id（sender 循环补发补偿）
 
         def _put(payload) -> None:
+            def _is_terminal_event(item) -> bool:
+                if not (isinstance(item, dict) and "event" in item
+                        and "id" not in item):
+                    return False
+                name = str(item.get("event") or "")
+                return name.endswith(("_done", "_failed")) or name in (
+                    "done", "failed")
+
             def _go() -> None:
-                if queue.full():
-                    # 有界下行队列背压：优先丢弃最旧的"事件"（进度/状态属
-                    # 瞬时信息）；事件之外只剩响应信封时丢弃最旧响应，并由
-                    # sender 循环补发补偿错误——请求不静默悬挂（旧缺陷：
-                    # drop-oldest 可丢响应，客户端等到超时）。
-                    victim = None
-                    buf: list = []
-                    while not queue.empty():
-                        item = queue.get_nowait()
-                        if victim is None and "event" in item \
-                                and "id" not in item:
-                            victim = item
-                            break
-                        buf.append(item)
-                    for item in buf:
-                        queue.put_nowait(item)
-                    if victim is None and not queue.empty():
-                        victim = queue.get_nowait()
-                        if isinstance(victim, dict) \
-                                and victim.get("id") is not None:
-                            dropped_responses.append(victim["id"])
-                    if victim is not None:
-                        log.warning("bridge downstream queue overflow: dropped %s",
-                                    "event" if isinstance(victim, dict)
-                                    and "event" in victim else "response")
-                queue.put_nowait(payload)
+                try:
+                    if queue.full():
+                        # 有界下行队列背压：优先丢弃最旧的非终态事件（进度/
+                        # 状态属瞬时信息）；终态事件（*_done/*_failed）尽量
+                        # 保留；只剩响应时丢弃最旧响应并由 sender 循环补发
+                        # 补偿错误——请求不静默悬挂。EOF 哨兵（None）原样保留。
+                        items = []
+                        while not queue.empty():
+                            items.append(queue.get_nowait())
+                        victim_idx = next(
+                            (i for i, it in enumerate(items)
+                             if isinstance(it, dict) and "event" in it
+                             and "id" not in it and not _is_terminal_event(it)),
+                            None)
+                        if victim_idx is None:
+                            victim_idx = next(
+                                (i for i, it in enumerate(items)
+                                 if _is_terminal_event(it)), None)
+                        if victim_idx is None:
+                            victim_idx = next(
+                                (i for i, it in enumerate(items)
+                                 if isinstance(it, dict)
+                                 and it.get("id") is not None), None)
+                        victim = None
+                        if victim_idx is not None:
+                            victim = items.pop(victim_idx)
+                            if isinstance(victim, dict) \
+                                    and "id" in victim \
+                                    and victim.get("id") is not None:
+                                dropped_responses.append(victim["id"])
+                        for item in items:
+                            queue.put_nowait(item)
+                        if queue.full():
+                            # 队列里只剩哨兵/不可丢弃项：本次 payload 放弃
+                            log.warning("bridge downstream queue overflow: "
+                                        "payload dropped (only sentinels left)")
+                            return
+                        if victim is not None:
+                            log.warning(
+                                "bridge downstream queue overflow: dropped %s",
+                                "event" if isinstance(victim, dict)
+                                and "event" in victim else "response")
+                    queue.put_nowait(payload)
+                except Exception:
+                    log.warning("bridge downstream enqueue failed",
+                                exc_info=True)
             loop.call_soon_threadsafe(_go)
 
         off = be.hub.subscribe(

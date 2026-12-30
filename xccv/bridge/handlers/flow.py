@@ -279,11 +279,12 @@ def flow_unpack(be, args):
     if p.suffix.lower() != ".xvap":
         raise BridgeError("bad_args", "请选择 .xvap 流程包")
     try:
-        flow_json, _flow = flow_web.materialize_xvap(p)
+        flow_json, _flow, notices = flow_web.materialize_xvap_with_notices(p)
     except (OSError, ValueError) as e:
         raise BridgeError("internal", f"解包失败：{e}") from e
     return {"flow_path": str(flow_json),
-            "flow_dir": str(p.parent / "流程模型" / p.stem)}
+            "flow_dir": str(p.parent / "流程模型" / p.stem),
+            "notices": notices}
 
 
 @command("flow.new_flow", required=("dir",),

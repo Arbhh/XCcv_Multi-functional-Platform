@@ -133,6 +133,8 @@ class FlowSession:
         if self.executor is None or key != self._key:
             self.ctx.logs.clear()
             self.ctx.cache_clear()   # 图已变化：节点输出缓存整体失效（模型加载等共享键缓存保留）
+            if self.ctx.snapshot_store is not None:
+                self.ctx.snapshot_store.clear()   # 图变化后旧图快照不得按节点号误取
             self.executor = Executor(norm, self.ctx)
             self._key = key
         return self.executor

@@ -229,6 +229,11 @@ class JobRunner:
             stdout = proc.stdout
             if stdout is None:
                 log.warning("作业 stdout 管道缺失（pump 线程退出）")
+                try:
+                    handle._close_pipes()
+                finally:
+                    gate.release()
+                    handle.exited.set()
                 return
             lines: queue.Queue = queue.Queue(maxsize=4096)
 
