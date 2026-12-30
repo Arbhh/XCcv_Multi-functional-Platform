@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=XCcv Multi-functional Platform
+Name[zh_CN]=XC视觉多功能平台
+Comment=Offline industrial vision platform: annotation, training, testing, flow, deployment
+Comment[zh_CN]=离线工业视觉平台：标注 · 训练 · 测试 · 流程编排 · 部署推理
+Exec=/opt/XCcv/run_main.sh
+Path=/opt/XCcv
+Icon=/opt/XCcv/xccv/webapp/src-tauri/icons/icon-256.png
+Terminal=false
+Categories=Graphics;Development;
+StartupNotify=true
+StartupWMClass=XCcv

@@ -65,8 +65,14 @@ class _ResilientRotatingHandler(RotatingFileHandler):
                 logging.getLogger(__name__).debug("降级告警写入失败: %s", exc)
 
 
-def setup_logging(platform: str, console_level: int = logging.WARNING) -> Path:
-    """初始化根日志器并写会话分隔头；返回日志文件路径。重复调用安全。"""
+def setup_logging(platform: str, console_level: int = logging.WARNING,
+                  *, console: bool = True,
+                  banner: str | None = None) -> Path:
+    """初始化根日志器并写会话分隔头；返回日志文件路径。重复调用安全。
+
+    console=False 供 stdout 被协议占用的子进程（训练 worker 的 JSON 行协议）
+    使用：只落文件，不污染协议输出。
+    """
     global _configured, _fault_file
     root = logging.getLogger()
     root.setLevel(logging.INFO)
@@ -76,10 +82,11 @@ def setup_logging(platform: str, console_level: int = logging.WARNING) -> Path:
             log_file, maxBytes=5 * 1024 * 1024, backupCount=4, encoding="utf-8")
         file_handler.setFormatter(logging.Formatter(_FMT_FILE))
         root.addHandler(file_handler)
-        console = logging.StreamHandler(sys.stdout)  # pythonw 下为 devnull，无副作用
-        console.setLevel(console_level)
-        console.setFormatter(logging.Formatter(_FMT_CONSOLE))
-        root.addHandler(console)
+        if console:
+            console_handler = logging.StreamHandler(sys.stdout)
+            console_handler.setLevel(console_level)
+            console_handler.setFormatter(logging.Formatter(_FMT_CONSOLE))
+            root.addHandler(console_handler)
         try:
             import faulthandler
 
@@ -94,7 +101,7 @@ def setup_logging(platform: str, console_level: int = logging.WARNING) -> Path:
     from . import __version__
 
     logging.getLogger("xccv").info(
-        f"===== XCcv {platform} 平台启动  v{__version__} =====")
+        banner or f"===== XCcv {platform} 平台启动  v{__version__} =====")
     return log_file
 
 
