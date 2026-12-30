@@ -13,7 +13,7 @@ from ..catalog import command
 from ..errors import BridgeError
 
 _RUN_COLORS = ["#11809c", "#e8853d", "#2e8b57"]
-_FP_V2_PREFIX = "v2:"
+_FP_V2_PREFIX = "v3:"
 
 
 def _caption(rec) -> str:
@@ -22,7 +22,7 @@ def _caption(rec) -> str:
 
 
 def _fingerprint_warnings(records, current_fp: str | None) -> list:
-    """与 CompareWindow.fingerprint_warnings 同口径（v2/non-v2 不精确比对）。"""
+    """与 CompareWindow.fingerprint_warnings 同口径（v3/旧口径不精确比对）。"""
     warnings = []
     fps = {}
     for rec in records:
@@ -35,7 +35,7 @@ def _fingerprint_warnings(records, current_fp: str | None) -> list:
         if not str(fp).startswith(_FP_V2_PREFIX) \
                 or not str(current_fp).startswith(_FP_V2_PREFIX):
             warnings.append(
-                f"ℹ 记录「{label}」使用旧口径数据指纹（不含修改时间），"
+                f"ℹ 记录「{label}」使用旧口径数据指纹，"
                 "无法与当前数据精确比对。")
             continue
         if fp != current_fp:

@@ -43,6 +43,7 @@ _PHASE_LABELS = {
     "watchdog": "内存看门狗",
 }
 _state_lock = threading.Lock()
+_start_lock = threading.Lock()
 
 
 class _ToolsJob:
@@ -153,26 +154,27 @@ def _job(be) -> _ToolsJob | None:
 
 
 def _start(be, kind: str, cmd: list) -> dict:
-    if _job(be) is not None:
-        raise BridgeError("busy", "已有模型工具作业在运行（同类互斥），请等待结束")
-    job = _ToolsJob(be, kind)
-    # 先登记后启动：瞬时退出时 _on_exit 可按身份清理并留痕
-    be._tools_job = job
-    try:
-        job.start(cmd)
-    except JobRejected as e:
-        if getattr(be, "_tools_job", None) is job:
-            be._tools_job = None
-        raise BridgeError("busy", str(e)) from e
-    except OSError as e:
-        if getattr(be, "_tools_job", None) is job:
-            be._tools_job = None
-        raise BridgeError("internal", f"{kind} 子进程启动失败：{e}") from e
-    except Exception as e:
-        if getattr(be, "_tools_job", None) is job:
-            be._tools_job = None
-        raise BridgeError("internal", f"{kind} 子进程启动失败：{e}") from e
-    return {"started": True, "message": f"{kind} 作业已启动（PID {job.handle.pid}）"}
+    with _start_lock:
+        if _job(be) is not None:
+            raise BridgeError("busy", "已有模型工具作业在运行（同类互斥），请等待结束")
+        job = _ToolsJob(be, kind)
+        # 先登记后启动：瞬时退出时 _on_exit 可按身份清理并留痕
+        be._tools_job = job
+        try:
+            job.start(cmd)
+        except JobRejected as e:
+            if getattr(be, "_tools_job", None) is job:
+                be._tools_job = None
+            raise BridgeError("busy", str(e)) from e
+        except OSError as e:
+            if getattr(be, "_tools_job", None) is job:
+                be._tools_job = None
+            raise BridgeError("internal", f"{kind} 子进程启动失败：{e}") from e
+        except Exception as e:
+            if getattr(be, "_tools_job", None) is job:
+                be._tools_job = None
+            raise BridgeError("internal", f"{kind} 子进程启动失败：{e}") from e
+        return {"started": True, "message": f"{kind} 作业已启动（PID {job.handle.pid}）"}
 
 
 def _cmd(worker: str, *args: str) -> list:
@@ -443,8 +445,8 @@ def tools_dataop(be, args):
         return {"ok": True, "message": "估算完成（只读）",
                 "count": int(result.get("estimate") or result.get("count") or 0),
                 "result": _plain(result), "rows": rows}
-    if body.get("confirm") is False:
-        raise BridgeError("bad_args", "未确认执行，已取消")
+    if body.get("confirm") is not True:
+        raise BridgeError("bad_args", "未确认执行，已取消（须显式传 confirm=true）")
     plan = plans.pop(tool, None)
     if plan is None:
         plan = _plan(tool, body)

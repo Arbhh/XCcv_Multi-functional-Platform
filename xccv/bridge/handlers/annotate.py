@@ -22,6 +22,7 @@ log = logging.getLogger(__name__)
 _SAM_CACHE_KEY = "_annot_sam_cache"
 _SAM_LOCK_KEY = "_annot_sam_lock"
 _BATCH_KEY = "_anno_batch_state"
+_BATCH_LOCK = threading.Lock()
 _PREFS_PARTS = ("platform_data", "annot_prefs.json")
 _SAM_PARAM_KEYS = ("mask_threshold", "pick", "device", "half")
 
@@ -391,57 +392,58 @@ def annot_smart_single(be, args):
          optional=("conf", "iou", "device", "skip_existing", "eps_ratio"),
          desc="Start background batch pre-annotation job")
 def anno_batch_start(be, args):
-    state = getattr(be, _BATCH_KEY, None)
-    if isinstance(state, dict) and state.get("thread") and state["thread"].is_alive():
-        raise BridgeError("busy", tr("批量预标注正在进行中"))
-    folder = Path(str(args.get("folder") or ""))
-    if not folder.is_dir():
-        raise BridgeError("not_found", tr("数据目录不存在"))
-    weights = str(args.get("weights") or "").strip()
-    if not weights:
-        raise BridgeError("bad_args", tr("批量预标注缺少目录或权重"))
-    try:
-        conf = float(args.get("conf") if args.get("conf") is not None else 0.25)
-        iou = float(args.get("iou") if args.get("iou") is not None else 0.20)
-        eps = float(args.get("eps_ratio") if args.get("eps_ratio") is not None else 0.002)
-    except (TypeError, ValueError) as exc:
-        raise BridgeError("bad_args", tr("批量预标注参数不合法")) from exc
-    job_id = uuid.uuid4().hex[:12]
-    cancel = threading.Event()
-    state = {"job_id": job_id, "cancel": cancel, "thread": None}
-    setattr(be, _BATCH_KEY, state)
-
-    def _run():
-        from ...annotation.auto_annotate import annotate_runner
-
+    with _BATCH_LOCK:
+        state = getattr(be, _BATCH_KEY, None)
+        if isinstance(state, dict) and state.get("thread") and state["thread"].is_alive():
+            raise BridgeError("busy", tr("批量预标注正在进行中"))
+        folder = Path(str(args.get("folder") or ""))
+        if not folder.is_dir():
+            raise BridgeError("not_found", tr("数据目录不存在"))
+        weights = str(args.get("weights") or "").strip()
+        if not weights:
+            raise BridgeError("bad_args", tr("批量预标注缺少目录或权重"))
         try:
-            runner = annotate_runner()
-            result = runner(
-                weights, str(folder), conf=conf, iou=iou,
-                device=str(args.get("device") or "auto"),
-                skip_annotated=bool(args.get("skip_existing", True)),
-                eps_ratio=eps,
-                progress_cb=lambda done, total, name: be.publish(
-                    "anno.progress", {"job_id": job_id, "done": int(done),
-                                      "total": int(total), "name": str(name)}),
-                cancel=cancel.is_set,
-            )
-            if cancel.is_set():
-                be.publish("anno.cancelled", {"job_id": job_id})
-            else:
-                be.publish("anno.done", {"job_id": job_id, "result": result})
-        except Exception as exc:  # background job reports via event
-            log.warning("anno batch failed", exc_info=True)
-            be.publish("anno.failed", {"job_id": job_id, "message": str(exc)})
-        finally:
-            cur = getattr(be, _BATCH_KEY, None)
-            if isinstance(cur, dict) and cur.get("job_id") == job_id:
-                cur["thread"] = None
+            conf = float(args.get("conf") if args.get("conf") is not None else 0.25)
+            iou = float(args.get("iou") if args.get("iou") is not None else 0.20)
+            eps = float(args.get("eps_ratio") if args.get("eps_ratio") is not None else 0.002)
+        except (TypeError, ValueError) as exc:
+            raise BridgeError("bad_args", tr("批量预标注参数不合法")) from exc
+        job_id = uuid.uuid4().hex[:12]
+        cancel = threading.Event()
+        state = {"job_id": job_id, "cancel": cancel, "thread": None}
+        setattr(be, _BATCH_KEY, state)
 
-    thread = threading.Thread(target=_run, daemon=True, name=f"anno-batch-{job_id}")
-    state["thread"] = thread
-    thread.start()
-    return {"job_id": job_id}
+        def _run():
+            from ...annotation.auto_annotate import annotate_runner
+
+            try:
+                runner = annotate_runner()
+                result = runner(
+                    weights, str(folder), conf=conf, iou=iou,
+                    device=str(args.get("device") or "auto"),
+                    skip_annotated=bool(args.get("skip_existing", True)),
+                    eps_ratio=eps,
+                    progress_cb=lambda done, total, name: be.publish(
+                        "anno.progress", {"job_id": job_id, "done": int(done),
+                                          "total": int(total), "name": str(name)}),
+                    cancel=cancel.is_set,
+                )
+                if cancel.is_set():
+                    be.publish("anno.cancelled", {"job_id": job_id})
+                else:
+                    be.publish("anno.done", {"job_id": job_id, "result": result})
+            except Exception as exc:  # background job reports via event
+                log.warning("anno batch failed", exc_info=True)
+                be.publish("anno.failed", {"job_id": job_id, "message": str(exc)})
+            finally:
+                cur = getattr(be, _BATCH_KEY, None)
+                if isinstance(cur, dict) and cur.get("job_id") == job_id:
+                    cur["thread"] = None
+
+        thread = threading.Thread(target=_run, daemon=True, name=f"anno-batch-{job_id}")
+        state["thread"] = thread
+        thread.start()
+        return {"job_id": job_id}
 
 
 @command("anno.batch_cancel", desc="Cancel the running batch pre-annotation job")
