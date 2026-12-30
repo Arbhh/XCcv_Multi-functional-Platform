@@ -54,6 +54,10 @@
   的 `trusted_proxies`（默认 `["127.0.0.1/32", "::1/128"]`）声明的代理才被
   采信 `X-Forwarded-For`——不可信来源伪造的 XFF 不改变判定，远端流量不会被
   误判为本机；代理未配置或链条外置于 `trusted_proxies` 时，请将列表补全。
+  **部署硬性前提**：反向代理必须以追加方式写入真实对端 IP（如 nginx
+  `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`）；若代理把
+  客户端自带的 XFF 原样透传而不追加，远端可伪造 `X-Forwarded-For: 127.0.0.1`
+  冒充回环（鉴权仍需要 Key，但会泄露 health 详情并放开 `?api_key=` 通道）。
   流程结果 `source.path` 仅对实际回环客户端或 `debug_paths: true` 回显，
   远端一律置空；
 - **路径脱敏（0.8.6 收口）**：`/v1/models/status` 与 `/v1/flows/status` 对外

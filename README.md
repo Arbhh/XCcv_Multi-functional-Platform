@@ -47,15 +47,19 @@ XCcv 是一个面向工业视觉场景的**离线桌面端**多功能深度学�
 
 ## 环境要求
 
-- Windows 10 / 11（x64）
+- Windows 10 / 11（x64）或 Ubuntu 22.04 / 24.04（x86_64）
 - Python 3.11（建议使用独立虚拟环境）
 - GPU：可选。NVIDIA 显卡可明显加快训练与推理；CPU 也能运行（建议配合小模型）
 - 磁盘：依赖（PyTorch 等）约需 6~8 GB 空间
 - 可选：TensorRT 运行库（`.engine` 导出/加载需要）。导出与加载共用同一虚拟环境，须装进该环境：
-  `venv\Scripts\pip install tensorrt`（与本机 CUDA 大版本匹配），或设置环境变量
-  `TENSORRT_DIR` 指向含 `nvinfer_10.dll` 的目录
+  `venv\Scripts\pip install tensorrt`（Windows）或 `venv/bin/pip install tensorrt`（Linux），
+  与本机 CUDA 大版本匹配；也可设置环境变量 `TENSORRT_DIR` 指向含 `nvinfer_10.dll`（Windows）
+  或 `libnvinfer.so`（Linux）的目录
 - OpenVINO 推理库（`.ovir` 加速模型，CPU 即可导出与推理）：默认随 `requirements.txt`
   安装（导出与加载均可用）
+- Linux 系统库（Ubuntu/Debian）：`libgl1 libglib2.0-0 fonts-noto-cjk`；
+  从源码构建桌面壳另需 `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev
+  librsvg2-dev libssl-dev libxdo-dev patchelf pkg-config build-essential`
 
 ## 安装
 
@@ -70,11 +74,14 @@ Web 前端（`pnpm install --frozen-lockfile` + `pnpm build` → `xccv/webapp/di
 与 Rust 工具链），最后运行环境体检给出双语结论；失败分支（无 GPU / 无网 /
 代理 / 权限 / 缺 Node 或 Rust）有中文指引。
 
-> **前端与壳构建前置**：仅源码克隆形态需要 Node.js >=18（`.nvmrc=24`）、
+> **前端与壳构建前置**：仅源码克隆形态需要 Node.js（版本矩阵固定 `v24.24.0`，`.nvmrc=24.24.0`）、
 > pnpm 10.34.9 与 Rust 工具链（`install.bat` 会自动执行
 > `corepack prepare pnpm@10.34.9 --activate` 兜底）；发布包已自带预编译壳，
-> 开箱即用。仅用无头推理服务时，可在无 Node 机器上运行
-> `python tools\setup_env.py --skip-web`。
+> 开箱即用。**缺 Node 时安装器自动下载版本矩阵中的 Node.js**（官方源失败回退国内镜像，
+> SHA-256 校验，解压到 `platform_data/tools/node/`，不入库；`--no-download-node` 可关闭，
+> `--node-mirror` 可指定镜像）；**缺 Rust 时安装器以 `[y/N]` 询问是否自动安装 rustup**
+> （minimal stable；`--install-rust` / `--no-install-rust` 可免交互指定）。仅用无头推理服务时，
+> 可在无 Node 机器上运行 `python tools\setup_env.py --skip-web`。
 
 **手动安装**（等价步骤）：
 
@@ -117,16 +124,67 @@ python tools\env_check.py
 > （versions.json / requirements.txt 注释 / constraints.txt / ci.yml /
 > README 中英）由 `tools/doc_reconcile.py` 依赖对账保障一致。
 
+**Linux 安装（Ubuntu 22.04 / 24.04）**：
+
+```bash
+# 1) 系统依赖：Python 3.11 + OpenCV 运行库 + 中文字体
+sudo apt-get update
+sudo apt-get install -y python3.11 python3.11-venv libgl1 libglib2.0-0 fonts-noto-cjk
+#    从源码构建桌面壳还需 C 编译器与 Tauri 开发库（发布包带预编译壳可跳过）：
+sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev \
+  libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev patchelf
+
+# 2) 一键安装（等价于 Windows 的 install.bat）：创建 venv、装依赖、写 python_path.txt、体检
+bash install.sh
+
+# 3) 启动主界面（其余平台入口在 scripts/run_*.sh）
+./run_main.sh
+```
+
+发布包自带预编译的 Linux 桌面壳（`xccv/webapp/src-tauri/target/release/XCcv*`），
+解压后执行 `bash install.sh` 即可，无需 Node/Rust；从源码克隆时安装器会自动构建前端与壳：
+缺 Node 自动下载版本矩阵版本（v24.24.0），缺 Rust 询问 y/n 是否安装，缺 C 编译器/Tauri 开发库时
+`install.sh` 会列出缺包并询问是否用 apt-get 安装（也可手工执行上方第二条 apt 命令）。
+Linux 推理服务可注册为 systemd 单元：`sudo bash xccv/service/install_service.sh`
+（Windows 仍用 `xccv/service/install_service.bat` 注册 NSSM 服务）。
+
+> **Linux 已知差异**：C# 测试示例依赖 Windows .NET Framework，Linux 不提供入口；
+> 托盘由 AppIndicator 承载，左键直接弹出菜单（菜单含「显示推理服务窗」）；
+> 无合成器的桌面环境会自动把灵动岛降级为不透明胶囊窗。
+
+**pip / wheel 形态（引擎与服务部署）**：除上述桌面发布包外，项目同时提供
+Python wheel 分发（单一发行包，产物随 CI `wheels` job 构建并附 sha256 清单，
+从 Release 附件或私仓获取）：
+
+- `xccv-<版本>-py3-none-any.whl`：平台全量包——算法引擎（模型推理/训练/导出
+  API 与 `xccv-engine` 命令行随包提供）+ 各平台后端与 `xccv` 命令行；
+  基础依赖随包自动安装，深度学习栈（`xccv[torch]`）与服务栈（`xccv[web]`）
+  按 extras 按需安装。
+
+```bash
+pip install xccv-<版本>-py3-none-any.whl
+xccv doctor                                        # 环境体检
+xccv service --host 127.0.0.1 --port 8600          # 推理服务（/v1/health）
+xccv-engine predict --model best.pt --image sample.png   # 引擎命令行推理
+```
+
+安装态的运行数据（日志/项目/权重/服务配置）一律落在用户数据根——Windows
+`%APPDATA%\XCcv`、Linux `~/.local/share/xccv`，可用 `XCCV_HOME` 环境变量指定——
+不写入虚拟环境。引擎 API 与命令行的详细用法见
+[docs/引擎API与CLI.md](docs/引擎API与CLI.md)；离线环境的 wheelhouse 组织方式见
+FAQ「离线环境怎么装」。桌面界面（各平台窗口）仍由发布包预编译壳承载——
+pip 形态定位为引擎使用、推理服务、无头桥宿主与浏览器开发模式，不替代桌面壳。
+
 ## 快速开始
 
-> **启动环境（重要）**：全部平台由 Tauri 桌面壳承载（WebView2），前端产物内嵌于壳可执行文件；发布包已自带预编译壳，源码克隆形态由安装器一键构建前端与壳。
+> **启动环境（重要）**：全部平台由 Tauri 桌面壳承载（Windows 用 WebView2，Linux 用 WebKitGTK），前端产物内嵌于壳可执行文件；发布包已自带预编译壳，源码克隆形态由安装器一键构建前端与壳。
 > 每个平台使用独立可执行文件（`XCcv.exe` 主平台，`XCcvDeploy.exe` 推理服务 /
 > `XCcvModelLoad.exe` 模型加载 / `XCcvCSharp.exe` C# 测试 / `XCcvFlow.exe` 流程图编辑器 /
 > `XCcvAnnotation.exe` / `XCcvTraining.exe` / `XCcvTesting.exe` / `XCcvTools.exe` /
 > `XCcvDefectGen.exe`），任务管理器与任务栏图标按平台区分。
-> 根目录 `run_main.bat` 与 `install.bat` 为纯 ASCII 脚本，**不要求本目录存在 venv**，
+> 根目录 `run_main.bat` / `run_main.sh` 与 `install.bat` / `install.sh` 为纯 ASCII 脚本，**不要求本目录存在 venv**，
 > 按下列优先级逐个实测；
-> 其余平台入口在 `scripts\`（自动回溯仓库根，从任何位置双击均可用）：
+> 其余平台入口在 `scripts\`（Windows）或 `scripts/run_*.sh`（Linux，自动回溯仓库根，从任何位置运行均可用）：
 >
 > 1. `XCCV_PY` 环境变量；
 > 2. 本目录 `python_path.txt`（一行：指向 python.exe 的完整路径）；
@@ -141,7 +199,7 @@ python tools\env_check.py
 > **单虚拟环境**：`install.bat` 创建仓库根 `venv` 并写入 `python_path.txt`，桥宿主、
 > 训练/剪枝/加速导出等任务子进程共用同一解释器（经 `app_paths.engine_python()` 解析）。
 
-双击根目录 `run_main.bat`（或 `python run.py main`）打开主界面，按卡片进入各平台：
+双击根目录 `run_main.bat`（Windows）或运行 `./run_main.sh`（Linux），等价于 `python run.py main`，打开主界面，按卡片进入各平台：
 
 1. **标注**：新建项目 → 导入图片 → 绘制矩形 / 多边形（可选按 S 使用 AI 智能多边形）；
 2. **训练**：选择项目与模型（分类 / 检测 / 分割 / 异常检测 / OCR）→ 快速配置或专家模式 → 开始训练，实时查看曲线与逐类指标；
@@ -233,13 +291,15 @@ XCcv-Multi-functional-Platform/
 │   ├── webapp/            #   前端源码（React + TS + Vite）+ src-tauri 桌面壳
 │   └── assets/            #   图标资源
 ├── tests/                 # 33 个领域测试模块 + tests/modules/（3 行为锁）
-├── scripts/               # 各平台启动脚本（自动回溯仓库根）
+├── scripts/               # 各平台启动脚本（Windows .bat / Linux .sh，自动回溯仓库根）
 ├── tools/                 # 安装器 / 权重下载 / 环境体检 / 文档对账 / 测试运行器 / Qt 残留扫描
 ├── docs/                  # 快速上手 / FAQ / 使用手册 / 项目简介 / 配图
 ├── licenses/              # 许可证文本（AGPL-3.0 / MIT / Apache-2.0 / BSD-3）
 ├── requirements.txt
-├── run_main.bat           # 主界面启动脚本（根目录唯一启动入口）
-└── install.bat            # 一键环境安装器入口
+├── run_main.bat           # 主界面启动脚本（Windows 根目录唯一启动入口）
+├── install.bat            # Windows 一键环境安装器入口
+├── run_main.sh            # Linux 主界面启动脚本
+└── install.sh             # Linux 一键环境安装器入口
 ```
 
 运行期数据（项目、日志、运行配置）生成于 `platform_data/`，不随仓库分发；
@@ -248,7 +308,7 @@ XCcv-Multi-functional-Platform/
 
 ## 桌面壳与前端开发说明
 
-- **架构分层**：每个平台对应一个独立桌面壳可执行文件（Tauri 2 + WebView2；`XCcv.exe` 主平台，`XCcvDeploy.exe` / `XCcvModelLoad.exe` / `XCcvCSharp.exe` / `XCcvFlow.exe` / `XCcvAnnotation.exe` / `XCcvTraining.exe` / `XCcvTesting.exe` / `XCcvTools.exe` / `XCcvDefectGen.exe`）→
+- **架构分层**：每个平台对应一个独立桌面壳可执行文件（Tauri 2；Windows 用 WebView2、Linux 用 WebKitGTK；`XCcv.exe` 主平台，`XCcvDeploy.exe` / `XCcvModelLoad.exe` / `XCcvCSharp.exe` / `XCcvFlow.exe` / `XCcvAnnotation.exe` / `XCcvTraining.exe` / `XCcvTesting.exe` / `XCcvTools.exe` / `XCcvDefectGen.exe`；Linux 无 `.exe` 后缀，`XCcvCSharp` 仅在 Windows 提供入口）→
   拉起零 Qt 的 Python 桥宿主（`xccv/bridge/ws_server.py`，回环 WebSocket + 令牌/来源校验）→
   页面为 `xccv/webapp/dist`（`ws` / `mock` 两种传输）；全部 ML（训练/推理/SAM 智能标注/
   流程 AI 算子/AI 批量预标注/剪枝/加速导出）经 jobs 任务子进程（协议 v1）执行，

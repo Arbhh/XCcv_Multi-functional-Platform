@@ -25,6 +25,8 @@
 !/run_main.bat
 !/install.bat
 !/.npmrc
+!/run_main.sh
+!/install.sh
 !/.github/
 
 # ---- 发布目录（整目录放行，目录内产物按下文排除）----
@@ -32,6 +34,7 @@
 !/tests/
 !/tools/
 !/licenses/
+!/docker/
 
 # ---- scripts/：仅放行发布脚本 ----
 !/scripts/
@@ -43,6 +46,14 @@ scripts/*
 !/scripts/run_service.bat
 !/scripts/run_testing.bat
 !/scripts/run_training.bat
+!/scripts/run_annotation.sh
+!/scripts/run_defectgen.sh
+!/scripts/run_deploy.sh
+!/scripts/run_modeltools.sh
+!/scripts/run_service.sh
+!/scripts/run_testing.sh
+!/scripts/run_training.sh
+!/scripts/xccv.desktop
 
 # ---- docs/：仅放行用户向文档 ----
 !/docs/
@@ -60,6 +71,8 @@ docs/*
 !/docs/项目简介_EN.md
 !/docs/显卡掉频排查指引.md
 !/docs/ONNX模型后端与插件规范.md
+!/docs/引擎API与CLI.md
+!/docs/Engine_API_and_CLI_EN.md
 !/docs/images/
 !/docs/examples/
 
