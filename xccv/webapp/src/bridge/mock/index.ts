@@ -310,7 +310,7 @@ export class MockState {
     switch (cmd as CommandName) {
       case 'system.bootstrap':
         return {
-          lang: this.lang, theme: this.theme, version: '0.9.1-mock', host: 'dev' as const,
+          lang: this.lang, theme: this.theme, version: '0.9.0-mock', host: 'dev' as const,
           app_root: 'E:/demo', engine_python: 'E:/demo/venv/Scripts/python.exe',
           engine_ready: true, platform: 'win32', commands: [...COMMAND_NAMES],
         }

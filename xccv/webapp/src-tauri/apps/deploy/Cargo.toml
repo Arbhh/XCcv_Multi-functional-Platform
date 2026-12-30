@@ -1,6 +1,6 @@
 [package]
 name = "xccv-app-deploy"
-version = "0.9.1"
+version = "0.9.0"
 description = "XCcv deploy platform shell"
 edition = "2021"
 publish = false

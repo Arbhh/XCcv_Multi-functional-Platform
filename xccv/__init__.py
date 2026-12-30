@@ -2,7 +2,7 @@
 
 # 版本单源必须最先定义：本包 __init__ 经 app_paths 接线引擎层（engine 包
 # 导入时的版本回退链 `from .. import __version__` 依赖它已就位）。
-__version__ = "0.9.1"
+__version__ = "0.9.0"
 
 import os as _os
 
