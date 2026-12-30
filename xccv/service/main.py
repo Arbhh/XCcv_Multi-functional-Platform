@@ -1,10 +1,12 @@
-"""推理服务入口：uvicorn 启动（无头，禁 PyQt）。
+"""推理服务入口：uvicorn 启动（无头服务，不依赖界面库）。
 
 开发态：`python -m xccv.service.main --port 8600`
-打包态：XCcv推理服务.exe（NSSM 注册为 Windows 服务）。
+服务态：Windows 由 install_service.bat 注册为系统服务（NSSM）；
+Linux 由 install_service.sh 注册为 systemd 单元（xccv-inference.service）。
 """
 
 import argparse
+import ipaddress
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -147,12 +149,34 @@ def create_app(config=None) -> FastAPI:
     async def _count_requests(request: Request, call_next):
         response = await call_next(request)
         route = request.scope.get("route")
-        endpoint = getattr(route, "path", None) or request.url.path
+        # 未匹配路由一律归一为 unmatched：原始路径进标签会让未鉴权请求
+        # 逐路径撑爆指标基数（旧缺陷，Registry 侧另有序列数上限兜底）
+        endpoint = getattr(route, "path", None) or "unmatched"
         request.app.state.metrics.inc(
             "requests_total",
             (("endpoint", endpoint), ("method", request.method),
              ("code", str(response.status_code))))
         return response
+
+    # ---- 反代拓扑收口：allow_any_path 是回环单用户语义，经可信代理到达
+    #      的非回环实际客户端一旦出现即整体关闭（nginx 同机反代下服务仍绑
+    #      127.0.0.1，仅按绑定地址收口拦不住远端持 Key 客户端加载任意本地
+    #      路径——旧缺陷） ----
+    @app.middleware("http")
+    async def _proxy_topology_guard(request: Request, call_next):
+        if cfg.allow_any_path:
+            from .api.deps import actual_client_ip
+
+            ip = actual_client_ip(request)
+            try:
+                remote = ip is not None and not ipaddress.ip_address(ip).is_loopback
+            except ValueError:
+                remote = False
+            if remote:
+                cfg.allow_any_path = False
+                log.warning("检测到经可信代理的非回环客户端（%s）：已强制关闭 "
+                            "allow_any_path（跨机加载走 model_dirs 白名单）", ip)
+        return await call_next(request)
 
     # ---- /docs 自托管（需求：默认 swagger 资源走 CDN，离线环境会空白） ----
     from pathlib import Path as _Path
@@ -269,7 +293,7 @@ def create_app(config=None) -> FastAPI:
     app.state.flow_manager = FlowManager(max_loaded=cfg.max_loaded_models,
                                          lock_wait_s=cfg.infer_wait_s)
 
-    # ---- health（免 Key 供服务监控/NSSM 探活；health_require_key 可整体上锁） ----
+    # ---- health（免 Key 供服务监控/探活；health_require_key 可整体上锁） ----
     from .api.deps import get_manager
 
     @app.get("/v1/health", tags=["health"],
@@ -278,7 +302,7 @@ def create_app(config=None) -> FastAPI:
     def health(request: Request):
         """详情分级：auto=回环全量/跨机剥离，full/minimal 强制口径。
 
-        剥离形态仅保留存活信号与版本（NSSM/探活兼容），
+        剥离形态仅保留存活信号与版本（探活兼容），
         GPU 详情与模型池规模不下发跨机。
         """
         cfg_ = request.app.state.config
@@ -289,17 +313,19 @@ def create_app(config=None) -> FastAPI:
                 "uptime_s": round(time.time() - request.app.state.started, 1),
                 "detail": "full" if full else "minimal"}
         if full:
-            import torch
-
             gpu = {}
             try:
+                import torch
+
                 if torch.cuda.is_available():
                     free, total = torch.cuda.mem_get_info()
                     gpu = {"free_mb": round(free / 2**20, 1),
                            "total_mb": round(total / 2**20, 1)}
-            except Exception:
-                log.debug("健康检查显存探测失败", exc_info=True)
-            info["device"] = "cuda" if torch.cuda.is_available() else "cpu"
+                device = "cuda" if torch.cuda.is_available() else "cpu"
+            except ImportError:
+                # torch 未随装（xccv[torch] 按需安装），健康探针不得因此 500
+                device = "cpu"
+            info["device"] = device
             info["gpu"] = gpu
             info["loaded_models"] = len(get_manager(request).list())
         return info

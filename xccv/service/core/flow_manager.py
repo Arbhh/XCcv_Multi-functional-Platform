@@ -68,6 +68,7 @@ class FlowManager:
         self._entries: dict[str, FlowEntry] = {}
         self._seq = itertools.count(1)
         self._loading: dict[str, threading.Lock] = {}  # per-path 单飞锁（与模型池同语义）
+        self._load_lock = threading.Lock()  # 全局加载串行（约束并发加载峰值资源）
 
     def list(self) -> list[dict]:
         with self._lock:
@@ -86,6 +87,11 @@ class FlowManager:
         return entry
 
     def load(self, path: Path, alias: str, cfg) -> FlowEntry:
+        """加载流程（全局加载串行，并发加载不叠加峰值资源）。"""
+        with self._load_lock:
+            return self._load_impl(path, alias, cfg)
+
+    def _load_impl(self, path: Path, alias: str, cfg) -> FlowEntry:
         """加载 .xvap/.json 为常驻流程（同路径幂等；LRU 淘汰最久未用）。
 
         cfg 用于 .json 流程内模型引用的白名单校验（.xvap 内嵌模型解包到

@@ -79,7 +79,12 @@ def run_loaded_flow(request: Request, flow_id: str = Form(...),
     """运行已加载流程：multipart 图片或本地图路径 → 统一流程 JSON（含 verdict）。"""
     cfg = get_config(request)
     acquire_gate(request)
-    tmp = Path(tempfile.mkdtemp(prefix="xccv_frun_"))
+    try:
+        tmp = Path(tempfile.mkdtemp(prefix="xccv_frun_"))
+    except Exception:
+        # 临时目录创建失败（磁盘满/权限）必须归还闸槽，否则队列次次 429
+        release_gate(request)
+        raise
     try:
         if image is not None and image.filename:
             # 与其余上传路径同入口：流式计量限额 + 像素上限（分块无声明体同样受控）

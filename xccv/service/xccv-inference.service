@@ -1,0 +1,27 @@
+[Unit]
+Description=XCcv Inference Service (local HTTP inference API)
+Documentation=file://__XCCV_ROOT__/docs/使用手册.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__XCCV_USER__
+WorkingDirectory=__XCCV_ROOT__
+ExecStart=__XCCV_PY__ -m xccv.service.main --host __XCCV_HOST__ --port __XCCV_PORT__
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONIOENCODING=utf-8
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+ReadWritePaths=__XCCV_ROOT__/platform_data __XCCV_ROOT__/xccv/engine/weights
+StandardOutput=append:__XCCV_ROOT__/platform_data/logs/service.out.log
+StandardError=append:__XCCV_ROOT__/platform_data/logs/service.err.log
+
+[Install]
+WantedBy=multi-user.target

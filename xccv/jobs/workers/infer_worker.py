@@ -182,6 +182,7 @@ class _Session:
         import numpy as np
 
         self._require_model()
+        image: np.ndarray | None
         if req.get("image_png"):
             buf = np.frombuffer(base64.b64decode(req["image_png"]),
                                 dtype=np.uint8)
@@ -310,7 +311,9 @@ class _Session:
         self.stop_event.clear()
         total = len(paths)
         self._warm_up(paths[0], conf, iou, tiled)
-        results, costs, coco_payloads = [], [], []
+        results: list = []
+        costs: list = []
+        coco_payloads: list = []
         unreadable = []
         stopped = False
         for i, p in enumerate(paths, start=1):
@@ -555,7 +558,15 @@ def _materialize_xvap(path: Path) -> tuple:
     with os.fdopen(fd, "wb") as f:
         f.write(models[model_name])
     tmp_path = Path(tmp)
-    return tmp_path, tmp_path, graph_to_chain(flow)
+    try:
+        chain = graph_to_chain(flow)
+    except Exception:
+        try:
+            tmp_path.unlink()
+        except OSError:
+            pass
+        raise
+    return tmp_path, tmp_path, chain
 
 
 def _resolve_flow(weights: Path) -> tuple:
@@ -701,8 +712,9 @@ def _handle(session: _Session, cmd: str, req: dict, selftest: bool) -> dict:
 def _next_request(requests: "queue.Queue", reader: ControlReader):
     """取下一条请求；管道断开返回 None。
 
-    连续排队的 predict 只保留最新一条，其余立即回 superseded——快速切图
-    时不再推理已被翻走的图片（其余请求保持原顺序）。
+    每段连续排队的 predict 折叠为最后一条，更早的立即回 superseded——
+    快速切图时只推理最新一张（旧实现方向写反：执行最旧请求、最新请求
+    回队尾）。非 predict 请求保持原顺序穿过。
     """
     try:
         req = requests.get(timeout=_IDLE_POLL_SEC)
@@ -716,21 +728,31 @@ def _next_request(requests: "queue.Queue", reader: ControlReader):
             batch.append(requests.get_nowait())
         except queue.Empty:
             break
-    keep, last_predict = [], None
+
+    def _supersede(stale) -> None:
+        emit(event="result", id=stale.get("id"), ok=False,
+             error={"type": "superseded",
+                    "message": "已被更新的切图请求取代"})
+
+    collapsed: list = []
+    run: list = []
     for item in batch:
         if item.get("cmd") == "predict":
-            if last_predict is not None:
-                emit(event="result", id=last_predict.get("id"), ok=False,
-                     error={"type": "superseded",
-                            "message": "已被更新的切图请求取代"})
-            last_predict = item
-            keep.append(item)
-        else:
-            last_predict = None
-            keep.append(item)
-    for item in keep[1:]:
+            run.append(item)
+            continue
+        for stale in run[:-1]:
+            _supersede(stale)
+        if run:
+            collapsed.append(run[-1])
+        run = []
+        collapsed.append(item)
+    for stale in run[:-1]:
+        _supersede(stale)
+    if run:
+        collapsed.append(run[-1])
+    for item in collapsed[1:]:
         requests.put(item)
-    return keep[0]
+    return collapsed[0]
 
 
 def _preload() -> None:
@@ -816,8 +838,9 @@ def main(argv=None) -> int:
                               float(args.conf), float(args.iou))
         except Exception as e:
             log.exception("复盘批量失败: %s", e)
-            emit(event="done", ok=False, message=f"{type(e).__name__}: {e}",
-                 metrics={})
+            message = f"{type(e).__name__}: {e}"
+            emit(event="error", message=message)
+            emit(event="done", ok=False, message=message, metrics={})
             return 0
         emit(event="done", ok=True, message="", metrics=data)
         return 0
