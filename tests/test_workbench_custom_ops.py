@@ -144,6 +144,32 @@ class CustomOpsScriptGuardTest(unittest.TestCase):
             fn({}, {}, SimpleNamespace(exc=SystemExit(2)))
         self.assertIn("SystemExit", str(cm.exception))
 
+    def test_from_import_star_and_member_bypass_blocked(self):
+        """from numpy import * / load / ctypeslib 与内部槽不得绕过守卫。"""
+        import types
+
+        import numpy as np
+
+        for code in (
+            "from numpy import *\ndef run(inputs, params, ctx):\n    return {}\n",
+            ("from numpy import ctypeslib\ndef run(inputs, params, ctx):\n"
+             "    return {}\n"),
+        ):
+            self.assertTrue(custom_ops.check_script(code), code)
+        with self.assertRaises(ImportError):
+            custom_ops._safe_import("numpy", {}, {}, ("*",), 0)
+        g = custom_ops._safe_import("numpy", {}, {}, ("load",), 0)
+        self.assertNotIsInstance(g, types.ModuleType)
+        self.assertIs(g.load, custom_ops._guarded_np_load)
+        with self.assertRaises(AttributeError):
+            _ = g.ctypeslib
+        gm = custom_ops._GuardedModule(np, "np")
+        with self.assertRaises(AttributeError):
+            _ = gm._mod
+        # from numpy import random 返回受守卫的子模块代理
+        rnd = custom_ops._safe_import("numpy", {}, {}, ("random",), 0)
+        self.assertTrue(hasattr(rnd.random, "randint"))
+
 
 if __name__ == '__main__':
     unittest.main()

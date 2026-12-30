@@ -790,6 +790,9 @@ class PackagingModernizationTest(unittest.TestCase):
         self.assertIn("torch", extras)
         self.assertIn("web", extras)
         self.assertIn("dev", extras)
+        # torch/torchvision 必须按显卡官方源单独安装，不得裸钉进 extras
+        for pin in extras["torch"]:
+            self.assertFalse(pin.startswith(("torch==", "torchvision==")), pin)
         self.assertEqual("xccv/__init__.py",
                          data["tool"]["hatch"]["version"]["path"])
         wheel = data["tool"]["hatch"]["build"]["targets"]["wheel"]
@@ -891,6 +894,98 @@ class PackagingModernizationTest(unittest.TestCase):
         with contextlib.redirect_stdout(buf):
             self.assertEqual(0, eng_cli.main(["version"]))
         self.assertEqual("xccv-engine " + __version__, buf.getvalue().strip())
+
+
+class HotfixRegressionLocksTest(unittest.TestCase):
+    """热补丁增补批静态回归锁（壳/前端/服务/工具链的增量缺陷）。"""
+
+    def test_flow_shell_global_tauri_and_token_log_stripped(self):
+        import json
+
+        flow = json.loads((REPO / "xccv" / "webapp" / "src-tauri" / "apps"
+                           / "flow" / "tauri.conf.json").read_text(encoding="utf-8"))
+        main = json.loads((REPO / "xccv" / "webapp" / "src-tauri" / "apps"
+                           / "main" / "tauri.conf.json").read_text(encoding="utf-8"))
+        self.assertTrue(flow["app"]["withGlobalTauri"])
+        self.assertFalse(main["app"]["withGlobalTauri"])
+        lib = (REPO / "xccv" / "webapp" / "src-tauri" / "src"
+               / "lib.rs").read_text(encoding="utf-8")
+        self.assertIn("split('#')", lib)
+        self.assertIn("if !launch.selftest", lib)
+
+    def test_host_platform_from_bootstrap_not_ua(self):
+        plat = (REPO / "xccv" / "webapp" / "src" / "lib"
+                / "platform.ts").read_text(encoding="utf-8")
+        self.assertIn("setHostPlatform", plat)
+        self.assertIn("hostPlatform === 'linux'", plat)
+        self.assertNotIn("userAgent", plat)
+        prefs = (REPO / "xccv" / "webapp" / "src" / "app"
+                 / "preferences.ts").read_text(encoding="utf-8")
+        self.assertIn("setHostPlatform(info.platform)", prefs)
+
+    def test_rust_runtime_hardening_locks(self):
+        host = (REPO / "xccv" / "webapp" / "src-tauri" / "src"
+                / "host.rs").read_text(encoding="utf-8")
+        for token in ("XDG_RUNTIME_DIR", "kill_group", "killpg"):
+            self.assertIn(token, host)
+        log = (REPO / "xccv" / "webapp" / "src-tauri" / "src"
+               / "logger.rs").read_text(encoding="utf-8")
+        self.assertIn("ensure_open", log)
+        desk = (REPO / "xccv" / "webapp" / "src-tauri" / "src"
+                / "desktop.rs").read_text(encoding="utf-8")
+        self.assertIn("return Ok(())", desk)
+
+    def test_bridge_overflow_terminal_and_sentinel(self):
+        ws = (REPO / "xccv" / "bridge" / "ws_server.py").read_text(encoding="utf-8")
+        self.assertIn("_is_terminal_event", ws)
+        self.assertIn("isinstance(it, dict)", ws)
+        self.assertIn("O_EXCL", ws)
+        err = (REPO / "xccv" / "webapp" / "src" / "bridge"
+               / "errorHints.tsx").read_text(encoding="utf-8")
+        self.assertIn("bridge_overflow", err)
+
+    def test_service_hardening_locks(self):
+        rs = (REPO / "xccv" / "service" / "install_service.sh").read_text(
+            encoding="utf-8")
+        for token in ("install -d", "chown", "RUN_GROUP", "stat -c %U"):
+            self.assertIn(token, rs)
+        unit = (REPO / "xccv" / "service" / "xccv-inference.service").read_text(
+            encoding="utf-8")
+        self.assertIn('ExecStart="__XCCV_PY__"', unit)
+        self.assertIn('WorkingDirectory="__XCCV_ROOT__"', unit)
+        self.assertIn("StandardOutput=journal", unit)
+        ws = (REPO / "xccv" / "service" / "api" / "routes_ws.py").read_text(
+            encoding="utf-8")
+        self.assertIn("_HANDSHAKE_TIMEOUT_S", ws)
+        self.assertIn("asyncio.wait_for", ws)
+        dg = (REPO / "xccv" / "defectgen" / "backend" / "app.py").read_text(
+            encoding="utf-8")
+        self.assertIn("_SAM_LOCK", dg)
+        for name in ("api_composite", "api_scene_preview", "api_poisson_preview",
+                     "api_paint_defect", "api_instance_preview",
+                     "api_placement_map", "api_raw_encode"):
+            self.assertNotIn(f"async def {name}", dg)
+            self.assertIn(f"def {name}", dg)
+        fl = (REPO / "xccv" / "service" / "core" / "flow_manager.py").read_text(
+            encoding="utf-8")
+        self.assertIn("unpack_to_dir_with_notices", fl)
+        self.assertIn("acquire(timeout=self._lock_wait)", fl)
+
+    def test_tooling_hardening_locks(self):
+        bw = (REPO / "tools" / "build_wheels.py").read_text(encoding="utf-8")
+        self.assertIn("_git_tracked", bw)
+        self.assertIn("SHA256SUMS.txt", bw)
+        cw = (REPO / "tools" / "check_wheel_contents.py").read_text(
+            encoding="utf-8")
+        self.assertIn("_junk_member", cw)
+        pk = (REPO / "tools" / "pack_linux_release.py").read_text(encoding="utf-8")
+        self.assertIn("mtime=0", pk)
+        ci = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("permissions:", ci)
+        tc = (REPO / "xccv" / "webapp" / "src-tauri"
+              / "rust-toolchain.toml").read_text(encoding="utf-8")
+        self.assertIn("channel = ", tc)
+        self.assertIn("--default-toolchain 1.100.1", ci)
 
 
 class PipInstallFormsTest(unittest.TestCase):
