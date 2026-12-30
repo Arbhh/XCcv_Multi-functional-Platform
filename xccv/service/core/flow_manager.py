@@ -58,6 +58,7 @@ class FlowEntry:
     last_used: float = 0.0
     loaded_at: float = 0.0
     retired: bool = False
+    notices: list = field(default_factory=list)   # 导入提示（内嵌 pickle 模型来源可信性）
 
 
 class FlowManager:
@@ -76,7 +77,8 @@ class FlowManager:
             # 路径脱敏：对外只回文件名（服务端目录结构不出网）
             return [{"flow_id": e.flow_id, "alias": e.alias,
                      "path": PureWindowsPath(e.path).name,
-                     "loaded_at": e.loaded_at, "last_used": e.last_used}
+                     "loaded_at": e.loaded_at, "last_used": e.last_used,
+                     "notices": list(e.notices)}
                     for e in items]
 
     def get(self, flow_id: str) -> FlowEntry:
@@ -87,9 +89,13 @@ class FlowManager:
         return entry
 
     def load(self, path: Path, alias: str, cfg) -> FlowEntry:
-        """加载流程（全局加载串行，并发加载不叠加峰值资源）。"""
-        with self._load_lock:
+        """加载流程（全局加载串行，并发加载不叠加峰值资源；等待超时 429）。"""
+        if not self._load_lock.acquire(timeout=self._lock_wait):
+            raise FlowBusy(f"流程加载繁忙（等待超过 {self._lock_wait:g}s），请稍后重试")
+        try:
             return self._load_impl(path, alias, cfg)
+        finally:
+            self._load_lock.release()
 
     def _load_impl(self, path: Path, alias: str, cfg) -> FlowEntry:
         """加载 .xvap/.json 为常驻流程（同路径幂等；LRU 淘汰最久未用）。
@@ -124,11 +130,24 @@ class FlowManager:
                 if pkg_dir.parent != base_dir:
                     raise ValueError("流程别名不合法")
                 pkg_dir.mkdir(parents=True, exist_ok=True)
+                notices: list = []
                 try:
                     if path.suffix.lower() == ".xvap":
                         local_pkg = pkg_dir / path.name
                         shutil.copyfile(path, local_pkg)
-                        flow, _model_dir = fp.unpack_to_dir(local_pkg)
+                        flow, _model_dir, notices = fp.unpack_to_dir_with_notices(local_pkg)
+                        # 解包后的模型引用必须落在本次解包目录内（白名单内收口）
+                        pkg_root = pkg_dir.resolve()
+                        for n in flow.get("nodes") or []:
+                            for _key, ref in fp.model_refs(n):
+                                try:
+                                    Path(ref).resolve().relative_to(pkg_root)
+                                except (OSError, ValueError) as exc:
+                                    raise ValueError(
+                                        f"流程包模型引用越出解包目录：{ref}") from exc
+                        if notices:
+                            log.warning("流程 %s 导入提示：%s", path.name,
+                                        "；".join(notices))
                     elif path.suffix.lower() == ".json":
                         flow = json.loads(path.read_text(encoding="utf-8"))
                         _check_flow_model_paths(flow, cfg)
@@ -150,7 +169,7 @@ class FlowManager:
                     entry = FlowEntry(flow_id=flow_id, alias=alias or path.stem,
                                       path=key, flow=flow,
                                       session=FlowSession(), loaded_at=now,
-                                      last_used=now)
+                                      last_used=now, notices=list(notices))
                     self._entries[flow_id] = entry
                 for old in evicted:
                     self._release_entry(old)

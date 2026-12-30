@@ -47,6 +47,7 @@ async def _deny(ws: WebSocket, code: int, message: str) -> None:
 
 
 _MAX_WS_CONNECTIONS = 16
+_HANDSHAKE_TIMEOUT_S = 10.0
 
 
 def _origin_allowed(origin: str) -> bool:
@@ -82,7 +83,9 @@ async def ws_infer(ws: WebSocket):
     ws.app.state.ws_active = active + 1
     try:
         try:
-            header = json.loads(await ws.receive_text())
+            # 首帧限时：未鉴权连接占满 16 槽后不发首帧会让合法客户端持续 1013
+            header = json.loads(await asyncio.wait_for(
+                ws.receive_text(), timeout=_HANDSHAKE_TIMEOUT_S))
         except Exception:
             log.debug("WebSocket 握手异常（已按 1008 关闭）", exc_info=True)
             await ws.close(code=1008)

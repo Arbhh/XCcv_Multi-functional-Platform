@@ -61,6 +61,16 @@ def _unpack_xvap_bytes(data: bytes, model_dir: Path,
         props = n.setdefault("properties", {})
         for key, name in fp.model_refs(n):
             props[key] = str(model_dir / PureWindowsPath(name).name)
+    # 解包后的模型引用必须落在本次解包目录内（白名单内收口）
+    model_root = model_dir.resolve()
+    for n in flow.get("nodes", []):
+        for _key, ref in fp.model_refs(n):
+            try:
+                Path(ref).resolve().relative_to(model_root)
+            except (OSError, ValueError) as exc:
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"流程包模型引用越出解包目录：{ref}") from exc
     return flow
 
 
@@ -71,23 +81,58 @@ def _check_flow_model_paths(flow: dict, _allowed) -> None:
             _allowed(name)
 
 
-_OUTPUT_DIR_PARAM_KEYS = ("out_dir", "save_dir")
+_OUTPUT_DIR_PARAM_KEYS = ("out_dir", "save_dir", "out_path", "flat_path",
+                          "template_path")
 
 
 def _reject_remote_output_paths(flow: dict) -> None:
-    """上传流程禁止携带输出目录参数：out_dir/save_dir 会让流程节点在服务
-    本地按参数任意写文件（含路径穿越）。服务形态结果随响应返回，落盘目录
-    仅限服务端本地流程文件（运维自置）。"""
+    """上传流程禁止携带路径型参数：输出目录/文件参数会让节点在服务本地
+    任意写文件（含路径穿越）；读取类 path 参数可借服务读取任意本地文件
+    并经 render=true 外泄。服务形态结果随响应返回，路径参数仅限服务端
+    本地流程文件（运维自置）。
+
+    按节点 PARAMS 的 type=="path" 统一识别（不仅键名）；模型引用键
+    （model_file/model_path）由白名单校验单独处理，image_loader.path
+    由本次请求图片覆盖，二者豁免。
+    """
+    from ...engine.flow.registry import get_node_class
+
+    model_keys = set(fp.MODEL_PARAM_KEYS)
     for n in flow.get("nodes", []):
         props = (n.get("properties") if isinstance(n.get("properties"), dict)
                  else n.get("params") if isinstance(n.get("params"), dict)
                  else {})
-        for key in _OUTPUT_DIR_PARAM_KEYS:
+        ntype = str(n.get("type") or "")
+        base = ntype.removeprefix("xccv2/")
+        cls = get_node_class(ntype) or get_node_class(base)
+        path_keys = set(_OUTPUT_DIR_PARAM_KEYS)
+        if cls is not None:
+            for key, spec in (getattr(cls, "PARAMS", None) or {}).items():
+                if getattr(spec, "type", "") == "path":
+                    path_keys.add(key)
+        path_keys -= model_keys
+        if base.endswith("image_loader"):
+            path_keys.discard("path")
+        for key in path_keys:
             if str(props.get(key) or "").strip():
                 raise HTTPException(
                     status_code=403,
-                    detail=f"上传流程不允许携带输出目录参数（{key}）："
-                           "服务端结果随响应返回，落盘目录仅限本地流程文件")
+                    detail=f"上传流程不允许携带路径参数（{key}）："
+                           "服务端结果随响应返回，路径参数仅限本地流程文件")
+        # 未注册节点（如自定义算子）按命名兜底：任何 *_dir / *_path / path 键
+        if cls is None:
+            for key, value in props.items():
+                k = str(key)
+                if k in path_keys or k in model_keys:
+                    continue
+                if base.endswith("image_loader") and k == "path":
+                    continue
+                if (k == "path" or k.endswith(("_dir", "_path"))) \
+                        and str(value or "").strip():
+                    raise HTTPException(
+                        status_code=403,
+                        detail=f"上传流程不允许携带路径参数（{k}）："
+                               "服务端结果随响应返回，路径参数仅限本地流程文件")
 
 
 def _collect_outputs(ex_results) -> tuple[object | None, object | None, list, list]:
