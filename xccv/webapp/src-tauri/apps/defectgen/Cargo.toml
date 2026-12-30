@@ -1,6 +1,6 @@
 [package]
 name = "xccv-app-defectgen"
-version = "0.9.0"
+version = "0.9.1"
 description = "XCcv defectgen platform shell"
 edition = "2021"
 publish = false
