@@ -6,7 +6,8 @@
 - 十平台 xccv/webapp/src-tauri/apps/*/Cargo.toml（[package].version）；
 - xccv/webapp/src-tauri/Cargo.toml（xccv-shell 工作区根 [package].version）；
 - xccv/webapp/src-tauri/Cargo.lock（xccv-shell + 十个 xccv-app-* 本地包）。
-pyproject 的版本由 hatchling 动态读取源文件，无需同步。
+pyproject 的版本由 hatchling 动态读取源文件，无需同步；xccv/webapp/package.json
+的 version 为占位（前端不发布到 npm），不参与同步。
 
 用法：
   python tools/sync_version.py --check      # 只校验（CI/doc_reconcile 口径）
@@ -82,11 +83,17 @@ def sync_cargo_toml(ver: str, *, check: bool) -> list[str]:
     targets = [TAURI / "Cargo.toml"] + sorted((TAURI / "apps").glob("*/Cargo.toml"))
     for cargo in targets:
         text = cargo.read_text(encoding="utf-8")
+        m = re.search(r'(?ms)^\[package\]\s*\n(.*?)(?=^\[|\Z)', text)
+        if not m:
+            drift.append(f"{cargo.parent.name}/Cargo.toml 缺 [package] 段")
+            continue
+        block = m.group(1)
         pat = re.compile(r'(?m)^version = "\d+\.\d+\.\d+"$')
-        if not pat.search(text):
+        if not pat.search(block):
             drift.append(f"{cargo.parent.name}/Cargo.toml 无 [package].version")
             continue
-        new = pat.sub(f'version = "{ver}"', text)
+        new_block = pat.sub(f'version = "{ver}"', block)
+        new = text[:m.start(1)] + new_block + text[m.end(1):]
         if new == text:
             continue
         if check:

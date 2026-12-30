@@ -32,6 +32,20 @@ WEBAPP_JUNK_DIRS = (
     "xccv/webapp/scripts/", "xccv/webapp/tools/",
     "xccv/webapp/playwright-report/", "xccv/webapp/test-results/",
 )
+JUNK_SUFFIXES = (".log", ".env", ".bak", ".orig", ".tmp", ".swp", ".swo",
+                 ".pem", ".key", ".pyo", ".pyc")
+
+
+def _junk_member(name: str) -> str:
+    """未跟踪/临时/密钥类成员零容忍（旧缺陷：.env/.log 随 wheel/sdist 发布）。"""
+    base = name.rsplit("/", 1)[-1]
+    if any(part.startswith(".") for part in name.split("/") if part):
+        return "点文件/隐藏目录"
+    low = base.lower()
+    if base.endswith("~") or low.endswith(JUNK_SUFFIXES) \
+            or low.startswith(".env"):
+        return "临时/日志/密钥类文件"
+    return ""
 
 
 def package_version() -> str:
@@ -118,6 +132,9 @@ def check_wheel(artifact: Path, ver: str) -> bool:
             errors.append(f"前端构建树混入：{n}")
         if "/testdata/" in n:
             errors.append(f"测试数据混入：{n}")
+        junk = _junk_member(n)
+        if junk:
+            errors.append(f"{junk}混入：{n}")
     for probe, label in (
         ("xccv/webapp/locales/zh/", "前端语言包 locales/zh"),
         ("xccv/modeltools/web/", "旧版画布页 modeltools/web"),
@@ -184,6 +201,15 @@ def check_sdist(artifact: Path, ver: str) -> bool:
             errors.append(f"前端构建树混入：{r}")
         if "/testdata/" in r:
             errors.append(f"测试数据混入：{r}")
+        junk = _junk_member(r)
+        if junk:
+            errors.append(f"{junk}混入：{r}")
+    try:
+        pkg_info = _read_text(artifact, "PKG-INFO")
+        if f"Version: {ver}" not in pkg_info:
+            errors.append(f"PKG-INFO 版本与 {ver} 不一致")
+    except KeyError:
+        errors.append("sdist 缺 PKG-INFO")
     if errors:
         _fail(errors, f"sdist {artifact.name}（{len(names)} 成员）")
     else:

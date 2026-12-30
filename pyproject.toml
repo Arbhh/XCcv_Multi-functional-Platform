@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling>=1.27"]
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [project]
@@ -36,9 +36,9 @@ Repository = "https://github.com/Arbhh/XCcv_Multi-functional-Platform"
 Changelog = "https://github.com/Arbhh/XCcv_Multi-functional-Platform/blob/master/CHANGELOG.md"
 
 [project.optional-dependencies]
+# torch/torchvision 不在此 extra：须按显卡选官方源单独安装（见 README
+# 版本矩阵与 tools/setup_env.py），裸钉版会在镜像 extra-index 下选错变体。
 torch = [
-  "torch==2.7.1",
-  "torchvision==0.22.1",
   "ultralytics==8.4.7",
   "onnxruntime==1.32.0",
   "openvino==2026.5.1",
@@ -112,6 +112,7 @@ exclude = [
   "xccv/.idea/**",
   "**/__pycache__/**",
   "**/*.pyc",
+  "**/.gitkeep",
 ]
 
 [tool.hatch.build.targets.sdist]
@@ -159,6 +160,7 @@ exclude = [
   "xccv/.idea/**",
   "**/__pycache__/**",
   "**/*.pyc",
+  "**/.gitkeep",
 ]
 
 [tool.ruff]

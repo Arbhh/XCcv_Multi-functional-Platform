@@ -507,6 +507,13 @@ def materialize_xvap(path: Path) -> tuple[Path, dict]:
     return _materialize_xvap(path)
 
 
+def materialize_xvap_with_notices(path: Path) -> tuple[Path, dict, list]:
+    """解包 .xvap 并返回内嵌模型提示（导入提示需由调用方浮出）。"""
+    from .flow_shared import materialize_xvap_with_notices as _impl
+
+    return _impl(path)
+
+
 def pack_flow(flow_path: Path, flow: dict) -> dict:
     """流程打包为 .xvap（同目录同名；先校验不产出坏包；纯传统算子可零模型）。
 

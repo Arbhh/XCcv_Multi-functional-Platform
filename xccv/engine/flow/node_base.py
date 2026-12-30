@@ -116,8 +116,16 @@ class RunContext:
         self.warnings: list = []          # 节点追加的警告（快照/结果显示用）
         self.logs: list = []              # 节点级结构化日志（日志捕捉，见 node_log）
         self.node_id: int | None = None   # 当前执行节点 id（执行器写入，节点跨节点状态按此隔离）
-        self.custom_op_runaway: bool = False  # 自定义算子超时游离标记（会话内拒绝后续执行）
         self.snapshot_store = snapshot_store
+
+    @property
+    def custom_op_runaway(self) -> bool:
+        """自定义算子超时游离标记：存共享键表，复合算子子上下文同样可见。"""
+        return bool(self._shared.get("_custom_op_runaway"))
+
+    @custom_op_runaway.setter
+    def custom_op_runaway(self, value: bool) -> None:
+        self._shared["_custom_op_runaway"] = bool(value)
 
     def get(self, key: str, default=None):
         return self._shared.get(key, default)

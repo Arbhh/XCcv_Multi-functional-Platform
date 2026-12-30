@@ -38,6 +38,7 @@
   "packProblems": "打包前校验未通过（不产出坏包）",
   "packFailed": "打包失败",
   "unpackDone": "已解包：{{name}}（模型释放到 流程模型/ 文件夹）",
+  "unpackNotices": "导入提示：{{msg}}",
   "batchInProgress": "批量运行正在进行中",
   "batchProgress": "批量推理 {{done}} / {{total}}：{{name}}",
   "batchDone": "批量完成{{stopped}}，结果已保存：{{dir}}",

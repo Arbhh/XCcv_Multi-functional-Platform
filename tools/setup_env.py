@@ -42,7 +42,7 @@ ROOT_DEFAULT = Path(__file__).resolve().parent.parent
 IS_WINDOWS = os.name == "nt"
 _VENV_PY_REL = "venv\\Scripts\\python.exe" if IS_WINDOWS else "venv/bin/python"
 _INSTALL_ENTRY = "install.bat" if IS_WINDOWS else "install.sh"
-_RUN_ENTRY = "run_main.bat" if IS_WINDOWS else "./run_main.sh"
+_RUN_ENTRY = "run_main.bat" if IS_WINDOWS else "bash run_main.sh"
 _TOOLS_SEP = "\\" if IS_WINDOWS else "/"
 _SHELL_DIR_HINT = "xccv\\webapp\\src-tauri" if IS_WINDOWS else "xccv/webapp/src-tauri"
 
@@ -938,7 +938,7 @@ def offline_guide(index_name: str) -> str:
         "       联网机装 Node 与 Rust 后在仓库根执行 bash install.sh 一键构建，\n"
         "       或把构建好的 xccv/webapp/dist 与\n"
         "       xccv/webapp/src-tauri/target/release 拷到离线机同路径。\n"
-        "  5. 运行 ./run_main.sh 启动主界面（或运行 python tools/env_check.py 体检）。\n"
+        "  5. 运行 bash run_main.sh 启动主界面（或运行 python tools/env_check.py 体检）。\n"
         "  详细说明见 docs/FAQ.md 与 README「安装」一节。\n"
     )
 

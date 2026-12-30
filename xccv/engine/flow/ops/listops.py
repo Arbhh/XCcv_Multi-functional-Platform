@@ -315,7 +315,16 @@ class OpOnList(VisionNode):
         items = []
         for k, img in enumerate(lst.items):
             try:
-                out = cls().run({in_name: img}, dict(op_params), ctx)
+                if cls.NAME.startswith("custom/"):
+                    # 自定义算子同样经截止/SystemExit 守卫（旧实现裸调，
+                    # 死循环可拖死整条流程/服务）
+                    from ..executor import Executor
+
+                    out = Executor({"nodes": [], "links": []}, ctx) \
+                        ._invoke_custom_op_guarded(cls, {in_name: img},
+                                                   dict(op_params))
+                else:
+                    out = cls().run({in_name: img}, dict(op_params), ctx)
             except Exception as e:  # noqa: BLE001  单张失败不拖垮整列
                 ctx.warn(f"逐图执行算子：{cls.NAME} 第 {k} 张执行失败（{e}），已跳过")
                 continue

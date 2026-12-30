@@ -56,9 +56,9 @@ def annot_prefs_set(be, args):
         merged[str(key)] = value
     path = _prefs_file()
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(merged, ensure_ascii=False, indent=2),
-                        encoding="utf-8")
+        from ...engine.io_utils import save_text_atomic
+
+        save_text_atomic(path, json.dumps(merged, ensure_ascii=False, indent=2))
     except OSError as exc:
         raise BridgeError("internal", f"{tr('保存偏好设置失败')}：{exc}") from exc
     return {"prefs": merged}

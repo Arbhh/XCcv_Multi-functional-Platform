@@ -152,10 +152,14 @@ class ModelManager:
     # ---- 生命周期 ----
     def load(self, path: Path, device: str = "auto", alias: str = "",
              warmup: bool = False) -> ModelEntry:
-        """加载（阻塞）；全局加载串行（并发加载不叠加峰值显存/内存）。"""
-        with self._load_lock:
+        """加载（阻塞）；全局加载串行（并发加载不叠加峰值显存/内存；等待超时 429）。"""
+        if not self._load_lock.acquire(timeout=self._lock_wait):
+            raise ModelBusy(f"模型加载繁忙（等待超过 {self._lock_wait:g}s），请稍后重试")
+        try:
             return self._load_impl(path, device=device, alias=alias,
                                    warmup=warmup)
+        finally:
+            self._load_lock.release()
 
     def _load_impl(self, path: Path, device: str = "auto", alias: str = "",
                    warmup: bool = False) -> ModelEntry:

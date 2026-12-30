@@ -52,7 +52,8 @@ def _save_dir(params, ctx, sub: str) -> Path | None:
 
 def _source_stem(ctx) -> str:
     name = str(ctx.get("source_name") or "")
-    return name.rsplit(".", 1)[0] if name else "image"
+    base = name.replace("\\", "/").rsplit("/", 1)[-1]
+    return base.rsplit(".", 1)[0] if base else "image"
 
 
 def _write(path: Path, mat) -> bool:

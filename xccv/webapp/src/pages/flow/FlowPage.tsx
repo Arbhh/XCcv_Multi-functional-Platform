@@ -280,6 +280,9 @@ export default function FlowPage() {
       refreshFlows(parent)
       const name = u.flow_path.split(/[\\/]/).pop() ?? u.flow_path
       void message.success(t('unpackDone', { name }))
+      if (u.notices?.length) {
+        void message.warning(t('unpackNotices', { msg: u.notices.join(' ') }))
+      }
     } catch (e) {
       showBridgeError(e)
     }

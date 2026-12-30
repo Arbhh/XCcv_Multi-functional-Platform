@@ -75,5 +75,6 @@
   "logSaved": "(Run log saved under platform_data/logs/flow run logs/)",
   "nodeError": "Node#{{id}}: {{msg}}",
   "noImageInput": "This operator has no required image input; build the chain in the panel on the right",
-  "pickFail": "Failed to pick file"
+  "pickFail": "Failed to pick file",
+  "opInvalidJson": "Invalid composite JSON"
 }

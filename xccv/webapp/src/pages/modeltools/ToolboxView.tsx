@@ -1,5 +1,5 @@
 import { showBridgeError } from '../../bridge/errorHints'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { App as AntdApp, Button, Checkbox, Input, InputNumber, Modal, Radio } from 'antd'
 import { useTranslation } from 'react-i18next'
@@ -83,8 +83,10 @@ function ToolForm({ tool }: { tool: ToolKey }) {
   const [hint, setHint] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const previewSeq = useRef(0)
 
   const setArg = (key: string, value: unknown) => {
+    previewSeq.current += 1   // 在途预览作废：响应回来不得回填过期参数
     setArgs((prev) => ({ ...prev, [key]: value }))
     // 参数变化使预览失效：确认弹窗必须基于当前参数的新预览（旧缺陷：
     // 确认弹窗显示过期预览的条数，执行却按改动后的参数跑）
@@ -105,16 +107,19 @@ function ToolForm({ tool }: { tool: ToolKey }) {
 
   const preview = async () => {
     setBusy(true)
+    const seq = ++previewSeq.current
+    const snap = { ...args }
     try {
       const action = tool === 'video_frames' ? 'estimate' : 'preview'
-      const r: DataOpResult = await toolsApi.dataop(tool, action, args)
+      const r: DataOpResult = await toolsApi.dataop(tool, action, snap)
+      if (seq !== previewSeq.current) return   // 参数已变/已有新预览：丢弃过期响应
       setRows(r.rows ?? [])
-      setPreviewedArgs({ ...args })   // 冻结本次预览所依据的参数
+      setPreviewedArgs(snap)   // 冻结本次预览所依据的参数
       const n = r.count ?? r.rows?.length ?? 0
       setHint(r.ok ? t('toolbox.previewCount', { n }) : r.message)
       void message[r.ok ? 'success' : 'error'](r.message)
     } catch (e) {
-      showBridgeError(e)
+      if (seq === previewSeq.current) showBridgeError(e)
     } finally {
       setBusy(false)
     }
@@ -145,7 +150,7 @@ function ToolForm({ tool }: { tool: ToolKey }) {
     if (field.kind === 'checkbox') {
       return (
         <div className="tools-form-row" key={field.key}>
-          <Checkbox checked={Boolean(value)} onChange={(e) => setArg(field.key, e.target.checked)}>{label}</Checkbox>
+          <Checkbox disabled={busy} checked={Boolean(value)} onChange={(e) => setArg(field.key, e.target.checked)}>{label}</Checkbox>
         </div>
       )
     }
@@ -153,7 +158,7 @@ function ToolForm({ tool }: { tool: ToolKey }) {
       return (
         <div className="tools-form-row" key={field.key}>
           <span className="tools-form-label">{label}</span>
-          <Radio.Group value={String(value ?? 'shapes')} onChange={(e) => setArg(field.key, e.target.value)}>
+          <Radio.Group disabled={busy} value={String(value ?? 'shapes')} onChange={(e) => setArg(field.key, e.target.value)}>
             <Radio value="shapes">{t('toolbox.fields.modeShapes')}</Radio>
             <Radio value="images">{t('toolbox.fields.modeImages')}</Radio>
           </Radio.Group>
@@ -168,6 +173,7 @@ function ToolForm({ tool }: { tool: ToolKey }) {
             min={field.min}
             max={field.max}
             step={field.step}
+            disabled={busy}
             value={Number(value ?? 0)}
             onChange={(v) => setArg(field.key, Number(v ?? 0))}
             data-testid={`tool-field-${field.key}`}
@@ -175,12 +181,13 @@ function ToolForm({ tool }: { tool: ToolKey }) {
         ) : (
           <Input
             value={String(value ?? '')}
+            disabled={busy}
             onChange={(e) => setArg(field.key, e.target.value)}
             data-testid={`tool-field-${field.key}`}
           />
         )}
         {(field.kind === 'dir' || field.kind === 'file') && (
-          <Button onClick={() => void browse(field)}>
+          <Button disabled={busy} onClick={() => void browse(field)}>
             {field.kind === 'dir' ? t('common.browseDir') : t('common.browseFile')}
           </Button>
         )}

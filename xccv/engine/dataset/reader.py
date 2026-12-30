@@ -50,18 +50,15 @@ def _resolve_image(json_path: Path, image_path_field: str,
     root = boundary.resolve()
     if image_path_field:
         cand = Path(image_path_field)
-        if not cand.is_absolute():
-            p = json_path.parent / cand
-            try:
-                inside = p.resolve().is_relative_to(root)
-            except (OSError, ValueError):
-                inside = False
-            if inside and p.is_file() and p.suffix.lower() in IMAGE_EXTS:
-                return p
-            if p.exists():
-                log.warning("labelme imagePath 越出数据集或非图片，已忽略: %s", image_path_field)
-        else:
-            log.warning("labelme imagePath 为绝对路径，已忽略: %s", image_path_field)
+        p = cand if cand.is_absolute() else json_path.parent / cand
+        try:
+            inside = p.resolve().is_relative_to(root)
+        except (OSError, ValueError):
+            inside = False
+        if inside and p.is_file() and p.suffix.lower() in IMAGE_EXTS:
+            return p
+        if p.exists():
+            log.warning("labelme imagePath 越出数据集或非图片，已忽略: %s", image_path_field)
     for ext in (".jpg", ".png", ".jpeg", ".bmp", ".webp"):
         p = json_path.with_suffix(ext)
         if p.exists():
@@ -77,12 +74,12 @@ def scan_labelme_dataset(dataset_dir: Path) -> tuple[list[Sample], list[str], bo
     """
     dataset_dir = Path(dataset_dir)
     samples: list[Sample] = []
-    for img in sorted(dataset_dir.rglob("*")):
-        if not img.is_file() or img.suffix.lower() not in IMAGE_EXTS:
+    from ..io_utils import iter_files
+
+    for img in sorted(iter_files(dataset_dir, skip_hidden_files=True,
+                                 skip_hidden_dirs=True)):
+        if img.suffix.lower() not in IMAGE_EXTS:
             continue
-        rel = img.relative_to(dataset_dir)
-        if any(part.startswith(".") for part in rel.parts[:-1]):
-            continue  # 跳过隐藏目录
         json_path = img.with_suffix(".json")
         if json_path.exists():
             try:
@@ -131,12 +128,13 @@ def scan_negative_images(dataset_dir: Path) -> list[Sample]:
     """
     dataset_dir = Path(dataset_dir)
     samples: list[Sample] = []
-    for img in sorted(dataset_dir.rglob("*")):
-        if not img.is_file() or img.suffix.lower() not in IMAGE_EXTS:
+    from ..io_utils import iter_files
+
+    for img in sorted(iter_files(dataset_dir, skip_hidden_files=True,
+                                 skip_hidden_dirs=True)):
+        if img.suffix.lower() not in IMAGE_EXTS:
             continue
         dirs = img.relative_to(dataset_dir).parts[:-1]
-        if any(part.startswith(".") for part in dirs):
-            continue
         if not any(is_negative_dir_name(part) for part in dirs):
             continue
         if img.with_suffix(".json").exists():

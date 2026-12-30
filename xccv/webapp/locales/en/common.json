@@ -301,6 +301,10 @@
         "reason": "Bridge service responded abnormally",
         "steps": "Make sure the bridge port is free and the service is up; restart the platform window and retry"
       },
+      "bridge_overflow": {
+        "reason": "Bridge downstream queue overflow (a response was dropped)",
+        "steps": "The host pushed too many updates at once; retry shortly and lower concurrency or log volume for heavy jobs"
+      },
       "error_400": {
         "reason": "Bad request",
         "steps": "Check the request body fields and value ranges against the API docs; for image requests verify the encoding required by the API"

@@ -68,13 +68,17 @@ export function installServiceTray(current: ServiceTrayActions): Promise<() => v
         if (event.type === 'Click' && event.button === 'Left' && event.buttonState === 'Up') actions?.show()
       },
     })
-    await rebuildServiceTrayMenu()
+    await rebuildServiceTrayMenuInner()
     return () => void removeServiceTray()
   })
 }
 
-/** 语言切换或灵动岛状态变化后重建菜单 */
-export async function rebuildServiceTrayMenu(): Promise<void> {
+/** 语言切换或灵动岛状态变化后重建菜单（入队串行，避免与安装竞态丢一次重建） */
+export function rebuildServiceTrayMenu(): Promise<void> {
+  return enqueueTray(rebuildServiceTrayMenuInner)
+}
+
+async function rebuildServiceTrayMenuInner(): Promise<void> {
   const current = tray
   if (!current || !actions) return
   const handlers = actions

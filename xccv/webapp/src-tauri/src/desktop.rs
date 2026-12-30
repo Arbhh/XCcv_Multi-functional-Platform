@@ -61,12 +61,16 @@ fn register_inner(
     use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
 
-    let data_home = std::env::var_os("XDG_DATA_HOME")
+    let data_home = match std::env::var_os("XDG_DATA_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share")
-        });
+    {
+        Some(p) => p,
+        None => match std::env::var_os("HOME").filter(|v| !v.is_empty()) {
+            Some(home) => PathBuf::from(home).join(".local/share"),
+            None => return Ok(()),   // 无用户目录：跳过，绝不写进当前工作目录
+        },
+    };
     let apps_dir = data_home.join("applications");
     let icons_dir = data_home.join("icons").join("hicolor").join("512x512").join("apps");
     fs::create_dir_all(&apps_dir)?;

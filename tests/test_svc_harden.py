@@ -559,6 +559,32 @@ class FlowUploadOutputPathRejectTest(unittest.TestCase):
         self.assertEqual(r.status_code, 403)
         self.assertIn("save_dir", r.json()["message"])
 
+    def test_csv_out_path_and_read_path_rejected(self):
+        flow = {"version": 2, "nodes": [
+            {"type": "xccv2/csv_sink", "id": 4,
+             "properties": {"out_path": "C:/tmp/x.csv"}},
+        ], "links": []}
+        r = self._post(flow)
+        self.assertEqual(r.status_code, 403)
+        self.assertIn("out_path", r.json()["message"])
+        flow2 = {"version": 2, "nodes": [
+            {"type": "xccv2/flat_field_corr", "id": 5,
+             "properties": {"flat_path": "C:/secret/a.png"}},
+        ], "links": []}
+        r2 = self._post(flow2)
+        self.assertEqual(r2.status_code, 403)
+        self.assertIn("flat_path", r2.json()["message"])
+
+    def test_image_loader_path_allowed_for_upload(self):
+        """image_loader.path 由本次请求图片覆盖，不属于本地路径注入面。"""
+        flow = {"version": 2, "nodes": [
+            {"type": "xccv2/image_loader", "id": 1,
+             "properties": {"path": "C:/whatever.png"}},
+        ], "links": []}
+        from xccv.service.api.routes_flow import _reject_remote_output_paths
+
+        _reject_remote_output_paths(flow)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,11 +2,12 @@
 
 use std::fs::File;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 static LOG_FILE: Mutex<Option<File>> = Mutex::new(None);
+static LOG_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 pub fn init(app_root: &Path, key: &str) {
     let dir = app_root.join("platform_data").join("logs");
@@ -17,7 +18,29 @@ pub fn init(app_root: &Path, key: &str) {
         .append(true)
         .open(&path)
         .ok();
+    *LOG_PATH.lock().unwrap() = Some(path);
     *LOG_FILE.lock().unwrap() = file;
+}
+
+/// Open the log file on first use when init failed transiently (directory not
+/// yet writable, etc.): one failed open no longer silences the whole session.
+fn ensure_open(guard: &mut Option<File>) {
+    if guard.is_some() {
+        return;
+    }
+    let path = match LOG_PATH.lock() {
+        Ok(g) => g.clone(),
+        Err(_) => None,
+    };
+    if let Some(path) = path {
+        if let Ok(file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+        {
+            *guard = Some(file);
+        }
+    }
 }
 
 /// Replace control/newline characters so page-supplied text cannot forge log lines.
@@ -36,6 +59,7 @@ pub fn log(message: &str) {
     let line = format!("{}  shell  {}", now_string(), sanitize_line(message));
     eprintln!("{}", line);
     let mut guard = LOG_FILE.lock().unwrap();
+    ensure_open(&mut guard);
     if let Some(file) = guard.as_mut() {
         let _ = file.write_all(line.as_bytes());
         let _ = file.write_all(b"\n");

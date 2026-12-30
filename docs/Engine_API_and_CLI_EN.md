@@ -21,10 +21,10 @@ time).
 - **Runtime weights are not shipped** — they still follow the
   explicit-download policy (data-root `weights/`, see installed paths below);
 - Optional dependency groups (extras): `xccv[torch]` for the training/deep
-  inference stack (torch/torchvision installed separately from the official
-  index, see the README version matrix); `xccv[web]` for the inference
-  service and bridge host (fastapi/uvicorn/websockets); `xccv[dev]` for
-  build tooling;
+  inference stack (**excluding torch/torchvision** — install those first from
+  the GPU-appropriate official index, see the README version matrix);
+  `xccv[web]` for the inference service and bridge host
+  (fastapi/uvicorn/websockets); `xccv[dev]` for build tooling;
 - Both CLI entries ship with the package: `xccv` and `xccv-engine` (the
   latter targets engine use).
 

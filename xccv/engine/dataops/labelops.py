@@ -63,9 +63,10 @@ def scan_pairs(root: Path) -> list:
     root = Path(root)
     images: list = []
     json_index: dict = {}
-    for p in sorted(root.rglob("*")):
-        if not p.is_file():
-            continue
+    from ..io_utils import iter_files
+
+    for p in sorted(iter_files(root, skip_hidden_files=False,
+                               skip_hidden_dirs=False)):
         suffix = p.suffix.lower()
         if suffix == ".json":
             json_index.setdefault((p.parent, p.stem.lower()), p)

@@ -45,9 +45,9 @@ def _write_prefs(key: str, value) -> None:
     path = app_root().joinpath(*_PREFS_FILE)
     merged = _read_json(*_PREFS_FILE)
     merged[key] = value
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(merged, ensure_ascii=False, indent=2),
-                    encoding="utf-8")
+    from ...engine.io_utils import save_text_atomic
+
+    save_text_atomic(path, json.dumps(merged, ensure_ascii=False, indent=2))
 
 
 @command("system.bootstrap", desc="宿主自举：语言/主题/版本/宿主形态/命令清单")

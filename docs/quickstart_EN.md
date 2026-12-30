@@ -8,7 +8,7 @@ This guide walks you through your first detection project: **Annotate → Train 
 > (Node.js is downloaded automatically at the pinned v24.24.0 when missing, and
 > Rust installs on a y/n prompt when missing; preinstalling Node.js and the Rust
 > toolchain also works). Launch the workbench with
-> `run_main.bat` on Windows or `./run_main.sh` on Linux.
+> `run_main.bat` on Windows or `bash run_main.sh` on Linux.
 
 (Chinese version: [quickstart.md](quickstart.md))
 

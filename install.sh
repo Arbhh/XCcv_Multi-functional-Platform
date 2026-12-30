@@ -7,6 +7,10 @@
 # installation, python_path.txt and the final env check.
 #
 # System prerequisites (Ubuntu/Debian):
+#   Ubuntu 22.04/24.04 official repos do not ship a usable python3.11
+#   (22.04 is rc1, 24.04 ships 3.12 only): add the deadsnakes PPA first.
+#   sudo apt-get install -y software-properties-common
+#   sudo add-apt-repository -y ppa:deadsnakes/ppa && sudo apt-get update
 #   sudo apt-get install -y python3.11 python3.11-venv \
 #     libgl1 libglib2.0-0 fonts-noto-cjk
 # Desktop shell build from source additionally needs:
@@ -102,10 +106,20 @@ if [ -z "$PY" ] && command -v python3 >/dev/null 2>&1 \
 fi
 if [ -z "$PY" ]; then
   echo "[XCcv] No Python 3.11 found (the dependency matrix is pinned to Python 3.11)."
-  echo "       Ubuntu/Debian: sudo apt-get install -y python3.11 python3.11-venv"
-  echo "       or set XCCV_PY to a Python 3.11 interpreter and rerun."
+  echo "       Ubuntu/Debian (22.04/24.04):"
+  echo "         sudo apt-get install -y software-properties-common"
+  echo "         sudo add-apt-repository -y ppa:deadsnakes/ppa && sudo apt-get update"
+  echo "         sudo apt-get install -y python3.11 python3.11-venv"
+  echo "       (or install 3.11 with uv/pyenv and set XCCV_PY to that interpreter)."
   exit 1
 fi
 
 echo "Using interpreter: $PY"
-exec "$PY" tools/setup_env.py "$@"
+"$PY" tools/setup_env.py "$@"
+rc=$?
+if [ "$rc" -eq 0 ]; then
+  # Git clones may lose the executable bit on shell scripts (100644); make
+  # direct ./run_main.sh usage work after a successful install as well.
+  chmod +x run_main.sh scripts/run_*.sh xccv/service/install_service.sh 2>/dev/null || true
+fi
+exit "$rc"

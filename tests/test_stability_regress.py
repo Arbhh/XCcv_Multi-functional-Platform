@@ -640,5 +640,78 @@ class ToolsExportOnnxTest(unittest.TestCase):
                     "imgsz": "640"})
 
 
+class HotfixEngineRegressTest(unittest.TestCase):
+    """本轮热补丁回归：视频抽帧全量导出 / 原子写并发 / 防环遍历。"""
+
+    def test_video_frames_exports_all_frames(self):
+        import cv2
+
+        from xccv.engine.dataops import video_frames as vf
+
+        class _Cap:
+            def __init__(self, total=60):
+                self.total = total
+                self.i = 0
+                self.released = False
+
+            def isOpened(self):
+                return True
+
+            def get(self, prop):
+                return 30.0 if prop == cv2.CAP_PROP_FPS else self.total
+
+            def read(self):
+                if self.i >= self.total:
+                    return False, None
+                self.i += 1
+                return True, np.zeros((4, 4, 3), np.uint8)
+
+            def release(self):
+                self.released = True
+
+        with tempfile.TemporaryDirectory() as td:
+            for kwargs, expected in (({"interval": 1}, 60),
+                                     ({"interval": 3}, 20),
+                                     ({"target_fps": 5.0}, 10)):
+                cap = _Cap()
+                plan = vf.FramePlan(video=Path(td) / "v.mp4",
+                                    dst=Path(td) / f"out{expected}", **kwargs)
+                with mock.patch.object(cv2, "VideoCapture", return_value=cap):
+                    res = vf.export_frames(plan)
+                self.assertEqual(res.frames, expected, kwargs)
+                self.assertTrue(cap.released, "抽帧结束必须释放 VideoCapture")
+
+    def test_atomic_write_concurrent_threads(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        from xccv.engine.io_utils import save_json
+
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "state.json"
+
+            def _w(i):
+                save_json(p, {"i": i})
+
+            with ThreadPoolExecutor(max_workers=8) as ex:
+                list(ex.map(_w, range(200)))
+            self.assertIn("i", json.loads(p.read_text(encoding="utf-8")))
+            self.assertEqual(list(Path(td).glob("*.part")), [])
+
+    def test_iter_files_skips_symlink_loop(self):
+        import os
+
+        if os.name != "posix":
+            self.skipTest("POSIX symlink loop regression")
+        from xccv.engine.io_utils import iter_files
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "sub").mkdir()
+            (root / "sub" / "a.txt").write_text("x", encoding="utf-8")
+            os.symlink(root, root / "sub" / "loop")
+            names = [p.name for p in iter_files(root, skip_hidden_files=False)]
+            self.assertIn("a.txt", names)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -278,7 +278,9 @@ fn build_main_window(handle: &tauri::AppHandle, shell: &Arc<Shell>, url: tauri::
                 tauri::webview::PageLoadEvent::Started => "started",
                 tauri::webview::PageLoadEvent::Finished => "finished",
             };
-            logger::log(&format!("page load {stage}: {}", payload.url()));
+            let url = payload.url().to_string();
+            let url = url.split('#').next().unwrap_or("");
+            logger::log(&format!("page load {stage}: {url}"));
             if let tauri::webview::PageLoadEvent::Finished = event {
                 let app = window.app_handle().clone();
                 let label = window.label().to_string();
@@ -363,7 +365,9 @@ pub fn run(platform_key: &'static str, mut context: tauri::Context<tauri::Wry>) 
     let app_root = platform::find_app_root();
     logger::init(&app_root, launch.spec.key);
     win::apply_process_identity(launch.spec.key);
-    desktop::register(launch.spec, &app_root);
+    if !launch.selftest {
+        desktop::register(launch.spec, &app_root);
+    }
 
     let (report_tx, report_rx) = mpsc::channel::<bool>();
     let page = launch.spec.page;
@@ -521,12 +525,16 @@ fn monitor_host(shell: Arc<Shell>, name: &'static str) {
                 None => return,   // stop_host took the child: expected shutdown
                 Some(child) => match child.try_wait() {
                     Ok(Some(status)) => {
+                        let pid = child.id();
                         *slot = None;
+                        host::kill_group(pid);
                         Some(format!("{status}"))
                     }
                     Ok(None) => None,
                     Err(e) => {
+                        let pid = child.id();
                         *slot = None;
+                        host::kill_group(pid);
                         Some(format!("wait failed: {e}"))
                     }
                 },

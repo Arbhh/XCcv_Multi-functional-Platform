@@ -60,13 +60,18 @@ Ubuntu 22.04 / 24.04（x86_64）执行：
 
 ```bash
 sudo apt-get update
+sudo apt-get install -y software-properties-common
+sudo add-apt-repository -y ppa:deadsnakes/ppa
+sudo apt-get update
 sudo apt-get install -y python3.11 python3.11-venv libgl1 libglib2.0-0 fonts-noto-cjk
 # 从源码构建桌面壳另需（发布包自带预编译壳可跳过）：
 sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev \
   libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev patchelf
 bash install.sh     # 创建 venv、装依赖、写 python_path.txt、体检（等价于 install.bat）
-./run_main.sh       # 启动主界面；其余平台入口为 scripts/run_*.sh
+bash run_main.sh    # 启动主界面；其余平台入口为 bash scripts/run_*.sh
 ```
+
+> Ubuntu 22.04 官方源中的 `python3.11` 为 rc1、24.04 官方源无 3.11（仅 3.12），故统一经 deadsnakes PPA 安装；也可用 `uv python install 3.11` 等工具自备 3.11 后用 `XCCV_PY` 指定。
 
 发布包自带预编译 Linux 桌面壳（`xccv/webapp/src-tauri/target/release/XCcv*`），解压后执行 `bash install.sh` 即可，无需 Node/Rust；源码克隆时安装器会一键构建前端与壳：缺 Node 自动下载版本矩阵版本 v24.24.0，缺 Rust 以 y/n 询问是否安装，缺 C 编译器/Tauri 开发库时 `install.sh` 会列出缺包并询问是否用 apt-get 安装（报 `linker 'cc' not found` 即缺 `build-essential`）。推理服务可注册 systemd 单元：`sudo bash xccv/service/install_service.sh`。Linux 已知差异：C# 测试示例依赖 Windows .NET Framework，Linux 不提供入口；托盘左键直接弹菜单（含「显示推理服务窗」）；无合成器的桌面环境自动把灵动岛降级为不透明胶囊窗。各平台壳启动时会在 `~/.local/share/applications/` 写入对应的 `<可执行名>.desktop` 并在 `~/.local/share/icons/hicolor/512x512/apps/` 安装图标（内容未变不重写），供任务栏/停靠栏显示平台图标与名称。
 

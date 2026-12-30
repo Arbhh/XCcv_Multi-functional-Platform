@@ -114,10 +114,19 @@ def check_script(code: str) -> list:
             if (sub.module or "").split(".")[0] not in ALLOWED_IMPORTS or sub.level:
                 errs.append(f"第 {sub.lineno} 行：不允许 from {sub.module or '.'} import"
                             f"（仅限 {', '.join(ALLOWED_IMPORTS)}）")
+            else:
+                for alias in sub.names:
+                    if alias.name == "*":
+                        errs.append(f"第 {sub.lineno} 行：不允许 from {sub.module} import *")
+                    elif alias.name.startswith("_"):
+                        errs.append(f"第 {sub.lineno} 行：不允许导入下划线成员 {alias.name}")
+                    elif alias.name in _MODULE_LIKE_ATTRS:
+                        errs.append(f"第 {sub.lineno} 行：不允许导入模块型成员 {alias.name}")
         elif isinstance(sub, ast.Name) and sub.id in FORBIDDEN_NAMES:
             errs.append(f"第 {sub.lineno} 行：禁止使用 {sub.id}")
-        elif isinstance(sub, ast.Attribute) and sub.attr.startswith("__"):
-            errs.append(f"第 {sub.lineno} 行：禁止访问双下划线属性 {sub.attr}")
+        elif isinstance(sub, ast.Attribute) and sub.attr.startswith("_"):
+            label = "双下划线属性" if sub.attr.startswith("__") else "下划线属性"
+            errs.append(f"第 {sub.lineno} 行：禁止访问{label} {sub.attr}")
         elif isinstance(sub, ast.Attribute) and sub.attr in _MODULE_LIKE_ATTRS:
             errs.append(
                 f"第 {sub.lineno} 行：禁止访问模块型成员 {sub.attr}"
@@ -150,28 +159,38 @@ _ALLOWED_SUBMODULES = {
     "statistics": frozenset(),
 }
 
+# 导入名 → 守卫根名（脚本可 import numpy / np 两种写法，子模块白名单同表）
+_ROOT_ALIASES = {"numpy": "np"}
+
 
 class _GuardedModule:
-    """模块成员守卫代理（放行范围见 _ALLOWED_SUBMODULES 白名单修改区）。"""
+    """模块成员守卫代理（放行范围见 _ALLOWED_SUBMODULES 白名单修改区）。
+
+    单下划线/双下划线成员一律拦截（含内部槽 _mod/_root，防经代理取回裸模块）。
+    """
+
+    __slots__ = ("_mod", "_root")
 
     def __init__(self, mod, root: str):
         object.__setattr__(self, "_mod", mod)
         object.__setattr__(self, "_root", root)
 
-    def __getattr__(self, name):
+    def __getattribute__(self, name):
+        root = object.__getattribute__(self, "_root")
         if name.startswith("_"):
             raise AttributeError(
-                f"自定义脚本禁止访问下划线成员 {self._root}.{name}")
-        if self._root == "np" and name == "load":
+                f"自定义脚本禁止访问下划线成员 {root}.{name}")
+        mod = object.__getattribute__(self, "_mod")
+        if root == "np" and name == "load":
             return _guarded_np_load
-        obj = getattr(self._mod, name)
+        obj = getattr(mod, name)
         if isinstance(obj, types.ModuleType):
-            if name not in _ALLOWED_SUBMODULES.get(self._root, frozenset()):
-                allowed = sorted(_ALLOWED_SUBMODULES.get(self._root, ()))
+            if name not in _ALLOWED_SUBMODULES.get(root, frozenset()):
+                allowed = sorted(_ALLOWED_SUBMODULES.get(root, ()))
                 raise AttributeError(
-                    f"自定义脚本不允许访问模块型成员 {self._root}.{name}"
+                    f"自定义脚本不允许访问模块型成员 {root}.{name}"
                     f"（放行的子模块：{allowed or '无'}）")
-            return _GuardedModule(obj, f"{self._root}.{name}")
+            return _GuardedModule(obj, f"{root}.{name}")
         return obj
 
 
@@ -192,20 +211,31 @@ def _guarded_np_load(*args, **kwargs):
 def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
     if level or name.split(".")[0] not in ALLOWED_IMPORTS:
         raise ImportError(f"自定义脚本不允许 import {name}")
-    root = name.split(".")[0]
+    parts = name.split(".")
+    root = _ROOT_ALIASES.get(parts[0], parts[0])
     mod = __import__(name, globals, locals, fromlist, level)
     if fromlist:
-        # from numpy import xxx：逐个成员校验，模块型成员仅限白名单子模块
+        # from numpy import xxx：一律返回守卫代理（from numpy import load
+        # 会经代理取到 allow_pickle 守卫；from numpy import ctypeslib 被拦；
+        # 星号导入直接拒绝——旧实现返回裸模块使守卫与静态检查同时失效）
+        if any(str(item) == "*" for item in fromlist):
+            raise ImportError(f"自定义脚本不允许 from {name} import *")
         for item in fromlist:
-            obj = getattr(mod, str(item), None)
-            if (isinstance(obj, types.ModuleType)
-                    and str(item) not in _ALLOWED_SUBMODULES.get(root, frozenset())):
+            item_s = str(item)
+            if item_s.startswith("_"):
                 raise ImportError(
-                    f"自定义脚本不允许 import {root}.{item}（模块型成员）")
-        return mod
+                    f"自定义脚本不允许 from {name} import {item_s}（下划线成员）")
+            obj = getattr(mod, item_s, None)
+            if (isinstance(obj, types.ModuleType)
+                    and item_s not in _ALLOWED_SUBMODULES.get(root, frozenset())):
+                raise ImportError(
+                    f"自定义脚本不允许 import {name}.{item_s}（模块型成员）")
+        guard_root = root if len(parts) == 1 else root + "." + ".".join(parts[1:])
+        return _GuardedModule(mod, guard_root)
     # import numpy[.xxx] [as y]：绑定名一律换成守卫代理（否则裸模块
     # 重新入局即绕过属性链白名单）
-    return _GuardedModule(mod, root)
+    guard_root = root if len(parts) == 1 else root + "." + ".".join(parts[1:])
+    return _GuardedModule(mod, guard_root)
 
 
 import builtins as _builtins_mod  # 显式 import（__builtins__ 在
@@ -484,7 +514,6 @@ def build_node_class(d: dict) -> type:
 def load_custom_ops(root: Path | None = None) -> tuple:
     """（热）重载：校验并构建全部自定义节点后原子替换注册表（不出现空窗）。"""
     global _loaded_once
-    _loaded_once = True
     folder = operators_dir(root)
     loaded: list = []
     errors: list = []
@@ -513,6 +542,7 @@ def load_custom_ops(root: Path | None = None) -> tuple:
                 continue
             loaded.append(PREFIX + d["id"])
     replace_registered(PREFIX, classes)
+    _loaded_once = True
     return loaded, errors
 
 

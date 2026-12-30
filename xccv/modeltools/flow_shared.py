@@ -203,8 +203,18 @@ def _materialize_xvap(path: Path) -> tuple[Path, dict]:
     返回 (流程 json 路径, 流程 dict)；模型引用键（model_file/model_path）
     的解包与绝对路径改写由 flow_package.unpack_to_dir 统一处理。
     """
-    flow, _model_dir = fp.unpack_to_dir(path)
+    flow, _model_dir, notices = fp.unpack_to_dir_with_notices(path)
+    for notice in notices:
+        log.warning("%s：%s", path.name, notice)
     flow_json = path.with_suffix(".json")
     _write_flow_json(flow_json, flow)
     return flow_json, flow
+
+
+def materialize_xvap_with_notices(path: Path) -> tuple[Path, dict, list]:
+    """解包 .xvap 并返回内嵌模型提示（流程页解包动作据此向用户浮出）。"""
+    flow, _model_dir, notices = fp.unpack_to_dir_with_notices(path)
+    flow_json = path.with_suffix(".json")
+    _write_flow_json(flow_json, flow)
+    return flow_json, flow, notices
 

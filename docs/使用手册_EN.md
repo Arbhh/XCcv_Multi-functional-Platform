@@ -14,9 +14,9 @@
   annotation, training, testing, model loading, C# test, flow editor, model
   tools, inference service (deployment) and defect synthesis — taskbar and Task
   Manager distinguish them by icon and process name; they do not interfere.
-- Opening: double-click `run_main.bat` (Windows) or run `./run_main.sh` (Linux)
+- Opening: double-click `run_main.bat` (Windows) or run `bash run_main.sh` (Linux)
   for the main window and launch the sub-platforms from its cards; the
-  `run_*.bat` (Windows) or `scripts/run_*.sh` (Linux) scripts start
+  `run_*.bat` (Windows) or `bash scripts/run_*.sh` (Linux) scripts start
   sub-platforms directly. Closing a window is not quitting: programs with a tray
   presence exit from the tray menu. On Linux the C# test entry is not available
   (it needs the Windows .NET Framework) and a tray left click opens the menu.

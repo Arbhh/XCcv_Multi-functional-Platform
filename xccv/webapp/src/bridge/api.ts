@@ -228,7 +228,8 @@ export const flowApi = {
       'flow.pack', { flow_path: flowPath }),
   /** 解包 .xvap 到同级 */
   unpack: (path: string) =>
-    call<{ flow_path: string; flow_dir: string }>('flow.unpack', { path }),
+    call<{ flow_path: string; flow_dir: string; notices?: string[] }>(
+      'flow.unpack', { path }),
   /** 新建最小空图流程 JSON */
   newFlow: (dir: string) => call<{ path: string }>('flow.new_flow', { dir }),
   /** 打开流程画布窗（桌面壳开同进程子窗；浏览器态无宿主钩子） */

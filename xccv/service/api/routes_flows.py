@@ -60,6 +60,9 @@ def load_flow(req: LoadFlowBody, request: Request):
         entry = get_flow_manager(request).load(p, req.alias, cfg)
     except PathNotAllowed as e:
         raise HTTPException(status_code=403, detail=str(e)) from e
+    except FlowBusy as e:
+        raise HTTPException(status_code=429, detail=str(e),
+                            headers={"Retry-After": "1"}) from e
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:

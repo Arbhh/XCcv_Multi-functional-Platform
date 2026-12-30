@@ -60,13 +60,24 @@ def pick_port(preferred: int | None = None) -> socket.socket:
 def _write_state(path: Path, port: int, token: str | None) -> None:
     """Publish the endpoint for the shell (a disabled token is an empty string)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    # 原子落盘：半截状态文件会让壳读不到端口/令牌而启动失败
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.part")
+    # 原子落盘：半截状态文件会让壳读不到端口/令牌而启动失败。临时文件
+    # 以 O_EXCL + 0600 创建（旧实现先按 umask 创建再 chmod，存在短暂可读窗口）。
+    import uuid
+
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex}.part")
+    fd = None
     try:
-        tmp.write_text(json.dumps({"port": int(port), "token": token or ""}),
-                       encoding="utf-8")
+        fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fd = None
+            fh.write(json.dumps({"port": int(port), "token": token or ""}))
         os.replace(tmp, path)
     except BaseException:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
         try:
             tmp.unlink()
         except OSError:

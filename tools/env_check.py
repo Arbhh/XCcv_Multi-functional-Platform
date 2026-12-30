@@ -21,7 +21,7 @@ except Exception:  # noqa: BLE001  兜底独立运行场景
 IS_WINDOWS = os.name == "nt"
 _VENV_PY = Path("Scripts") / "python.exe" if IS_WINDOWS else Path("bin") / "python"
 _INSTALL_SCRIPT = "install.bat" if IS_WINDOWS else "bash install.sh"
-_RUN_SCRIPT = "run_main.bat" if IS_WINDOWS else "./run_main.sh"
+_RUN_SCRIPT = "run_main.bat" if IS_WINDOWS else "bash run_main.sh"
 _SET_ENV = "set XCCV_PY=" if IS_WINDOWS else "export XCCV_PY="
 _SHELL_DIR = "xccv\\webapp\\src-tauri" if IS_WINDOWS else "xccv/webapp/src-tauri"
 cfg_file = ROOT / "python_path.txt"

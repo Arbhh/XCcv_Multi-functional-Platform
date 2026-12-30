@@ -6,7 +6,7 @@ use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{mpsc, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Which Python service a shell process supervises.
 #[derive(Clone, Copy)]
@@ -147,6 +147,18 @@ fn spawn_on_lifetime_thread(cmd: Command) -> std::io::Result<Child> {
 /// and published only through the state file — never on the command line
 /// (旧实现把自拼令牌放 argv，同机任意进程可读)。
 pub fn spawn(app_root: &Path, service: Service) -> std::io::Result<Spawned> {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    #[cfg(target_os = "linux")]
+    let state_base = match std::env::var_os("XDG_RUNTIME_DIR") {
+        Some(dir) if !dir.is_empty() => PathBuf::from(dir),
+        _ => std::env::temp_dir(),
+    };
+    #[cfg(not(target_os = "linux"))]
+    let state_base = std::env::temp_dir();
+    let pid = std::process::id();
     let (name, state_path, args): (&str, PathBuf, Vec<String>) = match service {
         Service::Bridge { key, no_log } => {
             let mut args = vec![
@@ -162,11 +174,11 @@ pub fn spawn(app_root: &Path, service: Service) -> std::io::Result<Spawned> {
                 args.push("--no-log".into());
             }
             ("xccv.bridge.ws_server",
-             std::env::temp_dir().join(format!("xccv-bridge-{}-{key}.json", std::process::id())),
+             state_base.join(format!("xccv-bridge-{pid}-{key}-{nanos}.json")),
              args)
         }
         Service::DefectGen => ("xccv.defectgen.server",
-                               std::env::temp_dir().join(format!("xccv-defectgen-{}.json", std::process::id())),
+                               state_base.join(format!("xccv-defectgen-{pid}-{nanos}.json")),
                                vec!["--exit-on-stdin-eof".into()]),
     };
     let mut cmd = service_command(app_root, &state_path, name)?;
@@ -243,6 +255,18 @@ pub fn stop(child: &mut Child, stdin: Option<std::process::ChildStdin>) {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+/// Kill a whole service process group (POSIX): engine workers left behind by
+/// a crashed service do not outlive it.
+#[cfg(unix)]
+pub fn kill_group(pid: u32) {
+    unsafe {
+        libc::killpg(pid as i32, libc::SIGKILL);
+    }
+}
+
+#[cfg(not(unix))]
+pub fn kill_group(_pid: u32) {}
 
 #[cfg(windows)]
 pub mod win {

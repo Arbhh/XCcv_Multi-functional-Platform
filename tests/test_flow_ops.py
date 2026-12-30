@@ -1981,6 +1981,66 @@ class XvapEmbeddedModelNoticeTest(unittest.TestCase):
             self.assertEqual(Path(model_ref).parent, out_dir)
             self.assertTrue((out_dir / "best.pt").is_file())
 
+    def test_unpack_to_dir_notices_triple_and_safe_stem(self):
+        import tempfile as _tf
+
+        from xccv.engine.flow_package import pack_xvap, unpack_to_dir_with_notices
+
+        flow = {"version": 2, "nodes": [
+            {"type": "xccv2/ai_model_detection", "id": 1,
+             "properties": {"model_path": "best.pt"}}]}
+        with _tf.TemporaryDirectory() as td:
+            root = Path(td)
+            for bad in ("...xvap", "..xvap"):
+                pkg = root / bad
+                pkg.write_bytes(pack_xvap(flow,
+                                          {"best.pt": self._pickle_bytes()}))
+                out_flow, out_dir, notices = unpack_to_dir_with_notices(pkg)
+                self.assertEqual(out_dir.parent.name, "流程模型")
+                self.assertEqual(out_dir.parent.parent, root.resolve())
+                self.assertFalse((root / "best.pt").exists(),
+                                 f"{bad} 解包写穿到包父目录（回归）")
+                self.assertTrue(notices)
+                self.assertEqual(Path(out_flow["nodes"][0]["properties"]
+                                      ["model_path"]).parent, out_dir)
+
+
+class HotfixFlowRegressTest(unittest.TestCase):
+    """本轮热补丁回归：自定义算子集合映射 / 属性链导入守卫 / range 契约。"""
+
+    def test_custom_op_maps_over_collections(self):
+        from xccv.engine.flow.executor import Executor
+        from xccv.engine.flow.ir import ImageData, ImageList
+        from xccv.engine.flow.node_base import Port, VisionNode
+
+        class _Custom(VisionNode):
+            NAME = "custom/plus_one"
+            INPUTS = (Port("image", "image"),)
+            OUTPUTS = (Port("image", "image"),)
+
+            def run(self, inputs, params, ctx):
+                return {"image": ImageData(mat=inputs["image"].mat + 1)}
+
+        ex = Executor({"nodes": [], "links": []})
+        items = [ImageData(mat=np.zeros((2, 2, 3), np.uint8)),
+                 ImageData(mat=np.ones((2, 2, 3), np.uint8))]
+        out = ex._invoke_node(_Custom, {"image": ImageList(items=items)}, {},
+                              op_type="custom/plus_one")
+        self.assertIsInstance(out["image"], ImageList)
+        self.assertEqual(len(out["image"].items), 2)
+        self.assertEqual(int(out["image"].items[0].mat.mean()), 1)
+        self.assertEqual(int(out["image"].items[1].mat.mean()), 2)
+
+    def test_result_json_range_normalized(self):
+        from xccv.engine.result_json import build_result_json
+
+        j = build_result_json(
+            task="anomaly", source={"file": "a.png", "path": ""},
+            prediction=None,
+            score_semantics={"key": "z", "name": "图像分数",
+                             "range": [None, None], "higher": "higher"})
+        self.assertEqual(j["score_semantics"]["range"], [0.0, None])
+
 class FlowDataRobustnessTest(unittest.TestCase):
     """流程/数据层边界回归：连线/指标/检出对齐/滞回/集合节点/打包/输出目录。"""
 

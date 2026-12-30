@@ -135,7 +135,12 @@ python tools\env_check.py
 **Linux install (Ubuntu 22.04 / 24.04)**:
 
 ```bash
-# 1) System libraries: Python 3.11 + OpenCV runtime + CJK fonts
+# 1) System libraries: Python 3.11 (Ubuntu 22.04/24.04 do not ship a usable
+#    3.11 — 22.04 universe has only rc1 and 24.04 ships 3.12; use the
+#    deadsnakes PPA) + OpenCV runtime + CJK fonts
+sudo apt-get update
+sudo apt-get install -y software-properties-common
+sudo add-apt-repository -y ppa:deadsnakes/ppa
 sudo apt-get update
 sudo apt-get install -y python3.11 python3.11-venv libgl1 libglib2.0-0 fonts-noto-cjk
 #    Building the desktop shells from source also needs the C compiler and
@@ -147,8 +152,8 @@ sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev \
 #    python_path.txt and the environment check
 bash install.sh
 
-# 3) Launch the workbench (other platform entries: scripts/run_*.sh)
-./run_main.sh
+# 3) Launch the workbench (other platform entries: bash scripts/run_*.sh)
+bash run_main.sh
 ```
 
 The release package ships prebuilt Linux desktop shells
@@ -174,8 +179,10 @@ a private index):
 - `xccv-<ver>-py3-none-any.whl`: the full platform package — the algorithm engine
   (inference/training/export APIs plus the bundled `xccv-engine` CLI) together
   with the platform backends and the `xccv` CLI; base dependencies install
-  automatically, while the deep-learning stack (`xccv[torch]`) and the service
-  stack (`xccv[web]`) are opt-in via extras.
+  automatically, while the deep-learning stack (`xccv[torch]`, which excludes
+  torch/torchvision — install those first from the GPU-appropriate official
+  index, see the version matrix) and the service stack (`xccv[web]`) are
+  opt-in via extras.
 
 ```bash
 pip install xccv-<ver>-py3-none-any.whl
@@ -222,7 +229,7 @@ development mode, and does not replace the desktop shells.
 > `python_path.txt`; the bridge host and training / pruning / export job subprocesses
 > share the same interpreter (resolved via `app_paths.engine_python()`).
 
-Double-click `run_main.bat` in the repo root (Windows) or run `./run_main.sh` (Linux) —
+Double-click `run_main.bat` in the repo root (Windows) or run `bash run_main.sh` (Linux) —
 equivalent to `python run.py main` — to open the workbench, then enter each platform from its card:
 
 1. **Annotate**: create a project → import images → draw rectangles / polygons

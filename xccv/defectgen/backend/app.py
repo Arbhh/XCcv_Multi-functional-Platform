@@ -169,8 +169,9 @@ MAX_RUNNING_JOBS = 2        # 并发批量作业上限（超出 429）
 
 
 # ---------------------------------------------------------------- 会话令牌
-# 本地合成工作台的数据接口防误触：Qt 壳每次开窗生成一次性令牌，经 URL 片段
-# 注入页面，前端全部 /api 请求带头 X-XCcv-Session；令牌不落盘、窗口关闭即失效。
+# 本地合成工作台的数据接口防误触：壳每次开窗生成一次性令牌，经 URL 片段
+# 注入页面，前端全部 /api 请求带头 X-XCcv-Session；令牌仅经 0600 状态文件
+# 发布给壳（不写日志、不上命令行），窗口关闭即失效。
 # 同机其它进程/页面拿不到片段值，无法调用数据接口。platform_data/defectgen/
 # config.json 的 session_token=false 可整体关闭（默认开）。
 
@@ -226,10 +227,20 @@ def _engine_available(kind: str) -> bool:
 
 
 _SAM_CACHE: dict = {}
+_SAM_LOCK = threading.Lock()
 
 
 def _segment_with_sam(kind: str, img_bgr: np.ndarray, box_xyxy) -> np.ndarray:
-    """返回 0/255 uint8 掩码。box prompt 来自用户选区外接框。"""
+    """返回 0/255 uint8 掩码。box prompt 来自用户选区外接框。
+
+    缓存读-判-写与推理整体加锁：端点在线程池并发后，ultralytics 模型
+    对象非线程安全，并发 miss 还会双载模型（CPU/内存翻倍）。
+    """
+    with _SAM_LOCK:
+        return _segment_with_sam_locked(kind, img_bgr, box_xyxy)
+
+
+def _segment_with_sam_locked(kind: str, img_bgr: np.ndarray, box_xyxy) -> np.ndarray:
     if kind == "fastsam":
         from ultralytics import FASTSAM
         model_path = os.path.join(WEIGHTS_DIR, "FastSAM-s.pt")
@@ -479,7 +490,7 @@ class PoissonPreviewReq(BaseModel):
 
 
 @app.post("/api/poisson_preview")
-async def api_poisson_preview(req: PoissonPreviewReq):
+def api_poisson_preview(req: PoissonPreviewReq):
     target = to_bgr(b64_to_img(req.target_b64))   # 灰度/16 位统一归一
     layer = to_bgra(b64_to_img(req.layer_b64))
     inst = {"blend": "poisson", "blend_flag": req.blend_flag,
@@ -529,7 +540,7 @@ async def api_favicon():
 
 
 @app.post("/api/raw_encode")
-async def api_raw_encode(req: RawEncodeReq):
+def api_raw_encode(req: RawEncodeReq):
     """原始像素 → 编码图像（绘制模式"直接导出图像"用，全分辨率无损保存）。"""
     if req.w <= 0 or req.h <= 0 or req.w * req.h * 3 != len(base64.b64decode(req.raw_b64)):
         raise HTTPException(400, "raw 尺寸与数据不匹配")
@@ -545,7 +556,7 @@ async def api_raw_encode(req: RawEncodeReq):
 
 
 @app.post("/api/paint_defect")
-async def api_paint_defect(req: PaintDefectReq):
+def api_paint_defect(req: PaintDefectReq):
     """程序化缺陷绘制：把笔迹掩码着色为缺陷形貌层（RGBA），颜色继承底层纹理。"""
     from .composite import paint_defect_layer
     if req.base_raw_b64 and req.mask_raw_b64 and req.raw_w > 0 and req.raw_h > 0:
@@ -617,7 +628,7 @@ class InstancePreviewReq(BaseModel):
 
 
 @app.post("/api/instance_preview")
-async def api_instance_preview(req: InstancePreviewReq):
+def api_instance_preview(req: InstancePreviewReq):
     """单实例预览——与导出共用 render_scene（融合顺序/羽化/协调完全一致）。
 
     旧 /api/poisson_preview 自行拼装融合流程，与 render_scene 存在顺序差异，
@@ -648,7 +659,7 @@ class ScenePreviewReq(BaseModel):
 
 
 @app.post("/api/scene_preview")
-async def api_scene_preview(req: ScenePreviewReq):
+def api_scene_preview(req: ScenePreviewReq):
     """整场景预览：所有实例一次性交给 render_scene（与导出同一权威路径）。
 
     逐实例补丁预览只把该实例合成到原背景上，补丁矩形内会覆盖掉其它实例，
@@ -680,7 +691,7 @@ async def api_scene_preview(req: ScenePreviewReq):
 
 
 @app.post("/api/placement_map")
-async def api_placement_map(req: PlacementReq):
+def api_placement_map(req: PlacementReq):
     """放置适宜度：梯度能量低（表面平滑）处适合贴缺陷。
 
     参考图像合成领域的物体放置评估思想（OPA 等，见 bcmi/Awesome-Image-Composition / Libcom），
@@ -757,7 +768,7 @@ class CompositeReq(BaseModel):
 
 
 @app.post("/api/composite")
-async def api_composite(req: CompositeReq):
+def api_composite(req: CompositeReq):
     target = to_bgr(b64_to_img(req.target_b64))   # 灰度/16 位统一归一
     assets = {aid: to_bgra(b64_to_img(a.rgba_b64)) for aid, a in req.assets.items()}
     notes: list = []

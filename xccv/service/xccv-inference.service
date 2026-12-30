@@ -7,8 +7,8 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=__XCCV_USER__
-WorkingDirectory=__XCCV_ROOT__
-ExecStart=__XCCV_PY__ -m xccv.service.main --host __XCCV_HOST__ --port __XCCV_PORT__
+WorkingDirectory="__XCCV_ROOT__"
+ExecStart="__XCCV_PY__" -m xccv.service.main --host "__XCCV_HOST__" --port __XCCV_PORT__
 Environment=PYTHONUNBUFFERED=1
 Environment=PYTHONIOENCODING=utf-8
 Restart=on-failure
@@ -19,9 +19,9 @@ ProtectSystem=full
 ProtectKernelTunables=true
 ProtectControlGroups=true
 RestrictSUIDSGID=true
-ReadWritePaths=__XCCV_ROOT__/platform_data __XCCV_ROOT__/xccv/engine/weights
-StandardOutput=append:__XCCV_ROOT__/platform_data/logs/service.out.log
-StandardError=append:__XCCV_ROOT__/platform_data/logs/service.err.log
+ReadWritePaths="__XCCV_ROOT__/platform_data" "__XCCV_ROOT__/xccv/engine/weights"
+StandardOutput=journal
+StandardError=journal
 
 [Install]
 WantedBy=multi-user.target

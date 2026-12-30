@@ -161,7 +161,8 @@ class ResultOutput(VisionNode):
         stem = ""
         name = str(ctx.get("source_name") or "")
         if name:
-            stem = name.rsplit(".", 1)[0]
+            base = name.replace("\\", "/").rsplit("/", 1)[-1]
+            stem = base.rsplit(".", 1)[0]
         if not stem:
             stem = datetime.now().strftime("result_%Y%m%d_%H%M%S")
         out_path = out_dir / f"{stem}.json"
@@ -189,7 +190,8 @@ def _encode_to(path, mat, fmt: str, quality: int) -> bool:
 
 def _stem(ctx) -> str:
     name = str(ctx.get("source_name") or "")
-    stem = name.rsplit(".", 1)[0] if name else ""
+    base = name.replace("\\", "/").rsplit("/", 1)[-1]
+    stem = base.rsplit(".", 1)[0] if base else ""
     return stem or datetime.now().strftime("image_%Y%m%d_%H%M%S")
 
 
@@ -302,27 +304,56 @@ def parse_csv_columns(text) -> list:
 
 
 def _csv_lock(path: Path):
-    """CSV 目标文件跨平台建议锁（锁独立锁文件，Windows 下目标文件可原子替换）。"""
+    """CSV 目标文件跨平台建议锁（锁独立锁文件，Windows 下目标文件可原子替换）。
+
+    锁文件放用户私有目录（POSIX 优先 XDG_RUNTIME_DIR，否则按 uid 隔离的
+    临时子目录，0700；O_NOFOLLOW + 归属校验防共享 /tmp 预置符号链接），
+    POSIX 与 Windows 均带 30s 超时（不再无限阻塞）。
+    """
     import hashlib
     import os
+    import stat
     import tempfile
     import time
     from contextlib import contextmanager
 
     @contextmanager
     def _ctx():
-        lock_dir = Path(tempfile.gettempdir()) / "xccv_locks"
-        lock_dir.mkdir(parents=True, exist_ok=True)
+        if os.name == "nt":
+            base = Path(os.environ.get("LOCALAPPDATA")
+                        or (Path.home() / "AppData" / "Local"))
+            lock_dir = base / "XCcv" / "locks"
+        else:
+            uid = os.getuid() if hasattr(os, "getuid") else 0
+            runtime = os.environ.get("XDG_RUNTIME_DIR", "").strip()
+            base = Path(runtime) if runtime else Path(tempfile.gettempdir())
+            lock_dir = base / f"xccv-locks-{uid}"
+        lock_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            st_dir = os.lstat(lock_dir)
+            if stat.S_ISLNK(st_dir.st_mode) or (
+                    os.name != "nt" and hasattr(os, "getuid")
+                    and st_dir.st_uid != os.getuid()):
+                raise RuntimeError(f"CSV 锁目录归属异常：{lock_dir}")
+        except OSError:
+            pass
         key = hashlib.sha1(str(Path(path).resolve()).encode("utf-8")).hexdigest()[:24]
         lock_path = lock_dir / f"{key}.lock"
-        fd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT, 0o666)
+        flags = os.O_RDWR | os.O_CREAT
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        fd = os.open(str(lock_path), flags, 0o600)
         try:
-            if os.fstat(fd).st_size == 0:
+            st = os.fstat(fd)
+            if os.name != "nt" and hasattr(os, "getuid") \
+                    and st.st_uid != os.getuid():
+                raise PermissionError(f"CSV 锁文件归属异常：{lock_path}")
+            if st.st_size == 0:
                 os.write(fd, b"\0")
+            deadline = time.monotonic() + 30.0
             if os.name == "nt":
                 import msvcrt
 
-                deadline = time.monotonic() + 30.0
                 while True:
                     try:
                         os.lseek(fd, 0, os.SEEK_SET)
@@ -340,7 +371,14 @@ def _csv_lock(path: Path):
             else:
                 import fcntl
 
-                fcntl.flock(fd, fcntl.LOCK_EX)
+                while True:
+                    try:
+                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except OSError:
+                        if time.monotonic() >= deadline:
+                            raise
+                        time.sleep(0.05)
                 try:
                     yield
                 finally:
@@ -460,7 +498,7 @@ class CsvSink(VisionNode):
                     ctx.warn(f"保存表格：表头与列配置不一致，旧文件已备份为 {bak.name}")
             if append_existing:
                 with open(path, "a", encoding="utf-8", newline="") as f:
-                    w = csv.writer(f)
+                    w = csv.writer(f, lineterminator="\n")
                     for r in rows:
                         w.writerow(["" if r.get(c) is None else r.get(c, "") for c in cols])
             else:

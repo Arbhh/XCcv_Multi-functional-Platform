@@ -38,7 +38,12 @@ def _parse_imgsz(text: str | None):
     if not text:
         return None
     t = str(text).strip().lower().replace("×", "x").replace("*", "x")
-    parts = [p.strip() for p in t.split("x") if p.strip()]
+    if "x" in t:
+        parts = [p.strip() for p in t.split("x")]
+        if len(parts) != 2 or not parts[0] or not parts[1]:
+            raise ValueError(f"invalid imgsz: {text!r}")
+    else:
+        parts = [t]
     try:
         vals = [int(p) for p in parts]
     except ValueError as e:
@@ -50,6 +55,15 @@ def _parse_imgsz(text: str | None):
     if len(vals) == 2:
         return vals[0] if vals[0] == vals[1] else (vals[0], vals[1])
     raise ValueError(f"invalid imgsz: {text!r}")
+
+
+def _threshold(value, name: str, default: float | None = None) -> float | None:
+    if value is None:
+        return default
+    v = float(value)
+    if not 0.0 <= v <= 1.0:
+        raise ValueError(f"{name} out of range (0..1): {value!r}")
+    return v
 
 
 def _cmd_version() -> int:
@@ -71,8 +85,8 @@ def _cmd_predict(args) -> int:
         print(f"cannot read image: {img_path}", file=sys.stderr)
         return 1
     model = _load_model_cli(args.model, args.device)
-    conf = float(args.conf) if args.conf is not None else 0.25
-    iou = float(args.iou) if args.iou is not None else 0.20
+    conf = _threshold(args.conf, "conf", 0.25)
+    iou = _threshold(args.iou, "iou", 0.20)
     pred = model.predict(img, conf=conf, iou=iou)
     task = str(getattr(getattr(model, "task", None), "value", "") or "detection")
     payload = build_result_json(
@@ -104,8 +118,9 @@ def _cmd_eval(args) -> int:
         print(f"no images found under: {dataset}", file=sys.stderr)
         return 1
     model = _load_model_cli(args.model, args.device)
-    conf = float(args.conf) if args.conf is not None else 0.25
-    iou = float(args.iou) if args.iou is not None else 0.20
+    conf = _threshold(args.conf, "conf", 0.25)
+    iou = _threshold(args.iou, "iou", 0.20)
+    iou_thr = _threshold(args.iou_thr, "iou_thr", 0.5)
     task = str(getattr(getattr(model, "task", None), "value", "") or "detection")
     classes = list(getattr(model, "classes", None) or [])
     results = []
@@ -133,7 +148,7 @@ def _cmd_eval(args) -> int:
             "image_score": payload.get("image_score"),
         })
     stats = collect_match_stats(
-        results, iou_thr=float(args.iou_thr), task=task,
+        results, iou_thr=float(iou_thr), task=task,
         score_semantics=dict(getattr(model, "score_semantics", None) or {}) or None,
     )
     summary = {
@@ -168,10 +183,18 @@ def _cmd_export(args) -> int:
     else:
         from .model_export import export_engine
 
-        half = str(args.half).strip().lower() not in ("0", "false", "no")
-        info = export_engine(src, dst, imgsz=imgsz, half=half)
+        info = export_engine(src, dst, imgsz=imgsz, half=bool(args.half))
     print(json.dumps(dict(info or {}), ensure_ascii=False, default=str))
     return 0
+
+
+def _parse_bool_flag(text: str) -> bool:
+    t = str(text).strip().lower()
+    if t in ("1", "true", "yes", "y", "on"):
+        return True
+    if t in ("0", "false", "no", "n", "off"):
+        return False
+    raise ValueError(f"invalid boolean value: {text!r}")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -199,7 +222,8 @@ def build_parser() -> argparse.ArgumentParser:
     ex.add_argument("--dst", required=True)
     ex.add_argument("--backend", choices=["onnx", "ov", "trt"], default="onnx")
     ex.add_argument("--imgsz", default="")
-    ex.add_argument("--half", default="1")
+    ex.add_argument("--half", nargs="?", const=True, default=True,
+                    type=_parse_bool_flag)
     return p
 
 

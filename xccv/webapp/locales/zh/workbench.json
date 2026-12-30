@@ -75,5 +75,6 @@
   "logSaved": "（本次运行日志已存 platform_data/logs/流程运行日志/）",
   "nodeError": "节点#{{id}}：{{msg}}",
   "noImageInput": "该算子没有必需的图像输入，请在右侧组合测试中搭建链路",
-  "pickFail": "选择文件失败"
+  "pickFail": "选择文件失败",
+  "opInvalidJson": "组合 JSON 格式无效"
 }

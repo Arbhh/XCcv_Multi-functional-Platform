@@ -1908,6 +1908,23 @@ class ToolingRobustnessTest(unittest.TestCase):
         # 前端 TS/TSX 同样纳入旧字样扫描（仅验证静态规则可调用）
         self.assertIsInstance(policy_lint.check_legacy_wording(), list)
 
+    def test_hotfix_packaging_junk_filters_and_support_line(self):
+        import build_wheels
+        import check_wheel_contents
+        import doc_reconcile
+        import pack_linux_release
+
+        self.assertTrue(build_wheels._is_junk(".env"))
+        self.assertTrue(build_wheels._is_junk("local.log"))
+        self.assertTrue(build_wheels._is_junk("x.bak"))
+        self.assertFalse(build_wheels._is_junk("main.py"))
+        self.assertIn("点文件", check_wheel_contents._junk_member("xccv/.env"))
+        self.assertIn("日志", check_wheel_contents._junk_member("xccv/a.log"))
+        self.assertTrue(pack_linux_release._is_junk_name(".env.local"))
+        self.assertFalse(pack_linux_release._is_junk_name("README.md"))
+        root = Path(__file__).resolve().parents[1]
+        self.assertEqual(doc_reconcile.current_support_line(root), "0.9.x")
+
 
 if __name__ == '__main__':
     unittest.main()
