@@ -7,9 +7,10 @@
 identifier = "allow-shell"
 description = """
 Shell IPC for the bundled app pages: bridge endpoint, shell information,
-launching another platform and the selftest / page log reports.
+launching another platform, the selftest / page log reports, tray quit and
+the island input-shape update.
 """
-commands.allow = ["bridge_config", "shell_info", "launch_platform", "selftest_report", "page_log", "startup_args"]
+commands.allow = ["bridge_config", "shell_info", "launch_platform", "selftest_report", "page_log", "startup_args", "quit_app", "set_island_input_region"]
 
 [[permission]]
 identifier = "allow-shell-diagnostics"
