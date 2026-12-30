@@ -65,7 +65,7 @@ English changelog: [CHANGELOG_EN.md](CHANGELOG_EN.md)
 - 全量 `run_tests` **36/36 PASS（failed 0）**（最慢 `test_trn_industrial` 45.6s）；web 四门（typecheck / lint / build）通过，E2E **103/103 passed**（1.6m）；`cargo build --release` 十平台壳重建通过并内嵌新前端产物；
 - 静态门全绿：`policy_lint` / `doc_reconcile`（含 wheel 工程与版本全载体对账）/ `qt_free_scan` / `i18n_audit`（阻断门 OK）/ `run_lint` / `check_weight_hashes` / `compileall`；文档相对链接 118 条 0 断链；
 - 产物：`build_wheels` 全链绿——wheel `xccv-0.9.0-py3-none-any.whl`（289 成员，引擎随包、依赖=基础钉版、双入口）+ sdist `xccv-0.9.0.tar.gz`（295 成员），wheel 由 sdist 复构建、内容断言全绿；**安装态契约模拟 PASS**（wheel 安装至 site-packages 布局后，版本单源 / 引擎公共 API / 安装态数据根落位 / 双 CLI 入口等七项契约全过）；
-- 开源树同步 + 树侧静态门全绿 + 发布包 `XCcv-Platform-src-0.9.0.zip` **765 成员**（推送面源码 753 + 10 个预编译壳可执行文件 + 2 份项目简介排版 docx；`*.bat` 成员 CRLF；开发者向文档 / 权重 / 前端构建树零成员；246 个 `.py` 成员逐一密文探针 clean；全成员 SHA-256 对账与版本断言通过）。
+- 开源树同步 + 树侧静态门全绿 + 发布包 `XCcv-Platform-src-0.9.0.zip` **766 成员**（推送面源码 754 + 10 个预编译壳可执行文件 + 2 份项目简介排版 docx；`*.bat` 成员 CRLF；开发者向文档 / 权重 / 前端构建树零成员；246 个 `.py` 成员逐一密文探针 clean；全成员 SHA-256 对账与版本断言通过）。
 - 发布形态：源码包与 wheel / sdist 均为 GitHub Release 附件；预编译壳 exe 与项目简介 docx 不入 git 库。
 
 ## [0.8.11] - 2026-12-23

@@ -66,7 +66,7 @@ Chinese changelog: [CHANGELOG.md](CHANGELOG.md)
 - Full `run_tests` **36/36 PASS (failed 0)** (slowest `test_trn_industrial` 45.6s); web gates (typecheck / lint / build) green; E2E **103/103 passed** (1.6m); `cargo build --release` rebuilt all ten platform shells embedding the new frontend bundle;
 - Static gates green: `policy_lint` / `doc_reconcile` (wheel project + all version carriers) / `qt_free_scan` / `i18n_audit` (blocking gate OK) / `run_lint` / `check_weight_hashes` / `compileall`; 118 relative doc links checked, 0 broken;
 - Artifacts: the `build_wheels` chain is green — wheel `xccv-0.9.0-py3-none-any.whl` (289 members; engine bundled, base dependency pins, both entry points) + sdist `xccv-0.9.0.tar.gz` (295 members), wheel rebuilt from the sdist with all content assertions green; **installed-contract simulation PASS** (wheel installed into a site-packages layout; seven contracts pass — version single source, engine public API, installed-state data root, both CLI entry points, and more);
-- Open-source tree synced (three rounds, copied 123+69+76 / removed 1 / cipher 0) + tree-side static gates green + source package rebuilt at **804 members** (zip and tar.gz; all 242 `.py` members individually cipher-probe clean).
+- Open-source tree synced + tree-side static gates green + release package `XCcv-Platform-src-0.9.0.zip` with **766 members** (754 source files + 10 prebuilt shell executables + 2 typeset project reports; `*.bat` members CRLF; zero developer-facing docs / weights / frontend build trees; 246 `.py` members individually cipher-probe clean; full-member SHA-256 reconciliation and version assertions passed).
 
 ## [0.8.11] - 2026-12-23
 

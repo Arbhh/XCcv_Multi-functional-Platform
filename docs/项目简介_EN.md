@@ -493,7 +493,7 @@ Deliverables to date: the fully open-source source tree; the release package on 
 | Service endpoints | 8 HTTP groups + binary WebSocket streaming + Prometheus metrics |
 | Automated testing | 36 test modules + 103 E2E cases + ten-platform selftest |
 | UI locale entries | 1931 (bilingual reconciliation gate) |
-| Release package | 753 source members + 10 prebuilt executables + 2 typeset project reports (≈ 96.3 MB) |
+| Release package | 754 source members + 10 prebuilt executables + 2 typeset project reports (≈ 96.3 MB) |
 | License | AGPL-3.0 |
 
 ## 7.3  Future Work Directions
