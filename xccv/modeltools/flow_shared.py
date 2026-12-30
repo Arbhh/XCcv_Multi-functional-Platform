@@ -25,8 +25,9 @@ _EMPTY_FLOW = {"last_node_id": 0, "last_link_id": 0, "nodes": [], "links": []}
 
 
 def _write_flow_json(path: Path, flow: dict) -> None:
-    path.write_text(json.dumps(flow, ensure_ascii=False, indent=1),
-                    encoding="utf-8")
+    from ..engine.io_utils import save_text_atomic
+
+    save_text_atomic(path, json.dumps(flow, ensure_ascii=False, indent=1))
 
 
 _MAGIC_XVAP = b"XVAP"

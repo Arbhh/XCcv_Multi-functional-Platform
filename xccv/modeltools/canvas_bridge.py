@@ -120,8 +120,10 @@ class CanvasBridge:
         if not raw:
             raise ValueError("no path for the new flow")
         path = Path(raw)
-        path.write_text(json.dumps(EMPTY_FLOW, ensure_ascii=False, indent=1),
-                        encoding="utf-8")
+        from ..engine.io_utils import save_text_atomic
+
+        save_text_atomic(path,
+                         json.dumps(EMPTY_FLOW, ensure_ascii=False, indent=1))
         self.current_path = path
         send(_loaded(dict(EMPTY_FLOW), path.name))
 
@@ -159,7 +161,11 @@ class CanvasBridge:
         if not path.is_file():
             raise ValueError(f"flow file not found: {path}")
         if path.suffix.lower() == ".xvap":
-            flow, _model_dir = fp.unpack_to_dir(path)
+            notices: list = []
+            flow, _model_dir = fp.unpack_to_dir(path, notices=notices)
+            for notice in notices:
+                # 导入提示（非阻断）：内嵌 pickle 模型来源可信性交用户确认
+                send({"event": "status", "text": notice})
         else:
             flow = json.loads(path.read_text(encoding="utf-8"))
         self.current_path = path
@@ -184,8 +190,10 @@ class CanvasBridge:
             return {"ok": True}
         if flow is None or target is None:
             raise ValueError("no flow to save")
-        target.write_text(json.dumps(flow, ensure_ascii=False, indent=1),
-                          encoding="utf-8")
+        from ..engine.io_utils import save_text_atomic
+
+        save_text_atomic(target,
+                         json.dumps(flow, ensure_ascii=False, indent=1))
         self.current_path = target
         self._pending_json = None
         send({"event": "status", "text": f"{tr('已保存')} {target.name}"})

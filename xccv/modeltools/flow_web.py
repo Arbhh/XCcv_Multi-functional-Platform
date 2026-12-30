@@ -116,11 +116,11 @@ def chain_graph(steps: list, image_path: str,
         info = lib.get(str((step or {}).get("op") or ""))
         if info is None:
             return None, f"「{(step or {}).get('op')}」{T('不是已注册算子')}"
-        if not [p for p in info["inputs"] if p["required"]] and not info["inputs"]:
+        if not info["inputs"]:
             return None, f"「{info['name']}」{T('没有输入端口，无法串链')}"
         # 上一步的注册名（画布类型串 xccv2/<名> → 注册表键）
         prev_name = prev_type.removeprefix("xccv2/")
-        prev_info = lib.get(prev_name)
+        prev_info = lib.get(prev_name) or {"name": prev_name, "outputs": []}
         free_outputs: dict = {}    # 类型 -> 尚未被本节点消耗的输出槽列表
         linked_prev = False
         for slot, port in enumerate(info["inputs"]):
@@ -533,6 +533,13 @@ def pack_flow(flow_path: Path, flow: dict) -> dict:
             raise FlowFormatError("流程中没有已选择权重文件的模型节点")
         # 纯传统算子流程：允许打包为不含模型的 .xvap
     dst = flow_path.with_suffix(".xvap")
+    if dst.is_file():
+        import shutil
+
+        try:
+            shutil.copy2(dst, dst.with_name(dst.name + ".bak"))
+        except OSError:
+            log.warning("覆盖打包备份失败（继续写入）: %s", dst, exc_info=True)
     fp.save_xvap(dst, flow, models)
     tip = f"（含 {len(models)} 个模型）" if models else "（纯算子流程，不含模型）"
     return {"ok": True, "message": f"已打包 {dst.name}{tip}", "path": str(dst)}
@@ -564,24 +571,32 @@ def list_flows(directory) -> list:
 
 
 def list_images_dir(root, search: str = "") -> dict:
-    """数据路径下图片（相对路径递归排序，搜索子串过滤）；上限 8000 条。"""
+    """数据路径下图片（相对路径递归排序，搜索子串过滤）；上限 8000 条。
+
+    用有界堆取最小 N 个相对路径（不把大目录全量物化到内存再排序）。
+    """
+    import heapq
+
     base = Path(root)
     files: list[str] = []
     truncated = False
     if base.is_dir():
         query = (search or "").strip().lower()
-        for p in sorted(base.rglob("*")):
-            if not p.is_file() or p.suffix.lower() not in IMAGE_EXTS:
-                continue
-            if p.name.startswith("."):
-                continue
-            rel = p.relative_to(base).as_posix()
-            if query and query not in rel.lower():
-                continue
-            if len(files) >= _IMAGES_CAP:
-                truncated = True
-                break
-            files.append(rel)
+
+        def _rels():
+            for p in base.rglob("*"):
+                if not p.is_file() or p.suffix.lower() not in IMAGE_EXTS:
+                    continue
+                if p.name.startswith("."):
+                    continue
+                rel = p.relative_to(base).as_posix()
+                if query and query not in rel.lower():
+                    continue
+                yield rel
+
+        top = heapq.nsmallest(_IMAGES_CAP + 1, _rels())
+        truncated = len(top) > _IMAGES_CAP
+        files = top[:_IMAGES_CAP]
     return {"files": files, "truncated": truncated}
 
 
@@ -610,13 +625,20 @@ def image_data_url(path, max_side: int = _IMAGE_DATA_MAX_SIDE) -> str:
 
 
 def new_flow_json(directory) -> Path:
-    """生成最小空图 JSON 落盘 dir/flow_<时间戳>.json → 返回路径。"""
+    """生成最小空图 JSON 落盘 dir/flow_<时间戳>.json → 返回路径（同秒重名追加序号）。"""
     d = Path(directory)
     if not d.is_dir():
         raise NotADirectoryError(f"目录不存在：{d}")
-    path = d / f"flow_{time.strftime('%Y%m%d_%H%M%S')}.json"
-    path.write_text(json.dumps({"schema": 3, "nodes": [], "links": []},
-                               ensure_ascii=False, indent=1), encoding="utf-8")
+    base = time.strftime("%Y%m%d_%H%M%S")
+    path = d / f"flow_{base}.json"
+    n = 1
+    while path.exists():
+        path = d / f"flow_{base}_{n}.json"
+        n += 1
+    from ..engine.io_utils import save_text_atomic
+
+    save_text_atomic(path, json.dumps({"schema": 3, "nodes": [], "links": []},
+                                      ensure_ascii=False, indent=1))
     return path
 
 
@@ -742,7 +764,15 @@ def batch_execute(flow: dict, images: list, root, out_dir, flow_name: str = "",
                             "error": f"{type(e).__name__}: {e}"})
         if progress is not None:
             progress(i + 1, total, Path(rel).name)
-    (out_dir / "批量摘要.json").write_text(
-        json.dumps({"flow": flow_name, "total": total, "results": results},
-                   ensure_ascii=False, indent=1), encoding="utf-8")
+    # 批量摘要 best-effort：单图结果已在 results 里随返回值交付，摘要
+    # 落盘失败（目录不可写等）只告警，不丢整批结果（旧缺陷为裸写）
+    try:
+        from ..engine.io_utils import save_text_atomic
+
+        save_text_atomic(
+            out_dir / "批量摘要.json",
+            json.dumps({"flow": flow_name, "total": total, "results": results},
+                       ensure_ascii=False, indent=1))
+    except Exception:
+        log.exception("批量摘要写入失败（单图结果不受影响）")
     return {"out_dir": str(out_dir), "results": results, "stopped": stopped}

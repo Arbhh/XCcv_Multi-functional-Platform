@@ -42,24 +42,36 @@ def ensure_ops_registered() -> None:
     load_all()
 
 
+_TEMPLATE_CACHE: dict = {}
+
+
 def list_templates() -> list:
     """官方流程模板清单：[{title, description, template, path, flow}]。
 
     模板标记（template 字段等）存流程 JSON 内部字段——.xvap 容器字节
-    布局零改动。
+    布局零改动。按目录成员签名缓存，文件未变时无需重复读盘解析。
     """
+    if not _TEMPLATE_DIR.is_dir():
+        return []
+    files = sorted(_TEMPLATE_DIR.glob("*.json"))
+    sig = tuple(
+        (p.name, p.stat().st_mtime_ns, p.stat().st_size) for p in files
+    )
+    cached = _TEMPLATE_CACHE.get(str(_TEMPLATE_DIR))
+    if cached is not None and cached[0] == sig:
+        return list(cached[1])
     out = []
-    if _TEMPLATE_DIR.is_dir():
-        for p in sorted(_TEMPLATE_DIR.glob("*.json")):
-            try:
-                data = json.loads(p.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            out.append({"title": str(data.get("title") or p.stem),
-                        "description": str(data.get("description") or ""),
-                        "template": str(data.get("template") or p.stem),
-                        "path": str(p), "flow": data})
-    return out
+    for p in files:
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        out.append({"title": str(data.get("title") or p.stem),
+                    "description": str(data.get("description") or ""),
+                    "template": str(data.get("template") or p.stem),
+                    "path": str(p), "flow": data})
+    _TEMPLATE_CACHE[str(_TEMPLATE_DIR)] = (sig, out)
+    return list(out)
 
 
 def node_library_payload() -> dict:
@@ -148,7 +160,10 @@ class FlowSession:
         生产全图/批量（每帧换图，缓存不可命中，省去全图内容摘要开销）。
         """
         ex = self._build(flow)
-        if self._key != _graph_key(_normalize_types(flow)) or to_node is None:
+        # 图变化时 _build 已重建并更新 _key——此处再做一次 normalize+全文
+        # sha1 是双重计算（旧实现每图两遍 dumps+sha1，批量整程 O(n·图)），
+        # 快照清理条件仅剩 to_node 缺省语义
+        if to_node is None:
             self.ctx.snapshot_store.clear()
         if flow_dir is not None:
             self.ctx.set("flow_dir", str(flow_dir))
@@ -170,11 +185,14 @@ class FlowSession:
         self.write_run_log(summary, label=f"重跑 #{node_id} {label}".strip())
         return summary
 
+    _prune_counter: int = 0   # 类级写计数：批量逐图写日志时滚动清理降频
+
     @staticmethod
     def write_run_log(summary: dict, label: str = "") -> None:
         """每次运行落一份日志到 platform_data/logs/流程运行日志/。
 
         只保留最近 _RUN_LOG_KEEP 份；写日志失败不影响运行（best-effort）。
+        过期清理按写入计数降频（批量逐图写日志时不再每图 glob+stat 全目录）。
         """
         try:
             _RUN_LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -189,6 +207,9 @@ class FlowSession:
             (_RUN_LOG_DIR / f"flow_{stamp}.txt").write_text(
                 "\n".join(head) + "\n" + "-" * 46 + "\n" + body + "\n",
                 encoding="utf-8")
+            FlowSession._prune_counter += 1
+            if FlowSession._prune_counter % 32:   # 每 32 份清理一次
+                return
             olds = sorted(_RUN_LOG_DIR.glob("flow_*.txt"), key=lambda p: p.stat().st_mtime)
             for p in olds[:-_RUN_LOG_KEEP] if len(olds) > _RUN_LOG_KEEP else []:
                 p.unlink(missing_ok=True)
