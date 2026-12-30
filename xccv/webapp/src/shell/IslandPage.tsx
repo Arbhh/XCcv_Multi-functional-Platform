@@ -91,6 +91,16 @@ export default function IslandPage() {
     return () => ro.disconnect()
   }, [expanded, syncInputRegion])
 
+  // 用户拖拽改变窗口尺寸后同步输入区域（避免区域停留在旧尺寸）
+  useEffect(() => {
+    if (!isShell()) return
+    let off: (() => void) | null = null
+    void getCurrentWindow().onResized(() => syncInputRegion())
+      .then((fn) => { off = fn })
+      .catch(() => undefined)
+    return () => { off?.() }
+  }, [syncInputRegion])
+
   // 窗口位置由开窗方按共享偏好落位（见 shell/island.ts）；本页只负责拖动后保存
   useEffect(() => {
     document.documentElement.classList.add('island-mode')

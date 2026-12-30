@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react'
 import type { Lang } from '../i18n'
 import { changeLang } from '../i18n'
 import { annotateApi, systemApi } from '../bridge/api'
+import { setHostPlatform } from '../lib/platform'
 import { defaultAnnotCardIds, isAnnotCardId } from '../pages/annotate/console/registry'
 import {
   DEFAULT_AI_SETTINGS, DEFAULT_BINDINGS, KEY_ACTION_DEFS,
@@ -92,6 +93,7 @@ export function setTheme(theme: ThemeMode): void {
 export async function applyBootstrap(): Promise<void> {
   try {
     const info = await systemApi.bootstrap()
+    if (info.platform) setHostPlatform(info.platform)
     void changeLang(info.lang)
     update({ lang: info.lang, theme: info.theme })
     persistTheme(info.theme)

@@ -38,6 +38,7 @@
   "packProblems": "Pre-pack validation failed (no bad package produced)",
   "packFailed": "Pack failed",
   "unpackDone": "Unpacked: {{name}} (embedded models released into the sibling model folder)",
+  "unpackNotices": "Import notice: {{msg}}",
   "batchInProgress": "A batch run is already in progress",
   "batchProgress": "Batch inference {{done}} / {{total}}: {{name}}",
   "batchDone": "Batch finished{{stopped}}, results saved to: {{dir}}",

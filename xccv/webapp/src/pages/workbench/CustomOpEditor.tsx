@@ -45,7 +45,7 @@ export function CustomOpEditor({ definition, onSaved, onCancel }: {
     })
   const save = async () => {
     if (def.kind === 'composite' && compositeInvalid) {
-      void message.error(`${t('opSaveFail')}${p('colon')}invalid JSON`)
+      void message.error(`${t('opSaveFail')}${p('colon')}${t('opInvalidJson')}`)
       return
     }
     setSaving(true)

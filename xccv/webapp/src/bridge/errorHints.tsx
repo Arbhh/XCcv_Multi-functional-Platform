@@ -17,6 +17,7 @@ const PATTERNS: [RegExp, string][] = [
   [/out of memory|显存|VRAM/i, 'gpu_oom'],
   [/API Key/i, 'error_401'],
   [/队列已满|queue is full/i, 'error_429'],
+  [/服务繁忙|bridge_overflow|queue overflow/i, 'bridge_overflow'],
   [/端口|port \d+ is already in use/i, 'port_conflict'],
   [/未加载|权重|not loaded|weights .*not found/i, 'model_missing'],
   [/不存在|No such file|not found/i, 'file_missing'],
