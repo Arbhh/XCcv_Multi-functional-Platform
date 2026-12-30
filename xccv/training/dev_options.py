@@ -24,7 +24,7 @@ class DevOptions:
     size_outlier_mad: float = 3.0  # 尺寸离群：偏离中位数 ±N×MAD → 提示
     # ---- 训练前预检 ----
     preflight_enabled: bool = True    # 开始训练前执行预检（体检 + 参数建议）
-    preflight_info_popup: bool = True  # 仅有提示级问题时是否也弹预检窗（A5 定稿：默认提示一下）
+    preflight_info_popup: bool = True  # 仅有提示级问题时是否也弹预检窗（默认开启）
 
 
 def options_path() -> Path:
@@ -38,7 +38,7 @@ def load_options() -> DevOptions:
     if not isinstance(data, dict):
         return DevOptions()
     defaults = DevOptions()
-    clean = {}
+    clean: dict = {}
     for f in fields(DevOptions):
         if f.name not in data:
             continue

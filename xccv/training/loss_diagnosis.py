@@ -69,7 +69,9 @@ def diagnose(history: list) -> dict:
     if metric_vals and len(metric_vals) >= 3:
         best = max(metric_vals)
         last = metric_vals[-1]
-        best_epoch = next(e for e, v in metric if math.isfinite(v) and v == best)
+        best_epoch = next(
+            (e for e, v in metric if math.isfinite(v) and v == best),
+            metric[0][0] if metric else 0)
         if best > 0 and last < best * (1 - _OVERFIT_DROP):
             return {"kind": "overfit",
                     "text": tr("疑似过拟合：验证指标较最佳回落 {pct:.0%}"

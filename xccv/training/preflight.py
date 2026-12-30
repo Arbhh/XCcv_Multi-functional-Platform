@@ -24,6 +24,23 @@ DEFAULT_LR = {
     "crnn": 0.001,
 }
 _RECOMMEND_LR = DEFAULT_LR   # 兼容旧名
+_FAMILY_LR_FALLBACK = (
+    ("yolo", 0.01), ("maskrcnn", 0.005), ("fasterrcnn", 0.005),
+    ("resnet", 0.001), ("mobilenet", 0.001), ("crnn", 0.001),
+)
+
+
+def _suggest_lr(model_name: str) -> float | None:
+    """建议学习率：精确表优先，未见模型按家族前缀回退（新增模型不静默漏告警）。"""
+    name = str(model_name or "")
+    if name in DEFAULT_LR:
+        return DEFAULT_LR[name]
+    for prefix, lr in _FAMILY_LR_FALLBACK:
+        if name.startswith(prefix):
+            return lr
+    return None
+
+
 _RCNN_MODELS = {"fasterrcnn", "maskrcnn", "maskrcnn18"}
 
 
@@ -256,7 +273,7 @@ def param_findings(project, facts: DatasetFacts | None = None,
                     "P2 小目标检测头仅对 YOLO 家族生效，当前模型 {name} "
                     "不受影响。").format(name=name)))
 
-    rec_lr = DEFAULT_LR.get(project.model_name)
+    rec_lr = _suggest_lr(project.model_name)
     if rec_lr and epochs > 0:
         lr = float(project.learning_rate)
         if lr > 0 and (lr >= rec_lr * 10 or lr <= rec_lr / 10):
@@ -330,7 +347,7 @@ def recommend_settings(project, facts: DatasetFacts | None,
     返回 [(参数键, 值, 理由), ...]；键与训练窗口控件映射，由界面层应用
     并以 toast（状态栏消息）展示理由。
     """
-    recs = []
+    recs: list[tuple[str, object, str]] = []
     task = str(getattr(project, "task", ""))
     name = str(getattr(project, "model_name", "") or "")
     # 免训练范式（无监督异常检测）：无骨干冻结/工业损失/增强概率/轮次概念

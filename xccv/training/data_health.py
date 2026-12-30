@@ -9,7 +9,7 @@
 - 尺寸离群：面积偏离中位数 ±N×MAD → 提示。
 
 阈值在训练平台「开发者选项」（齿轮）中可调（dev_options.DevOptions）。
-"疑似错标"暂不实现（决策 D3）。本模块为纯逻辑，不依赖 Qt。
+"疑似错标"检测暂不实现（规划项）。本模块为纯逻辑。
 """
 
 from dataclasses import dataclass, field
@@ -128,10 +128,10 @@ def _check_imbalance(counts: dict, opt: DevOptions) -> list:
     positive = {c: n for c, n in counts.items() if n > 0}
     total = sum(positive.values())
     if len(positive) >= 2 and total > 0:
-        lo = min(positive, key=positive.get)
+        lo = min(positive, key=lambda c: positive[c])
         share = positive[lo] / total
         if share < opt.imbalance_share:
-            hi = max(positive, key=positive.get)
+            hi = max(positive, key=lambda c: positive[c])
             issues.append(HealthIssue(
                 LEVEL_WARN, "imbalance", tr("类别数量不均衡"),
                 tr("最少类「{lo}」{n} 个，仅占整体 {share:.1%}（阈值 {thr:.0%}）；"
@@ -234,14 +234,17 @@ def _check_duplicates(dataset_dir: Path, samples: list, opt: DevOptions) -> list
 
 
 def _check_size_outliers(samples: list, opt: DevOptions) -> list:
-    areas = [s.width * s.height for s in samples if s.width > 0 and s.height > 0]
+    # 先按有效样本过滤再组对：先收集 areas 再 zip(samples, areas) 会在存在
+    # 未知尺寸样本时错位配对（点名到别的图，旧缺陷）
+    valid = [s for s in samples if s.width > 0 and s.height > 0]
+    areas = [s.width * s.height for s in valid]
     if len(areas) < 4:
         return []
     med = float(np.median(areas))
     mad = float(np.median(np.abs(np.array(areas) - med)))
     mad_eff = mad if mad > 0 else max(1.0, 0.01 * med)  # 全同尺寸时按 1% 视作离群
     k = opt.size_outlier_mad
-    outliers = [(s, a) for s, a in zip(samples, areas)
+    outliers = [(s, a) for s, a in zip(valid, areas)
                 if abs(a - med) > k * mad_eff]
     if outliers:
         names = "、".join(Path(s.image_path).name for s, _ in outliers[:5])
@@ -259,7 +262,7 @@ def _check_ignore_regions(samples: list) -> list:
     """`__ignore__` 忽略区域可见性（信息级）。
 
     告知用户数据里存在忽略区域、将被近似语义剔除的 GT 数量，避免
-    "标注突然变少"的困惑；语义与限制见《XCcv 操作流程手册》。
+    "标注突然变少"的困惑；语义与限制见《使用手册》。
     """
     from ..engine.dataset.ignore import filter_ignore_shapes
 

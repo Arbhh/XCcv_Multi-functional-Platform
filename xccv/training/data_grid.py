@@ -15,8 +15,6 @@ from pathlib import Path
 from ..engine.dataset.base import IMAGE_EXTS
 from ..engine.dataset.reader import is_negative_dir_name
 
-_STATE_NAMES = {"labeled": "已标注", "clean": "已审无缺陷", "unlabeled": "未标注"}
-
 
 @dataclass
 class GridEntry:
@@ -50,7 +48,7 @@ def scan_grid_entries(dataset_dir, task: str = "") -> list:
     folder_task = str(task or "").strip() in ("classification", "anomaly")
     root = Path(dataset_dir)
     out: list = []
-    for img in sorted(root.rglob("*")):
+    for img in root.rglob("*"):
         if not img.is_file() or img.suffix.lower() not in IMAGE_EXTS:
             continue
         rel = img.relative_to(root)
@@ -81,6 +79,8 @@ def scan_grid_entries(dataset_dir, task: str = "") -> list:
             path=str(img), has_json=has_json, labels=tuple(labels),
             is_ok_dir=any(is_negative_dir_name(p) for p in dirs),
             n_ignore=n_ignore))
+    # 不截断条目（静默隐藏样本会误导体检/筛选）：仅避免先物化再排序的双份路径内存
+    out.sort(key=lambda e: e.path)
     return out
 
 
