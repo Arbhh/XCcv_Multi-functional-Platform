@@ -6,7 +6,7 @@
  */
 import { state, emit, on } from './state.js';
 import * as api from './api.js';
-import { pickSaveHandle, saveBlob, uid } from './util.js';
+import { pickSaveHandle, saveBlob, uid, unionRect } from './util.js';
 import * as assets from './assets.js';
 import { hexToRgb, rgbToHex } from './colorpick.js';
 
@@ -55,6 +55,7 @@ export function initPaintState() {
     maskCanvas: null, maskCtx: null,
     colorCanvas: null, colorCtx: null,   // 每笔各自颜色的预览层
     maskRev: 0, colorRev: 0,
+    maskDirty: null, colorDirty: null,   // 增量同步脏矩形（掩码 / 彩色层）
     strokes: [],            // 重放模型
     cur: null,              // 进行中的笔迹
     note: '',
@@ -224,8 +225,25 @@ export function replayStrokes() {
   replaySubset(p.maskCtx, p.maskCanvas.width, p.maskCanvas.height, p.strokes, null);
   p.maskRev++;
   replayColorStrokes();
+  markPaintFull();
   schedulePaintMorph();   // 笔迹变化 → 防抖重算真实形貌预览
   emit('render');
+}
+
+function markPaintDirty(x, y, w, h) {
+  const p = state.paint;
+  if (!p) return;
+  const r = { x, y, w, h };
+  p.maskDirty = unionRect(p.maskDirty, r);
+  p.colorDirty = unionRect(p.colorDirty, r);
+}
+
+function markPaintFull() {
+  const p = state.paint;
+  if (!p?.maskCanvas) return;
+  const r = { x: 0, y: 0, w: p.maskCanvas.width, h: p.maskCanvas.height };
+  p.maskDirty = { ...r };
+  p.colorDirty = { ...r };
 }
 
 /* 进行中笔迹的增量预览：直接临时画（不做软化，性能优先），
@@ -266,6 +284,14 @@ export function paintPreviewSegment(pts) {
   }
   p.maskRev++;
   if (cc) p.colorRev++;
+  // 增量同步：只把本段笔迹覆盖的包围盒标脏
+  let bx0 = 1e9, by0 = 1e9, bx1 = -1e9, by1 = -1e9;
+  const reach = r * 1.8 + 2;
+  for (const pt of pts) {
+    bx0 = Math.min(bx0, pt.x - reach); by0 = Math.min(by0, pt.y - reach);
+    bx1 = Math.max(bx1, pt.x + reach); by1 = Math.max(by1, pt.y + reach);
+  }
+  if (bx1 > bx0) markPaintDirty(bx0, by0, bx1 - bx0, by1 - by0);
   emit('render');
 }
 
@@ -385,6 +411,7 @@ export function paintDown(img) {
       p.colorRev++;
     }
     p.maskRev++;
+    markPaintDirty(img.x - rE - 2, img.y - rE - 2, 2 * rE + 4, 2 * rE + 4);
     schedulePaintMorph(500);
     emit('render');
   }
@@ -415,6 +442,7 @@ export function paintMove(img) {
       p.colorRev++;
     }
     p.maskRev++;
+    markPaintDirty(img.x - rE - 2, img.y - rE - 2, 2 * rE + 4, 2 * rE + 4);
     schedulePaintMorph(500);
     emit('render');
     return;

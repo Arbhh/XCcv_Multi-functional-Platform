@@ -6,7 +6,7 @@ import { state, emit, screenToImage, imageToScreen, topInstanceAt, selectOnly,
   setSelection, selectedInstances, fitView, zoomAt, getInstance, removeInstanceRaw,
   addInstanceRaw, raiseSelection } from './state.js';
 import * as history from './history.js';
-import { buildOverlays } from './render.js';
+import { buildOverlays, drawCursorOverlay } from './render.js';
 import { paintDown, paintMove, paintUp, paintUndo, pickColorAt, exitPaint, selectStrokeAt } from './painter.js';
 import {
   clamp, deg2rad, rad2deg, deepClone, instCorners, instAABB, unionAABB,
@@ -21,6 +21,7 @@ export function initInteract(cv) {
   canvas = cv;
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointermove', onMove);
+  canvas.addEventListener('pointerleave', onLeave);
   window.addEventListener('pointerup', onUp);
   canvas.addEventListener('dblclick', onDblClick);
   canvas.addEventListener('wheel', onWheel, { passive: false });
@@ -43,6 +44,14 @@ function updateCursor(e) {
   state.cursor.inside = s.x >= 0 && s.y >= 0 && s.x <= (state._canvasW || 0) && s.y <= (state._canvasH || 0);
   state.cursor.img = screenToImage(s);
   emit('status');
+  drawCursorOverlay();
+}
+
+function onLeave() {
+  state.cursor.inside = false;
+  emit('status');
+  drawCursorOverlay();
+  if (state.ui.magnifier.on && state.mode !== 'extract') emit('render');
 }
 
 function onDown(e) {
@@ -233,7 +242,11 @@ function firstSelectedId() { return selectedInstances()[0]?.id; }
 
 function onMove(e) {
   updateCursor(e);
-  if (!drag) { emit('render'); return; }
+  if (!drag) {
+    // 悬停不触发整帧重绘：光标类叠加层由独立画布即时绘制；仅放大镜需要 Worker 重绘
+    if (state.ui.magnifier.on && state.mode !== 'extract') emit('render');
+    return;
+  }
   const img = state.cursor.img;
   const screen = { x: state.cursor.x, y: state.cursor.y };
 
@@ -334,7 +347,6 @@ function onMove(e) {
       const ex = state.extract;
       if (ex && ex.polyPts[drag.idx]) {
         ex.polyPts[drag.idx] = { ...img };
-        ex.maskRev++;      // 顶点变化后旧掩码失效提示
         emit('render');
       }
       break;
@@ -512,6 +524,7 @@ function onWheel(e) {
     emit('render');
   } else {
     zoomAt({ x: state.cursor.x, y: state.cursor.y }, Math.exp(-e.deltaY * 0.0015));
+    drawCursorOverlay();
   }
 }
 
@@ -665,7 +678,6 @@ function extractDown(e, img) {
     if (hit >= 0) {
       if (e.button === 0 && e.altKey) {
         ex.polyPts.splice(hit, 1);
-        ex.maskRev++;
         emit('render');
         return;
       }
@@ -702,6 +714,7 @@ function paintBrush(img) {
   const ex = state.extract;
   if (!ex.maskCtx) return;
   const r = ex.brush.size / 2;
+  const prev = drag?.last || img;
   const c = ex.maskCtx;
   c.save();
   if (ex.brush.mode === 'erase') c.globalCompositeOperation = 'destination-out';
@@ -720,7 +733,19 @@ function paintBrush(img) {
     }
   }
   c.restore();
-  drag.last = { ...img };
+  if (drag) drag.last = { ...img };
+  // 增量同步：只把本笔新增的圆（含补间线段）包围盒标脏
+  const x0 = Math.min(prev.x, img.x) - r - 2;
+  const y0 = Math.min(prev.y, img.y) - r - 2;
+  const x1 = Math.max(prev.x, img.x) + r + 2;
+  const y1 = Math.max(prev.y, img.y) + r + 2;
+  if (ex.maskCanvas) {
+    const nx0 = ex.maskDirty ? Math.min(ex.maskDirty.x, x0) : x0;
+    const ny0 = ex.maskDirty ? Math.min(ex.maskDirty.y, y0) : y0;
+    const nx1 = ex.maskDirty ? Math.max(ex.maskDirty.x + ex.maskDirty.w, x1) : x1;
+    const ny1 = ex.maskDirty ? Math.max(ex.maskDirty.y + ex.maskDirty.h, y1) : y1;
+    ex.maskDirty = { x: nx0, y: ny0, w: nx1 - nx0, h: ny1 - ny0 };
+  }
   ex.maskRev++;
   emit('render');
 }

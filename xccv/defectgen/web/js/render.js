@@ -12,6 +12,20 @@ let worker = null;
 let scheduled = false;
 let sceneRev = 0;
 let canvasEl = null;
+let overlayEl = null;
+let overlayCtx = null;
+let mainCtx = null;
+
+// WebKitGTK（Linux 桌面壳）下 transferControlToOffscreen 的占位画布每次提交
+// 都会闪烁；改为 Worker 渲染后回传 ImageBitmap，由主线程普通画布逐帧贴图。
+const SOFT_CANVAS = typeof navigator !== 'undefined'
+  && /Linux/i.test(navigator.userAgent || '')
+  && !/Chrome|Chromium|Edg\//i.test(navigator.userAgent || '');
+const FORCE_REMOTE = typeof window !== 'undefined'
+  && new URLSearchParams(window.location.search).get('present') === 'bitmap';
+const REMOTE_PRESENT = FORCE_REMOTE
+  || (SOFT_CANVAS && typeof OffscreenCanvas !== 'undefined'
+      && typeof OffscreenCanvas.prototype.transferToImageBitmap === 'function');
 
 const assetSentRev = new Map();   // asset_id -> rev 已发送
 let imgSent = { target: null, source: null, heatmap: null }; // 已发送的位图对象标识
@@ -24,9 +38,16 @@ export function bumpScene() { sceneRev++; }
 
 export function initRenderer(canvas) {
   canvasEl = canvas;
+  overlayEl = document.getElementById('cursorOverlay');
+  overlayCtx = overlayEl ? overlayEl.getContext('2d') : null;
   worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-  const off = canvas.transferControlToOffscreen();
-  worker.postMessage({ t: 'init', canvas: off, dpr: state.dpr }, [off]);
+  if (REMOTE_PRESENT) {
+    mainCtx = canvas.getContext('2d');
+    worker.postMessage({ t: 'init', remote: true, dpr: state.dpr });
+  } else {
+    const off = canvas.transferControlToOffscreen();
+    worker.postMessage({ t: 'init', canvas: off, dpr: state.dpr }, [off]);
+  }
   // i18n（V0.7.3）：EN 模式下发词典，画布分屏标签走 worker 内 tr
   worker.postMessage({ t: 'i18n', dict: (window.__DG_LANG === 'en' && window.__DG_I18N) ? window.__DG_I18N : null });
   worker.onmessage = onWorkerMessage;
@@ -35,6 +56,14 @@ export function initRenderer(canvas) {
   const ro = new ResizeObserver(() => {
     const r = wrap.getBoundingClientRect();
     state._canvasW = r.width; state._canvasH = r.height;
+    if (overlayEl) {
+      overlayEl.width = Math.max(1, Math.round(r.width * state.dpr));
+      overlayEl.height = Math.max(1, Math.round(r.height * state.dpr));
+    }
+    if (REMOTE_PRESENT) {
+      canvas.width = Math.max(1, Math.round(r.width * state.dpr));
+      canvas.height = Math.max(1, Math.round(r.height * state.dpr));
+    }
     worker.postMessage({ t: 'resize', w: r.width, h: r.height, dpr: state.dpr });
     emit('render');
   });
@@ -85,6 +114,52 @@ function sendFrame() {
   worker.postMessage({ t: 'frame', frame: f });
   if (state.mode === 'edit') { updatePreviewBadge(f.editPreviewActive); scheduleScenePreview(); }
   else updatePreviewBadge('on');
+  drawCursorOverlay();
+}
+
+/* 光标类叠加层（笔刷圈 / 多边形橡皮筋）在主线程独立画布上绘制：
+ * 鼠标移动只重画这一小块，不触发 Worker 整帧重绘（Linux/WebKitGTK 下
+ * 逐次整帧提交会闪烁且极慢）。 */
+export function drawCursorOverlay() {
+  if (!overlayEl || !overlayCtx) return;
+  const c = overlayCtx;
+  const dpr = state.dpr || 1;
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.clearRect(0, 0, overlayEl.width, overlayEl.height);
+  if (!state.cursor.inside) return;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const v = state.view;
+  const toS = (p) => ({ x: p.x * v.scale + v.tx, y: p.y * v.scale + v.ty });
+  if (state.mode === 'extract') {
+    const ex = state.extract;
+    if (!ex) return;
+    if (state.tool === 'poly' && ex.shape === 'poly' && ex.polyPts.length) {
+      const a = toS(ex.polyPts[ex.polyPts.length - 1]);
+      const b = toS(state.cursor.img);
+      c.strokeStyle = '#ffe066';
+      c.lineWidth = 1.5;
+      c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke();
+    }
+    if (state.tool === 'brush') {
+      const s = toS(state.cursor.img);
+      const r = (ex.brush.size / 2) * v.scale;
+      c.beginPath(); c.arc(s.x, s.y, r, 0, Math.PI * 2);
+      c.strokeStyle = '#fff'; c.lineWidth = 1.2; c.stroke();
+      c.beginPath(); c.arc(s.x, s.y, r + 1, 0, Math.PI * 2);
+      c.strokeStyle = 'rgba(0,0,0,0.6)'; c.lineWidth = 1; c.stroke();
+    }
+  } else if (state.mode === 'paint') {
+    const p = state.paint;
+    if (p && p.brush) {
+      const s = toS(state.cursor.img);
+      const r = Math.max(2, (p.size / 2) * (state.target?.proxyScale > 0 ? state.target.proxyScale : 1) * v.scale);
+      c.beginPath(); c.arc(s.x, s.y, r, 0, Math.PI * 2);
+      c.strokeStyle = p.brush === 'eraser' ? '#ff6b6b' : '#7CFC9A';
+      c.lineWidth = 1.5; c.stroke();
+      c.beginPath(); c.arc(s.x, s.y, r + 1, 0, Math.PI * 2);
+      c.strokeStyle = 'rgba(0,0,0,0.55)'; c.lineWidth = 1; c.stroke();
+    }
+  }
 }
 
 function paintFrame() {
@@ -96,9 +171,6 @@ function paintFrame() {
   f.paint = {
     maskRev: p.maskRev,
     previewRev: p.previewRev,    // 形貌预览层版本（与烘焙同管线，所见即所得）
-    brushCursor: p.brush && state.cursor.inside ? state.cursor.img : null,
-    // 笔迹大小以原图真实 px 计：光标圈半径按代理比例换算（画布缩放自动跟随）
-    brushR: (p.size / 2) * (state.target?.proxyScale > 0 ? state.target.proxyScale : 1),
     eraser: p.brush === 'eraser',
     selBox: p.selected ? strokeBox(p.selected) : null,   // 已选缺陷高亮框
     tint: [col.r, col.g, col.b],   // 掩码预览按当前笔刷颜色着色
@@ -156,10 +228,7 @@ function extractFrame() {
     maskOn: ex.maskOn,
     maskRev: ex.maskRev,
     polygon: ex.shape === 'poly' ? ex.polyPts : null,
-    polygonCursor: ex.shape === 'poly' && state.tool === 'poly' && state.cursor.inside && ex.polyPts.length ? state.cursor.img : null,
     shapeRubber: ex.rubber ? { shape: ex.shape, pts: ex.rubber } : null,
-    brushCursor: state.tool === 'brush' && state.cursor.inside ? state.cursor.img : null,
-    brushR: ex.brush.size / 2,
   };
   f.overlays = { outlines: [], handles: [], guides: [], marquee: null };
   return f;
@@ -298,25 +367,46 @@ function ensureImages() {
 }
 
 let maskSentRev = -1;
-let maskPosting = false, maskPendingRev = -1;
+let maskSentMode = '';
 let paintColorSentRev = -1;
 let paintMorphSentRev = -1;
+let maskHolder = null;   // 会话对象标识：进入/退出抠图/绘制模式即重置同步版本
+
+/** 发送一块掩码/彩色层的脏矩形（缺省整图）：避免每笔整图回读与传输。 */
+function postMaskRect(src, ctx, mode, dirtyKey, fullW, fullH, extra) {
+  const rect = utilRef.clampRect(
+    src[dirtyKey] || { x: 0, y: 0, w: fullW, h: fullH }, fullW, fullH);
+  src[dirtyKey] = null;
+  if (!rect) return true;
+  try {
+    const image = ctx.getImageData(rect.x, rect.y, rect.w, rect.h);
+    worker.postMessage({
+      t: 'mask', mode, image, x: rect.x, y: rect.y, fullW, fullH, ...extra,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function ensureMaskOverlay(mode) {
   const src = mode === 'extract' ? state.extract : state.paint;
   if (!src || !src.maskCanvas) return;
+  if (src !== maskHolder) {
+    // 新会话：重置各层同步版本，首包走整图（清掉 Worker 里上一会话的旧掩码）
+    maskHolder = src;
+    maskSentRev = -1;
+    maskSentMode = '';
+    paintColorSentRev = -1;
+    paintMorphSentRev = -1;
+  }
+  const W = src.maskCanvas.width, H = src.maskCanvas.height;
   const rev = src.maskRev;
-  if (rev !== maskSentRev && !maskPosting) {
+  if (rev !== maskSentRev || mode !== maskSentMode) {
     maskSentRev = rev;
-    maskPosting = true;
-    try {
-      const img = src.maskCtx.getImageData(0, 0, src.maskCanvas.width, src.maskCanvas.height);
-      worker.postMessage({ t: 'mask', image: img, mode });
-    } catch { maskSentRev = -1; }
-    maskPosting = false;
-    if (maskPendingRev > maskSentRev) {
-      maskSentRev = -1;
-      maskPendingRev = -1;
-    }
+    maskSentMode = mode;
+    const ok = postMaskRect(src, src.maskCtx, mode, 'maskDirty', W, H, {});
+    if (!ok) { maskSentRev = -1; maskSentMode = ''; }
   }
   if (mode !== 'paint') return;
   // 绘制模式：同步发送每笔各自颜色的预览层
@@ -325,10 +415,9 @@ function ensureMaskOverlay(mode) {
   // 变化才发出，表现为"点击不渲染、撤销/清空后才渲染"）
   if (src.colorCanvas && src.colorRev !== paintColorSentRev) {
     paintColorSentRev = src.colorRev;
-    try {
-      const img2 = src.colorCtx.getImageData(0, 0, src.colorCanvas.width, src.colorCanvas.height);
-      worker.postMessage({ t: 'mask', image: img2, mode: 'paint-color' });
-    } catch { paintColorSentRev = -1; }
+    const ok = postMaskRect(src, src.colorCtx, 'paint-color',
+      'colorDirty', W, H, {});
+    if (!ok) paintColorSentRev = -1;
   }
   // 绘制模式：真实形貌预览层（与烘焙同管线，所见即所得）
   if (src.previewRev !== paintMorphSentRev) {
@@ -489,6 +578,16 @@ export function requestLayer(inst) {
 
 function onWorkerMessage(e) {
   const m = e.data;
+  if (m.t === 'frame') {
+    if (!REMOTE_PRESENT || !mainCtx || !m.bitmap) return;
+    const c = mainCtx;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalCompositeOperation = 'source-over';
+    c.globalAlpha = 1;
+    c.drawImage(m.bitmap, 0, 0);
+    m.bitmap.close?.();
+    return;
+  }
   if (m.t === 'workerError') {
     (window.__workerErrors = window.__workerErrors || []).push(m.msg);
     console.error('[render worker]', m.msg);

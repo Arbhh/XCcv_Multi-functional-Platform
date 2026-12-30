@@ -19,6 +19,7 @@ the Python side.
 import argparse
 import json
 import logging
+import os
 import secrets
 import socket
 import sys
@@ -59,8 +60,22 @@ def pick_port(preferred: int | None = None) -> socket.socket:
 def _write_state(path: Path, port: int, token: str | None) -> None:
     """Publish the endpoint for the shell (a disabled token is an empty string)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"port": int(port), "token": token or ""}),
-                    encoding="utf-8")
+    # 原子落盘：半截状态文件会让壳读不到端口/令牌而启动失败
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.part")
+    try:
+        tmp.write_text(json.dumps({"port": int(port), "token": token or ""}),
+                       encoding="utf-8")
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        log.debug("state file permission tighten skipped", exc_info=True)
 
 
 def _clear_state(path: Path) -> None:
@@ -136,8 +151,6 @@ def main(argv=None) -> int:
                     help="file receiving the port and the session token")
     ap.add_argument("--port", type=int, default=0,
                     help="preferred port (0 = built-in preferred range, then OS-assigned)")
-    ap.add_argument("--token", default="",
-                    help="session token (random per run when omitted, 'none' disables it)")
     ap.add_argument("--exit-on-stdin-eof", action="store_true",
                     help="stop the server once stdin closes (desktop shell supervision)")
     args = ap.parse_args(argv)
@@ -146,7 +159,8 @@ def main(argv=None) -> int:
 
     sock = pick_port(args.port or None)
     try:
-        return serve(sock, _session_token(args.token), Path(args.state_file),
+        # 令牌由本进程自生成并只经状态文件发布（不上命令行——同机任意进程可读）
+        return serve(sock, _session_token(None), Path(args.state_file),
                      exit_on_stdin_eof=args.exit_on_stdin_eof)
     finally:
         sock.close()

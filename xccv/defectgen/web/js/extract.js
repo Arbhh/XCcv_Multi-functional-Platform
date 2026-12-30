@@ -5,7 +5,19 @@
 import { state, emit, on, PROXY_MAX, fitView } from './state.js';
 import * as api from './api.js';
 import { assetFromExtract } from './assets.js';
-import { fitSize } from './util.js';
+import { fitSize, unionRect } from './util.js';
+
+function markExtractDirty(x, y, w, h) {
+  const ex = state.extract;
+  if (!ex) return;
+  ex.maskDirty = unionRect(ex.maskDirty, { x, y, w, h });
+}
+
+function markExtractFull() {
+  const ex = state.extract;
+  if (!ex?.maskCanvas) return;
+  ex.maskDirty = { x: 0, y: 0, w: ex.maskCanvas.width, h: ex.maskCanvas.height };
+}
 
 export function initExtractState() {
   state.extract = {
@@ -13,7 +25,7 @@ export function initExtractState() {
     engine: 'grabcut', iters: 4, shrink: 0, feather: 0,
     brush: { size: 24, mode: 'add' },
     maskCanvas: null, maskCtx: null,
-    maskRev: 0, maskOn: true,
+    maskRev: 0, maskOn: true, maskDirty: null,
     running: false, note: '', engineUsed: '',
   };
 }
@@ -101,6 +113,7 @@ export function resetMask() {
   const ex = state.extract;
   if (!ex.maskCtx) return;
   ex.maskCtx.clearRect(0, 0, ex.maskCanvas.width, ex.maskCanvas.height);
+  markExtractFull();
   ex.maskRev++;
   ex.note = '';
   emit('render');
@@ -128,6 +141,7 @@ export function invertMaskFromSelection() {
     }
   }
   c.restore();
+  markExtractFull();
   ex.maskRev++;
   emit('render');
 }
@@ -165,6 +179,7 @@ export async function runExtract() {
     c.drawImage(maskBmp, 0, 0);
     c.restore();
     maskBmp.close();
+    markExtractFull();
     ex.maskRev++;
     ex.engineUsed = res.engine_used;
     ex.note = [res.note, ...(res.notes || [])].filter(Boolean).join('；') || `${engineLabel(res.engine_used)} 完成`;
