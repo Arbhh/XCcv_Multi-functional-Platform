@@ -12,13 +12,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from xccv.engine.weights.ensure_family_weights import _is_official_url, entries_for
+from xccv.engine.weights.ensure_family_weights import (
+    KNOWN_FAMILIES,
+    _is_official_url,
+    entries_for,
+)
 
 
 def main() -> int:
     problems = []
     total = 0
-    for family in ("sam", "dino", "rcnn"):
+    for family in KNOWN_FAMILIES:
         for e in entries_for(family):
             if e.kind != "url":
                 continue   # HF 快照走 Hub 自带校验

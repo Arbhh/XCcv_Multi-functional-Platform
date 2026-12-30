@@ -28,9 +28,9 @@ PATTERN = re.compile(
 EXTS = (".py", ".html", ".js", ".mjs", ".cjs", ".ts", ".tsx",
         ".json", ".css", ".qss", ".toml", ".bat", ".yml")
 
-# 交付面根：目录 + 根文件
+# 交付面根：目录 + 根文件（pyproject.toml = wheel 构建入口）
 SCAN_DIRS = ("xccv", "tests", "tools", "scripts")
-SCAN_ROOT_FILES = ("run.py", "run_main.bat", "install.bat")
+SCAN_ROOT_FILES = ("run.py", "run_main.bat", "install.bat", "pyproject.toml")
 WEBAPP_DIRS = ("xccv/webapp/src", "xccv/webapp/e2e")
 WEBAPP_FILES = ("xccv/webapp/package.json", "xccv/webapp/vite.config.ts",
                 "xccv/webapp/eslint.config.js", "xccv/webapp/playwright.config.ts")

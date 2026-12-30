@@ -23,17 +23,28 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
+import urllib.request
 import venv
+import zipfile
 from pathlib import Path
 
 ROOT_DEFAULT = Path(__file__).resolve().parent.parent
+IS_WINDOWS = os.name == "nt"
+_VENV_PY_REL = "venv\\Scripts\\python.exe" if IS_WINDOWS else "venv/bin/python"
+_INSTALL_ENTRY = "install.bat" if IS_WINDOWS else "install.sh"
+_RUN_ENTRY = "run_main.bat" if IS_WINDOWS else "./run_main.sh"
+_TOOLS_SEP = "\\" if IS_WINDOWS else "/"
+_SHELL_DIR_HINT = "xccv\\webapp\\src-tauri" if IS_WINDOWS else "xccv/webapp/src-tauri"
 
 
 def _load_versions() -> dict:
@@ -46,6 +57,15 @@ def _load_versions() -> dict:
 
 
 _VERSIONS = _load_versions()
+
+# Node.js / pnpm 版本（版本矩阵单一真相源；安装器缺 Node 时自动下载该版本）
+NODE_VERSION = str(_VERSIONS.get("node", "") or "")
+PNPM_VERSION = str(_VERSIONS.get("pnpm", "") or "10.34.9")
+NODE_SHA256 = dict(_VERSIONS.get("node_sha256") or {})
+NODE_MIRRORS = (
+    "https://nodejs.org/dist",
+    "https://npmmirror.com/mirrors/node",
+)
 
 # 版本矩阵基准（读 tools/versions.json；doc_reconcile 对 ci.yml / README 中英 /
 # requirements.txt / setup_env.py 并列对账）
@@ -104,9 +124,10 @@ def verify_runtime_chain(venv_py: Path, root: Path, runner=None) -> None:
     if "1114" in err or "c10" in err or "DLL load failed" in err:
         lines.append("症状指向 VC++ 运行库冲突或过旧：请下载安装最新版 "
                      "https://aka.ms/vs/17/release/vc_redist.x64.exe "
-                     "（Microsoft VC++ 2015-2022 Redistributable x64）后重跑 install.bat")
+                     "（Microsoft VC++ 2015-2022 Redistributable x64）"
+                     f"后重跑 {_INSTALL_ENTRY}")
     else:
-        lines.append("多为依赖不完整或网络中断：重跑 install.bat 续装")
+        lines.append(f"多为依赖不完整或网络中断：重跑 {_INSTALL_ENTRY} 续装")
     _fail("安装终验未通过", lines)
 
 
@@ -169,17 +190,19 @@ def check_host_python() -> None:
         _fail("Python 是 32 位", [
             "32 位 Python 无法安装 PyTorch；请安装 64 位（x64）Python 3.11",
         ])
-    if sys.version_info[:2] != (3, 11):
-        # 依赖矩阵按 Python 3.11 固定：onnxruntime 等包在更新的 Python 上
-        # 没有安装包（3.13/3.14 装到依赖段必失败），非 3.11 宿主直接拦截
-        _fail("宿主解释器必须为 Python 3.11", [
+    if sys.version_info[:2] != HOST_PYTHON:
+        # 依赖矩阵按宿主 Python 固定（单真相源 tools/versions.json）：更新的
+        # Python 缺少对应安装包（如 onnxruntime 在 3.13/3.14 无 wheel），
+        # 非矩阵宿主直接拦截
+        want = f"{HOST_PYTHON[0]}.{HOST_PYTHON[1]}"
+        _fail(f"宿主解释器必须为 Python {want}", [
             (f"当前 {sys.version.split()[0]}；requirements.txt 的固定版本"
-             "按 Python 3.11 打包验证，更新的 Python 缺少对应安装包，"
+             f"按 Python {want} 打包验证，其它 Python 版本缺少对应安装包，"
              "装到依赖段必失败"),
-            ("请安装官方 Python 3.11（https://www.python.org/downloads/，"
-             "勾选 Add python.exe to PATH）后重跑 install.bat"),
-            ("已装 3.11 但未命中：命令行执行 `py -3.11 --version` 确认；"
-             "或把 3.11 的 python.exe 完整路径写入本目录 python_path.txt，"
+            (f"请安装官方 Python {want}（https://www.python.org/downloads/，"
+             f"勾选 Add python.exe to PATH）后重跑 {_INSTALL_ENTRY}"),
+            (f"已装 {want} 但未命中：命令行执行 `py -{want} --version` 确认；"
+             f"或把 {want} 的 python.exe 完整路径写入本目录 python_path.txt，"
              "或设置环境变量 XCCV_PY 指向它"),
         ])
 
@@ -307,7 +330,7 @@ def ensure_venv(venv_dir: Path) -> Path:
                      f"{HOST_PYTHON[0]}.{HOST_PYTHON[1]} 固定——直接复用"
                      "会在依赖段失败"),
                     (f"自动改名留档失败（{type(exc).__name__}: {exc}）："
-                     f"请手动删除或改名 {venv_dir} 后重跑 install.bat"),
+                     f"请手动删除或改名 {venv_dir} 后重跑 {_INSTALL_ENTRY}"),
                 ])
             print(f"[重建] 已有虚拟环境是 Python {ver[0]}.{ver[1]}（与矩阵 "
                   f"{HOST_PYTHON[0]}.{HOST_PYTHON[1]} 不符，疑为此前安装"
@@ -358,7 +381,7 @@ def _run_pip(args: list, proxy_hint: str) -> None:
             or "Could not find a version that satisfies" in tail):
         lines.append("pip 报「无匹配版本」：当前 Python 缺少依赖矩阵对应的"
                      "安装包（矩阵按 Python 3.11 固定），并非网络问题")
-        lines.append("请安装官方 Python 3.11 后重跑 install.bat"
+        lines.append(f"请安装官方 Python 3.11 后重跑 {_INSTALL_ENTRY}"
                      "（见上方宿主解释器体检的指引）")
     proxy_env = [k for k in ("HTTP_PROXY", "HTTPS_PROXY")
                  if os.environ.get(k)]
@@ -367,7 +390,8 @@ def _run_pip(args: list, proxy_hint: str) -> None:
                      "：确认代理可达；公司代理需加 pip 信任源参数或离线安装")
     else:
         lines.append("未检测到代理变量：网络不可达时设置代理后重试，如")
-        lines.append("      set HTTPS_PROXY=http://公司代理:端口")
+        lines.append("      set HTTPS_PROXY=http://公司代理:端口" if IS_WINDOWS
+                     else "      export HTTPS_PROXY=http://proxy:port")
     lines.append(proxy_hint)
     _fail("依赖安装失败", lines)
 
@@ -386,17 +410,30 @@ def install_dependencies(venv_py: Path, root: Path, index_url: str,
               "--index-url", index_url],
              "torch 安装包约 2~3 GB，低速网络建议改用离线安装")
     _step("安装项目依赖（requirements.txt）")
-    _run_pip([str(venv_py), "-m", "pip", "install",
-              "-r", str(root / "requirements.txt")],
+    req_args = [str(venv_py), "-m", "pip", "install",
+                "-r", str(root / "requirements.txt")]
+    constraints = root / "constraints.txt"
+    if constraints.is_file():
+        req_args += ["-c", str(constraints)]
+    _run_pip(req_args,
              "无内网 PyPI 通道的机器请用离线安装（--offline 查看指引）")
 
 
 def write_python_path(venv_py: Path, root: Path) -> None:
     """写 python_path.txt（一行 venv 解释器路径），启动脚本按它优先选中。"""
+    import os as _os
+
     cfg = root / "python_path.txt"
+    tmp = cfg.with_name(f"{cfg.name}.{_os.getpid()}.part")
     try:
-        cfg.write_text(str(venv_py) + "\n", encoding="utf-8")
+        # 原子落盘：解释器指针半截会让全部平台入口找不到 venv
+        tmp.write_text(str(venv_py) + "\n", encoding="utf-8")
+        _os.replace(tmp, cfg)
     except OSError as exc:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
         _fail("python_path.txt 写入失败", [f"{type(exc).__name__}: {exc}",
                                           f"请确认 {root} 可写"])
     print(f"[完成] 已写入 {cfg} -> {venv_py}")
@@ -408,11 +445,10 @@ def run_env_check(root: Path) -> None:
     check = root / "tools" / "env_check.py"
     proc = subprocess.run([sys.executable, str(check)], check=False)
     if proc.returncode == 0:
-        print("Environment check PASSED - double-click run_main bat / "
-              "run_main.bat to launch the workbench.")
+        print(f"Environment check PASSED - run {_RUN_ENTRY} to launch the workbench.")
     else:
         print("Environment check FAILED - see the Chinese diagnosis above; "
-              "run install.bat again after fixing.")
+              f"run {_INSTALL_ENTRY} again after fixing.")
         raise SystemExit(1)
 
 
@@ -425,7 +461,161 @@ def _node_major(node: str) -> int:
         return 0
 
 
-def build_webapp(root: Path) -> None:
+def node_platform_key() -> tuple[str, str]:
+    """Return the (os, arch) keys used in Node.js release asset names."""
+    if sys.platform.startswith("win"):
+        os_key = "win"
+    elif sys.platform == "darwin":
+        os_key = "darwin"
+    else:
+        os_key = "linux"
+    machine = platform.machine().lower()
+    if machine in ("x86_64", "amd64"):
+        arch = "x64"
+    elif machine in ("aarch64", "arm64"):
+        arch = "arm64"
+    else:
+        arch = machine
+    return os_key, arch
+
+
+def node_asset_name(version: str, os_key: str, arch: str) -> str:
+    """Node.js release archive name for a version / platform / arch."""
+    ext = {"win": "zip", "darwin": "tar.gz"}.get(os_key, "tar.xz")
+    return f"node-v{version}-{os_key}-{arch}.{ext}"
+
+
+def node_executable(extract_dir: Path) -> Path:
+    """Path of the node binary inside an extracted Node.js archive."""
+    if IS_WINDOWS:
+        return extract_dir / "node.exe"
+    return extract_dir / "bin" / "node"
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _download(url: str, dst: Path, timeout: float = 180.0) -> None:
+    """Download a URL to dst (stdlib urllib, progress every 8 MB)."""
+    req = urllib.request.Request(url, headers={"User-Agent": "XCcv-setup/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp, open(dst, "wb") as fh:
+        total = int(resp.headers.get("Content-Length") or 0)
+        done = 0
+        last = 0
+        while True:
+            chunk = resp.read(1024 * 256)
+            if not chunk:
+                break
+            fh.write(chunk)
+            done += len(chunk)
+            if done - last >= 8 * 1024 * 1024:
+                last = done
+                if total:
+                    print(f"    ... {done // (1024 * 1024)}/{total // (1024 * 1024)} MB")
+
+
+def ensure_node(root: Path, *, allow_download: bool = True,
+                mirror: str = "") -> str:
+    """Locate a usable Node.js (>=18), downloading the pinned version when missing.
+
+    The pinned version and SHA-256 come from tools/versions.json. The archive
+    is extracted under <root>/platform_data/tools/node/ (gitignored runtime
+    data, never written into the venv or the source tree). Returns the node
+    executable path, or "" when unavailable and downloading is disabled.
+    """
+    node = shutil.which("node")
+    if node and _node_major(node) >= 18:
+        return node
+    if not NODE_VERSION:
+        return ""
+    os_key, arch = node_platform_key()
+    asset = node_asset_name(NODE_VERSION, os_key, arch)
+    base_dir = root / "platform_data" / "tools" / "node" / f"v{NODE_VERSION}"
+    target = base_dir / f"node-v{NODE_VERSION}-{os_key}-{arch}"
+    exe = node_executable(target)
+    if exe.is_file():
+        print(f"[复用] 已下载的 Node.js v{NODE_VERSION}: {exe}")
+        return str(exe)
+    if not allow_download:
+        return ""
+    print(f"[下载] 未找到 Node.js，自动下载版本矩阵版本 v{NODE_VERSION}（{asset}）...")
+    sources: list[str] = []
+    if mirror.strip():
+        sources.append(mirror.strip().rstrip("/") + f"/v{NODE_VERSION}")
+    sources.extend(f"{m}/v{NODE_VERSION}" for m in NODE_MIRRORS)
+    base_dir.mkdir(parents=True, exist_ok=True)
+    part = base_dir / f"{asset}.part"
+    last_err = ""
+    downloaded = False
+    for base in sources:
+        url = f"{base}/{asset}"
+        print(f"  $ {url}")
+        try:
+            _download(url, part)
+        except Exception as exc:  # noqa: BLE001 - 网络/镜像异常统一回退下一个源
+            last_err = f"{type(exc).__name__}: {exc}"
+            print(f"  [重试] 下载失败: {last_err}")
+            continue
+        downloaded = True
+        break
+    if not downloaded:
+        _fail("Node.js 自动下载失败", [
+            f"无法下载 Node.js v{NODE_VERSION}（{asset}）",
+            f"最近错误：{last_err or '未知错误'}",
+            "请检查网络/代理后重跑安装器；或手动安装 Node.js（>=18）后重试；",
+            "离线环境可加 --no-download-node，并预置 Node.js 或 xccv/webapp/dist。",
+        ])
+    expected = str(NODE_SHA256.get(f"{os_key}-{arch}", "") or "")
+    digest = _sha256_file(part)
+    if expected and digest != expected:
+        part.unlink(missing_ok=True)
+        _fail("Node.js 下载校验失败", [
+            f"{asset} 的 SHA-256 与版本矩阵不一致",
+            f"期望：{expected}",
+            f"实际：{digest}",
+            "请检查网络/镜像是否被篡改，或稍后重试。",
+        ])
+    if not expected:
+        print("  [warn] versions.json 未登记该平台 Node 哈希，跳过完整性校验")
+    else:
+        print(f"  [校验] SHA-256 匹配：{digest[:16]}…")
+    print("  [解压] 解压 Node.js ...")
+    tmp_dir = base_dir / ".extract"
+    if tmp_dir.exists():
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        if asset.endswith(".zip"):
+            with zipfile.ZipFile(part) as zf:
+                zf.extractall(tmp_dir)
+        else:
+            with tarfile.open(part) as tf:
+                try:
+                    tf.extractall(tmp_dir, filter="data")
+                except TypeError:
+                    tf.extractall(tmp_dir)
+    except Exception as exc:  # noqa: BLE001 - 压缩包损坏/格式异常统一报错退出
+        _fail("Node.js 解压失败", [f"{type(exc).__name__}: {exc}",
+                                   f"压缩包：{part}"])
+    extracted = tmp_dir / f"node-v{NODE_VERSION}-{os_key}-{arch}"
+    if not node_executable(extracted).is_file():
+        _fail("Node.js 解压结果异常", [f"未找到 {node_executable(extracted)}"])
+    if target.exists():
+        shutil.rmtree(target, ignore_errors=True)
+    extracted.rename(target)
+    shutil.rmtree(tmp_dir, ignore_errors=True)
+    part.unlink(missing_ok=True)
+    print(f"  [完成] Node.js v{NODE_VERSION}: {exe}")
+    return str(exe)
+
+
+def build_webapp(root: Path, *, allow_node_download: bool = True,
+                 node_mirror: str = "") -> None:
     """构建 Web 前端产物（webapp/dist）——桌面壳源码构建的内嵌前置
     （cargo 构建按 ../dist 打包进可执行文件）。"""
     web = root / "xccv" / "webapp"
@@ -434,51 +624,56 @@ def build_webapp(root: Path) -> None:
     if not (web / "package.json").is_file():
         _fail("前端源码缺失", [f"{web} 下没有 package.json",
                             "请确认仓库完整（xccv/webapp/ 目录随源码分发）"])
-    node = shutil.which("node")
+    node = ensure_node(root, allow_download=allow_node_download,
+                       mirror=node_mirror)
     if not node:
         if dist_index.is_file():
             print("[跳过] 未找到 Node.js，沿用仓库内既有 xccv/webapp/dist")
             return
         _fail("未找到 Node.js（前端产物构建必需）", [
-            ("安装 Node.js LTS（>=18，本项目 .nvmrc=24）："
+            (f"安装 Node.js LTS（>=18，版本矩阵固定 v{NODE_VERSION}）："
              "https://nodejs.org/ 或 https://npmmirror.com/mirrors/node/"),
-            "安装后重跑 install.bat；或在 xccv/webapp 目录手工执行：",
-            "  corepack prepare pnpm@10.34.9 --activate",
+            f"安装后重跑 {_INSTALL_ENTRY}；或在 xccv/webapp 目录手工执行：",
+            f"  corepack prepare pnpm@{PNPM_VERSION} --activate",
             "  pnpm install --frozen-lockfile && pnpm build",
             "发行包自带预编译壳时不会走到本步；仅无头场景可用 --skip-web 跳过",
         ])
     major = _node_major(node)
     if major and major < 18:
         _fail("Node.js 版本过低", [f"当前 {node} 主版本 {major}，要求 >=18",
-                                 "请升级 Node.js 后重跑 install.bat"])
-    pnpm = shutil.which("pnpm")
+                                 f"请升级 Node.js 后重跑 {_INSTALL_ENTRY}"])
+    build_env = os.environ.copy()
+    node_dir = str(Path(node).parent)
+    build_env["PATH"] = node_dir + os.pathsep + build_env.get("PATH", "")
+    path_env = build_env["PATH"]
+    pnpm = shutil.which("pnpm", path=path_env)
     pnpm_cmd: list[str]
     if pnpm:
         pnpm_cmd = [pnpm]
     else:
-        corepack = shutil.which("corepack")
+        corepack = shutil.which("corepack", path=path_env)
         if corepack:
-            print("  未找到 pnpm，经 corepack 激活 pnpm@10.34.9 ...")
-            subprocess.run([corepack, "prepare", "pnpm@10.34.9", "--activate"],
-                           cwd=str(web), check=False)
-            pnpm = shutil.which("pnpm")
+            print(f"  未找到 pnpm，经 corepack 激活 pnpm@{PNPM_VERSION} ...")
+            subprocess.run([corepack, "prepare", f"pnpm@{PNPM_VERSION}", "--activate"],
+                           cwd=str(web), check=False, env=build_env)
+            pnpm = shutil.which("pnpm", path=path_env)
         if pnpm:
             pnpm_cmd = [pnpm]
         else:
-            npx = shutil.which("npx")
+            npx = shutil.which("npx", path=path_env)
             if not npx:
                 _fail("未找到 pnpm/npx", [
-                    "请安装 pnpm（npm install -g pnpm@10.34.9）后重跑 install.bat"])
-            pnpm_cmd = [npx, "--yes", "pnpm@10.34.9"]
+                    f"请安装 pnpm（npm install -g pnpm@{PNPM_VERSION}）后重跑 {_INSTALL_ENTRY}"])
+            pnpm_cmd = [npx, "--yes", f"pnpm@{PNPM_VERSION}"]
 
     def _run(cmd: list[str]) -> None:
         print("  $ " + " ".join(cmd))
-        p = subprocess.run(cmd, cwd=str(web), check=False)
+        p = subprocess.run(cmd, cwd=str(web), check=False, env=build_env)
         if p.returncode != 0:
             _fail("前端构建失败", [
                 "请检查 Node/pnpm 版本与网络（npm 镜像可用 npm config set registry）",
                 f"可手工在 {web} 执行：pnpm install --frozen-lockfile && pnpm build",
-                "构建通过后重跑 install.bat（或 --skip-check 单跑体检）"])
+                f"构建通过后重跑 {_INSTALL_ENTRY}（或 --skip-check 单跑体检）"])
 
     _run(pnpm_cmd + ["install", "--frozen-lockfile"])
     _run(pnpm_cmd + ["build"])
@@ -489,13 +684,142 @@ def build_webapp(root: Path) -> None:
     print(f"  [OK] Web 构建产物：{dist_index}")
 
 
-def ensure_shell_exes(root: Path, skip: bool) -> None:
+def _find_cargo() -> str:
+    """Locate cargo: PATH first, then the default rustup install directory."""
+    cargo = shutil.which("cargo")
+    if cargo:
+        return cargo
+    fallback = Path.home() / ".cargo" / "bin" / ("cargo.exe" if IS_WINDOWS else "cargo")
+    return str(fallback) if fallback.is_file() else ""
+
+
+def prompt_yes_no(question: str, default: bool = False) -> bool:
+    """Ask a y/n question on an interactive terminal; default on non-interactive input."""
+    try:
+        interactive = bool(sys.stdin and sys.stdin.isatty())
+    except (AttributeError, ValueError):
+        interactive = False
+    if not interactive:
+        print(f"{question} [y/N]: 非交互终端，默认否（可用参数显式指定）")
+        return default
+    try:
+        ans = input(f"{question} [y/N]: ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return default
+    return ans in ("y", "yes", "是")
+
+
+def install_rust() -> str:
+    """Install a minimal stable Rust toolchain via rustup; return cargo path ('' on failure)."""
+    _step("安装 Rust 工具链（rustup，minimal stable）")
+    temp = Path(tempfile.gettempdir())
+    try:
+        if IS_WINDOWS:
+            init = temp / "rustup-init.exe"
+            print("  $ 下载 rustup-init.exe ...")
+            _download("https://win.rustup.rs/x86_64", init, timeout=300)
+            cmd = [str(init), "-y", "--profile", "minimal",
+                   "--default-toolchain", "stable", "--no-modify-path"]
+        else:
+            script = temp / "rustup-init.sh"
+            print("  $ 下载 rustup-init.sh ...")
+            _download("https://sh.rustup.rs", script, timeout=300)
+            cmd = ["sh", str(script), "-y", "--profile", "minimal",
+                   "--default-toolchain", "stable", "--no-modify-path"]
+        print("  $ " + " ".join(cmd))
+        proc = subprocess.run(cmd, check=False)
+    except Exception as exc:  # noqa: BLE001 - 网络/执行异常统一转失败指引
+        print(f"[失败] Rust 安装失败: {type(exc).__name__}: {exc}")
+        return ""
+    if proc.returncode != 0:
+        print(f"[失败] rustup 退出码 {proc.returncode}")
+        return ""
+    cargo = _find_cargo()
+    if not cargo:
+        print("[失败] rustup 已结束但未找到 cargo")
+        return ""
+    print(f"[完成] Rust 工具链就绪：{cargo}")
+    return cargo
+
+
+LINUX_SHELL_APT_PACKAGES = (
+    "build-essential", "pkg-config", "libwebkit2gtk-4.1-dev",
+    "libgtk-3-dev", "libayatana-appindicator3-dev", "librsvg2-dev",
+    "libssl-dev", "libxdo-dev", "patchelf",
+)
+_LINUX_PKG_MODULES = (
+    (("webkit2gtk-4.1",), "libwebkit2gtk-4.1-dev"),
+    (("gtk+-3.0",), "libgtk-3-dev"),
+    (("ayatana-appindicator3-0.1", "appindicator3-0.1"),
+     "libayatana-appindicator3-dev"),
+    (("librsvg-2.0",), "librsvg2-dev"),
+    (("openssl",), "libssl-dev"),
+)
+
+
+def linux_shell_build_missing() -> list[str]:
+    """Return missing Linux desktop-shell build prerequisites (cc / pkg-config / Tauri libs)."""
+    missing: list[str] = []
+    if not any(shutil.which(c) for c in ("cc", "gcc", "clang")):
+        missing.append("C 编译器/链接器 cc（build-essential）")
+    pkg_config = shutil.which("pkg-config")
+    if not pkg_config:
+        missing.append("pkg-config")
+    else:
+        for modules, pkg in _LINUX_PKG_MODULES:
+            found = False
+            for mod in modules:
+                try:
+                    r = subprocess.run([pkg_config, "--exists", mod],
+                                       check=False, timeout=15,
+                                       capture_output=True)
+                except (OSError, subprocess.SubprocessError):
+                    break
+                if r.returncode == 0:
+                    found = True
+                    break
+            if not found:
+                missing.append(pkg)
+    return missing
+
+
+def linux_shell_deps_hint() -> list[str]:
+    """apt-get install guidance for the Linux desktop-shell build prerequisites."""
+    pkgs = " ".join(LINUX_SHELL_APT_PACKAGES)
+    return [
+        "Linux 桌面壳构建需要 C 编译器与 Tauri 系统开发库，请先安装（Ubuntu/Debian）：",
+        f"  sudo apt-get update && sudo apt-get install -y {pkgs}",
+        "安装后重跑安装器即可继续构建（仅无头推理服务可加 --skip-web 跳过本步）。",
+    ]
+
+
+def cargo_failure_hint(output: str) -> tuple[str, list[str]] | None:
+    """Map common cargo build failure text to an accurate cause and guidance."""
+    text = output or ""
+    if "linker `cc` not found" in text or "linker `cc`" in text:
+        return ("桌面壳构建失败：缺少 C 编译器/链接器（cc）",
+                list(linux_shell_deps_hint()))
+    if (("pkg-config" in text and ("not found" in text or "No package" in text))
+            or "The system library `" in text):
+        return ("桌面壳构建失败：缺少系统开发库",
+                list(linux_shell_deps_hint()))
+    if "link.exe" in text:
+        return ("桌面壳构建失败：缺少 MSVC 链接器",
+                ["请安装 Visual Studio 生成工具（勾选「使用 C++ 的桌面开发」组件），",
+                 "安装后重跑安装器即可继续构建。"])
+    return None
+
+
+def ensure_shell_exes(root: Path, skip: bool, *, rust_mode: str = "ask",
+                      allow_node_download: bool = True,
+                      node_mirror: str = "") -> None:
     """桌面壳可执行文件检查 / 一键构建（发行包自带时零动作）。
 
     发布包（Release zip）按原路径附带全部预编译壳 exe——存在即跳过，安装
     全程不碰 Node/Rust；源码克隆（exe 不入库）走一键构建：先产出前端产物
-    （cargo 构建时内嵌 ../dist），再 cargo build 出全部平台壳。缺 Rust
-    工具链即失败并给指引（绝不报成功却装出用不了的环境）。
+    （cargo 构建时内嵌 ../dist；缺 Node 时自动下载版本矩阵版本），再
+    cargo build 出全部平台壳（缺 Rust 时按 rust_mode 询问/安装/跳过）。
     """
     if str(root) not in sys.path:
         sys.path.insert(0, str(root))
@@ -514,39 +838,71 @@ def ensure_shell_exes(root: Path, skip: bool) -> None:
               "桌面平台将无法启动（仅无头 service 可用）。")
         return
     print(f"[构建] 缺 {len(missing)} 个预编译壳（源码克隆形态），开始一键构建…")
-    # 1) 前端产物（cargo 构建按 ../dist 内嵌；含 Node/pnpm 探测与指引）
-    build_webapp(root)
-    # 2) Rust 工具链
-    cargo = shutil.which("cargo")
+    # 1) 前端产物（cargo 构建按 ../dist 内嵌；缺 Node 时自动下载版本矩阵版本）
+    build_webapp(root, allow_node_download=allow_node_download,
+                 node_mirror=node_mirror)
+    # 1.5) Linux 桌面壳系统构建依赖预检（C 编译器 / pkg-config / Tauri 开发库）
+    if not IS_WINDOWS:
+        missing_deps = linux_shell_build_missing()
+        if missing_deps:
+            _fail("缺少 Linux 桌面壳构建依赖", [
+                "未找到：" + "、".join(missing_deps),
+                *linux_shell_deps_hint(),
+            ])
+    # 2) Rust 工具链（缺失时按 rust_mode 询问/自动安装/跳过）
+    cargo = _find_cargo()
     if not cargo:
-        fallback = Path.home() / ".cargo" / "bin" / "cargo.exe"
-        if fallback.is_file():
-            cargo = str(fallback)
-    if not cargo:
-        _fail("未找到 Rust 工具链（cargo，桌面壳构建必需）", [
-            ("安装 rustup（https://rustup.rs 或 https://rsproxy.cn，"
-             "stable + msvc 档，另需 Visual Studio 生成工具的 C++ 组件）"),
-            "安装后重跑 install.bat 自动续建；或手工在 xccv\\webapp\\src-tauri 执行：",
-            "  cargo build --release --workspace --features custom-protocol",
-            "仅用无头推理服务（不开桌面窗口）时，可改用 --skip-web 跳过本步",
-        ])
+        want = False
+        if rust_mode == "yes":
+            want = True
+        elif rust_mode == "ask":
+            want = prompt_yes_no(
+                "未找到 Rust 工具链（cargo），构建桌面壳需要 Rust。"
+                "是否自动安装 Rust（rustup minimal stable，约 200 MB）？")
+        if want:
+            cargo = install_rust()
+        if not cargo:
+            _fail("未找到 Rust 工具链（cargo，桌面壳构建必需）", [
+                ("安装 rustup（https://rustup.rs 或 https://rsproxy.cn，"
+                 "stable 档；Windows 另需 Visual Studio 生成工具的 C++ 组件，"
+                 "Linux 另需 Tauri 系统构建依赖，见 docs/quickstart.md）"),
+                f"安装后重跑 {_INSTALL_ENTRY} 自动续建；或手工在 {_SHELL_DIR_HINT} 执行：",
+                "  cargo build --release --workspace --features custom-protocol",
+                "仅用无头推理服务（不开桌面窗口）时，可改用 --skip-web 跳过本步",
+            ])
     # 3) 工作区构建（10 平台一次产出）
     src_tauri = root / "xccv" / "webapp" / "src-tauri"
+    build_env = os.environ.copy()
+    cargo_dir = str(Path(cargo).parent)
+    if cargo_dir not in build_env.get("PATH", "").split(os.pathsep):
+        build_env["PATH"] = cargo_dir + os.pathsep + build_env.get("PATH", "")
     print(f"  $ cargo build --release --workspace --features custom-protocol"
           f"  (in {src_tauri})")
+    print("    （首次构建需编译依赖，可能耗时数分钟；失败时打印日志尾部）")
     try:
         proc = subprocess.run(
             [cargo, "build", "--release", "--workspace",
              "--features", "custom-protocol"],
-            cwd=str(src_tauri), check=False, timeout=3600)
+            cwd=str(src_tauri), check=False, timeout=3600, env=build_env,
+            capture_output=True, text=True, encoding="utf-8", errors="replace")
     except (OSError, subprocess.SubprocessError) as exc:
         _fail("桌面壳构建启动失败", [f"{type(exc).__name__}: {exc}"])
     if proc.returncode != 0:
+        out_text = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        tail = "\n".join(out_text.strip().splitlines()[-40:])
+        if tail:
+            print(tail)
+        hint = cargo_failure_hint(out_text)
+        if hint:
+            _fail(hint[0], [
+                *hint[1],
+                f"修复后重跑 {_INSTALL_ENTRY}；或手工在 {src_tauri} 执行上述构建命令",
+            ])
         _fail("桌面壳构建失败", [
             "请检查网络（crate 下载可用镜像：cargo 命令加",
             "  --config \"source.crates-io.replace-with='rsproxy'\"",
             "  --config \"source.rsproxy.registry='sparse+https://rsproxy.cn/index/'\"",
-            f"）后重跑 install.bat；或手工在 {src_tauri} 执行上述构建命令看完整报错",
+            f"）后重跑 {_INSTALL_ENTRY}；或手工在 {src_tauri} 执行上述构建命令看完整报错",
         ])
     still_missing = [n for n in expected if not (exe_dir / n).is_file()]
     if still_missing:
@@ -557,12 +913,40 @@ def ensure_shell_exes(root: Path, skip: bool) -> None:
     print(f"  [OK] 预编译壳就绪：{len(expected)} 个平台（{exe_dir}）")
 
 
+def offline_guide(index_name: str) -> str:
+    """Offline install instructions for the current platform."""
+    index = TORCH_INDEXES.get(index_name, TORCH_INDEXES["cpu"])
+    if IS_WINDOWS:
+        return OFFLINE_GUIDE.format(torch=TORCH_VERSION, tv=TORCHVISION_VERSION,
+                                    index=index)
+    return (
+        "离线安装指引（内网/无网机器，单虚拟环境）：\n"
+        "  1. 在任一可联网的 Linux x86_64 机器（Python 3.11）执行：\n"
+        "       pip download -d wheels/ -r requirements.txt\n"
+        f"       pip download -d wheels/ torch=={TORCH_VERSION} "
+        f"torchvision=={TORCHVISION_VERSION} --index-url {index}\n"
+        "  2. 把整个仓库目录与 wheels/ 目录一并拷贝到离线机；\n"
+        "  3. 在离线机仓库根执行：\n"
+        "       python3.11 -m venv venv\n"
+        "       venv/bin/python -m pip install --no-index --find-links wheels/ "
+        f"torch=={TORCH_VERSION} torchvision=={TORCHVISION_VERSION}\n"
+        "       venv/bin/python -m pip install --no-index --find-links wheels/ "
+        "-r requirements.txt\n"
+        "  4. 写解释器路径：\n"
+        "       <仓库根>/venv/bin/python -> python_path.txt\n"
+        "  4.5 桌面壳（仅离线机需源码构建壳时）：发行包自带预编译壳可跳过本步；\n"
+        "       联网机装 Node 与 Rust 后在仓库根执行 bash install.sh 一键构建，\n"
+        "       或把构建好的 xccv/webapp/dist 与\n"
+        "       xccv/webapp/src-tauri/target/release 拷到离线机同路径。\n"
+        "  5. 运行 ./run_main.sh 启动主界面（或运行 python tools/env_check.py 体检）。\n"
+        "  详细说明见 docs/FAQ.md 与 README「安装」一节。\n"
+    )
+
+
 def print_offline_guide(index_name: str) -> None:
     """离线机安装指引：在联网机 pip download，离线机 --no-index 安装。"""
     _step("离线安装指引")
-    index = TORCH_INDEXES.get(index_name, TORCH_INDEXES["cpu"])
-    print(OFFLINE_GUIDE.format(torch=TORCH_VERSION, tv=TORCHVISION_VERSION,
-                               index=index))
+    print(offline_guide(index_name))
 
 
 def main(argv: list | None = None) -> int:
@@ -589,7 +973,19 @@ def main(argv: list | None = None) -> int:
     ap.add_argument("--skip-web", action="store_true",
                     help="跳过前端产物与桌面壳构建（发行包自带预编译壳时无需此参数；"
                          "仅无头 service 场景使用）")
+    ap.add_argument("--no-download-node", action="store_true",
+                    help="Do not auto-download Node.js when missing "
+                         "(use an existing Node.js or xccv/webapp/dist)")
+    ap.add_argument("--node-mirror", default=os.environ.get("XCCV_NODE_MIRROR", ""),
+                    help="Base URL of a Node.js dist mirror "
+                         "(e.g. https://npmmirror.com/mirrors/node)")
+    ap.add_argument("--install-rust", action="store_true",
+                    help="Install Rust via rustup without asking when cargo is missing")
+    ap.add_argument("--no-install-rust", action="store_true",
+                    help="Never ask/install Rust; fail with guidance when cargo is missing")
     args = ap.parse_args(argv)
+    if args.install_rust and args.no_install_rust:
+        ap.error("--install-rust and --no-install-rust are mutually exclusive")
 
     # 防御性清洗：命令行展开可能让尾反斜杠转义闭引号（如 --root "E:\dir\"），
     # 路径里带入 " 或以 \ 结尾——去引号、去尾反斜杠后再解析
@@ -597,7 +993,7 @@ def main(argv: list | None = None) -> int:
     if not (root / "requirements.txt").is_file():
         _fail("仓库根定位失败", [
             f"{root} 下没有 requirements.txt",
-            "请在仓库根目录运行 install.bat，或用 --root 指定仓库根",
+            f"请在仓库根目录运行 {_INSTALL_ENTRY}，或用 --root 指定仓库根",
         ])
     print("=" * 62)
     print("XCcv 一键环境安装")
@@ -605,6 +1001,7 @@ def main(argv: list | None = None) -> int:
     print(f"宿主解释器：{sys.executable}")
     print(f"版本矩阵：torch=={args.torch} torchvision=={args.torchvision}"
           "（ultralytics 8.4.7 约束 torch<2.10）")
+    print(f"构建工具：Node.js v{NODE_VERSION}（缺则自动下载）/ pnpm@{PNPM_VERSION}")
     print("=" * 62)
 
     check_host_python()
@@ -640,17 +1037,21 @@ def main(argv: list | None = None) -> int:
     if not args.skip_web:
         # 预编译壳齐全（发行包形态）即零动作；源码克隆（exe 不入库）一键构建：
         # 前端产物 → cargo 工作区构建，全部平台壳开箱即用。
-        ensure_shell_exes(root, skip=args.skip_web)
+        rust_mode = ("yes" if args.install_rust
+                     else "no" if args.no_install_rust else "ask")
+        ensure_shell_exes(root, skip=args.skip_web, rust_mode=rust_mode,
+                          allow_node_download=not args.no_download_node,
+                          node_mirror=args.node_mirror)
     elif not (root / "xccv" / "webapp" / "src-tauri" / "target" / "release"
-              / "XCcv.exe").is_file():
+              / ("XCcv.exe" if IS_WINDOWS else "XCcv")).is_file():
         print("[warn] 已跳过前端与桌面壳构建且预编译壳缺失："
               "桌面平台将无法启动（仅无头 service 可用）。")
     if not args.skip_check:
         verify_runtime_chain(venv_py, root)
         run_env_check(root)
     print()
-    print("全部完成：双击 run_main.bat 打开主界面；权重可按需运行")
-    print("  python tools\\download_weights.py --list   查看并补齐。")
+    print(f"全部完成：运行 {_RUN_ENTRY} 打开主界面；权重可按需运行")
+    print(f"  python tools{_TOOLS_SEP}download_weights.py --list   查看并补齐。")
     return 0
 
 

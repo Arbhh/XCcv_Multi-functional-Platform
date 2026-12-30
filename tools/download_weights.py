@@ -68,6 +68,10 @@ def _notify_of(state: dict):
     return lambda t, f: _cli_notify(state, t, f)
 
 
+def _mark_failed(state: dict) -> None:
+    state["_failed"] = int(state.get("_failed", 0)) + 1
+
+
 def family_yolo(notify_state: dict, fetcher=None) -> int:
     """YOLO 预训练：复用 ensure_pretrained_weight（落位/多源/SHA-256 同口径）。"""
     print("YOLO 预训练（ultralytics 官方资产 + 镜像；"
@@ -79,8 +83,9 @@ def family_yolo(notify_state: dict, fetcher=None) -> int:
                 name, notify=_notify_of(notify_state), fetcher=fetcher)
             print(f"    就绪 {name} -> {path}")
             done += 1
-        except RuntimeError as exc:
+        except Exception as exc:  # noqa: BLE001  单权重失败不中断整族
             print(f"    [失败] {exc}")
+            _mark_failed(notify_state)
     return done
 
 
@@ -94,8 +99,9 @@ def family_sam(notify_state: dict, fetcher=None) -> int:
             download_generic(e.key, e.dest, e.urls, e.min_bytes, e.check_head,
                              notify_state, fetcher)
             done += 1
-        except RuntimeError as exc:
+        except Exception as exc:  # noqa: BLE001  单权重失败不中断整族
             print(f"    [失败] {exc}")
+            _mark_failed(notify_state)
     return done
 
 
@@ -109,8 +115,9 @@ def family_dino(notify_state: dict, fetcher=None) -> int:
         download_generic(e.key, e.dest, e.urls, e.min_bytes, e.check_head,
                          notify_state, fetcher)
         done += 1
-    except RuntimeError as exc:
+    except Exception as exc:  # noqa: BLE001  单权重失败不中断整族
         print(f"    [失败] {exc}")
+        _mark_failed(notify_state)
     # DINOv2：HF 快照下载（镜像口径在共享层：HF_ENDPOINT 未设时缺省 hf-mirror）
     hf_entry = dino_entries()[1]
     print(f"    下载 {hf_entry.key}（HuggingFace 快照；国内网络镜像口径见"
@@ -122,6 +129,7 @@ def family_dino(notify_state: dict, fetcher=None) -> int:
               " HF_ENDPOINT=https://hf-mirror.com（缺省已启用）后重试，"
               "或手动从官方页下载模型目录放入：")
         print(f"      {hf_local_dir()}")
+        _mark_failed(notify_state)
     return done
 
 
@@ -134,6 +142,7 @@ def family_rcnn(notify_state: dict, fetcher=None) -> int:
     except ImportError:
         print("    [失败] 未安装 torch/torchvision：请先运行 install.bat "
               "或手动安装依赖后重试")
+        _mark_failed(notify_state)
         return 0
     print(f"  许可/来源：{entries_for('rcnn')[0].license}")
     print(f"    torchvision 权重缓存目录：torch.hub（TORCH_HOME 重定向到随包"
@@ -149,8 +158,9 @@ def family_rcnn(notify_state: dict, fetcher=None) -> int:
             download_generic(e.key or e.label, e.dest, urls, e.min_bytes,
                              e.check_head, notify_state, fetcher)
             done += 1
-        except RuntimeError as exc:
+        except Exception as exc:  # noqa: BLE001  单权重失败不中断整族
             print(f"    [失败] {exc}")
+            _mark_failed(notify_state)
     slim = WEIGHTS_DIR / "maskrcnn18_slim_init.pt"
     if slim.is_file():
         print("    已就绪（跳过）：maskrcnn18_slim_init.pt")
@@ -229,7 +239,11 @@ def main(argv: list | None = None) -> int:
         done = FAMILY_FUNCS[fam](state)
         print(f"族 {fam}：{done} 项就绪")
     print("=" * 62)
-    print("处理结束：缺失项按上方指引重试或手动下载放入对应目录。")
+    failed = int(state.get("_failed", 0))
+    if failed:
+        print(f"处理结束：有 {failed} 项失败，缺失项按上方指引重试或手动下载放入对应目录。")
+        return 1
+    print("处理结束：全部就绪。")
     return 0
 
 

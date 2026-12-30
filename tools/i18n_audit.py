@@ -4,7 +4,7 @@
 - A 类：tr() 站点键不在 i18n_en.TABLE —— 英文模式将回退中文；
 - B 类：未包 tr() 的中文裸字面量（按出现频次排序）——英文模式必然漏翻；
 - C 类：TABLE 中从未被任何站点引用的键（增量清理线索）；
-- D 类（G2 收口）：AST 直读 i18n_en.py 的 TABLE 字面量——import 后的
+- D 类：AST 直读 i18n_en.py 的 TABLE 字面量——import 后的
   dict 已把重复键静默合并（结构性不可见）；同键异译冲突即失败。
 
 阻断口径：冲突键 > 0、或 未包裹中文串 / A 类总量超过冻结基线
@@ -106,7 +106,7 @@ def audit() -> dict:
 
 
 def table_conflicts() -> dict:
-    """G2 收口：AST 直读 i18n_en.py 全部 Dict 字面量的中文字符串键。
+    """AST 直读 i18n_en.py 全部 Dict 字面量的中文字符串键。
 
     import 后的 dict 会把重复键静默合并（后值覆盖前值），结构性不可见；
     AST 直读可还原：同键异译 = 冲突（阻断），同键同译 = 冗余（单列）。
@@ -291,6 +291,12 @@ def main() -> int:
                        "a_total": a_total},
                       fh, ensure_ascii=False, indent=1)
         print("baseline ->", baseline_path)
+        # 更新基线后同样按新基线评估门禁（不再跳过后续基线阻断项）
+        try:
+            with open(baseline_path, "r", encoding="utf-8") as fh:
+                base = json.load(fh)
+        except (OSError, ValueError):
+            base = None
     elif os.path.isfile(baseline_path):
         try:
             with open(baseline_path, "r", encoding="utf-8") as fh:
@@ -362,7 +368,10 @@ def main() -> int:
     # ---- D 类：i18n_en.py 字面量直读 + 阻断门 ----
     d = table_conflicts()
     if d.get("error"):
+        # fail-closed：词表/AST 直读失败必须红——静默放行（旧缺陷）会让
+        # 阻断门在该路径下形同虚设
         print("D 类 AST 直读失败:", d["error"])
+        violations.append(f"D 类 AST 直读失败（fail-closed）：{d['error']}")
     else:
         print("D 类 TABLE 字面量同键异译冲突:", len(d["conflicts"]),
               "  同键同译冗余:", len(d["dup_same"]))
@@ -378,12 +387,12 @@ def main() -> int:
             if a_total > base.get("a_total", 0):
                 violations.append(
                     f"A 类 tr() 缺 TABLE 键 {a_total} > 基线 {base.get('a_total', 0)}")
-        if violations:
-            print("== i18n 阻断门：FAIL ==")
-            for v in violations:
-                print("   x", v)
-            return 1
-        print("== i18n 阻断门：OK ==")
+    if violations:
+        print("== i18n 阻断门：FAIL ==")
+        for v in violations:
+            print("   x", v)
+        return 1
+    print("== i18n 阻断门：OK ==")
     return 0
 
 

@@ -55,22 +55,20 @@ _SERVICE_SIGS = ("xccv.service.main", "XCcv推理服务.exe")
 def _python_procs() -> dict[int, tuple[str, int]]:
     """枚举当前 python/pythonw 进程：pid → (命令行, 父进程 pid)。"""
     try:
-        raw = subprocess.run(
-            ["wmic", "process", "where", "name='python.exe' or name='pythonw.exe'",
-             "get", "ProcessId,ParentProcessId,CommandLine", "/format:csv"],
-            capture_output=True, timeout=30, check=False).stdout
-    except Exception:  # noqa: BLE001 - wmic 不可用按无进程表处理
+        import psutil
+    except Exception:  # noqa: BLE001 - psutil 不可用按无进程表处理
         return {}
-    # 命令行可含非 UTF-8 字节（GBK 路径等）：宽解码，仅取 ASCII pid 与可读性
-    out = (raw or b"").decode("utf-8", "replace")
     procs: dict[int, tuple[str, int]] = {}
-    for line in out.splitlines():
-        parts = line.strip().split(",")
-        # CSV 列按字母序：Node,CommandLine,ParentProcessId,ProcessId；
-        # CommandLine 自身可含逗号，从右取 pid、次右取父 pid
-        if len(parts) < 4 or not parts[-1].isdigit() or not parts[-2].isdigit():
-            continue
-        procs[int(parts[-1])] = (",".join(parts[1:-2]), int(parts[-2]))
+    try:
+        for proc in psutil.process_iter(["pid", "ppid", "name", "cmdline"]):
+            info = proc.info
+            name = (info.get("name") or "").lower()
+            if not name.startswith("python"):
+                continue
+            cmdline = " ".join(info.get("cmdline") or [])
+            procs[int(info["pid"])] = (cmdline, int(info.get("ppid") or 0))
+    except Exception:  # noqa: BLE001 - 枚举失败按无进程表处理
+        return {}
     return procs
 
 
@@ -79,18 +77,13 @@ def _is_service_proc(cmdline: str) -> bool:
 
 
 def _pid_alive(pid: int) -> bool:
-    """tasklist 单查任意进程是否存活（覆盖非 python 父进程，如打包态部署平台 exe）。"""
+    """查询任意进程是否存活（覆盖非 python 父进程，如打包态部署平台 exe）。"""
     try:
-        raw = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"],
-                             capture_output=True, timeout=15, check=False).stdout
-    except Exception:  # noqa: BLE001 - tasklist 探测失败按已退出处理
+        import psutil
+
+        return psutil.pid_exists(int(pid))
+    except Exception:  # noqa: BLE001 - 探测失败按已退出处理
         return False
-    out = (raw or b"").decode("utf-8", "replace")
-    for line in out.splitlines():
-        tokens = line.split()
-        if len(tokens) >= 2 and tokens[1] == str(pid):
-            return True
-    return False
 
 
 def _report_leaks(before: dict[int, tuple[str, int]]) -> None:
@@ -103,7 +96,7 @@ def _report_leaks(before: dict[int, tuple[str, int]]) -> None:
     """
     after = _python_procs()
     if not before or not after:
-        print("leak-guard: python 进程枚举不可用（wmic 缺失），本次跳过")
+        print("leak-guard: python 进程枚举不可用（psutil 缺失），本次跳过")
         return
     known = set(before) | set(after)
     cand: dict[int, tuple[str, int, str]] = {}

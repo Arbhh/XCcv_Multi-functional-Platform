@@ -1,15 +1,29 @@
-"""启动环境诊断（中文）：按 run_*.bat 的优先级逐个检查候选解释器。
+"""启动环境诊断：按启动脚本的优先级逐个检查候选解释器。
 
-优先级：XCCV_PY 环境变量 → python_path.txt → PATH 的 python → py -3
+优先级：XCCV_PY 环境变量 → python_path.txt → PATH 的 python → py -3（Windows）
         → 本目录 venv/.venv（可选兜底）
 注意：本目录 venv 只是最后兜底，不要求存在。
 """
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+try:   # 平台壳数单一来源（xccv.launcher.SHELL_KEYS）
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from xccv.launcher import SHELL_KEYS as _SHELL_KEYS
+    _SHELL_TOTAL = len(_SHELL_KEYS)
+except Exception:  # noqa: BLE001  兜底独立运行场景
+    _SHELL_TOTAL = 10
+IS_WINDOWS = os.name == "nt"
+_VENV_PY = Path("Scripts") / "python.exe" if IS_WINDOWS else Path("bin") / "python"
+_INSTALL_SCRIPT = "install.bat" if IS_WINDOWS else "bash install.sh"
+_RUN_SCRIPT = "run_main.bat" if IS_WINDOWS else "./run_main.sh"
+_SET_ENV = "set XCCV_PY=" if IS_WINDOWS else "export XCCV_PY="
+_SHELL_DIR = "xccv\\webapp\\src-tauri" if IS_WINDOWS else "xccv/webapp/src-tauri"
 cfg_file = ROOT / "python_path.txt"
 cfg_value = ""
 if cfg_file.is_file():
@@ -23,9 +37,12 @@ CANDIDATES = [
     ("XCCV_PY 环境变量", os.environ.get("XCCV_PY") or "", []),
     ("python_path.txt", cfg_value, []),
     ("PATH 中的 python", shutil.which("python") or "", []),
-    ("py 启动器（-3）", shutil.which("py") or "", ["-3"]),
-    ("本目录 venv（可选）", str(ROOT / "venv" / "Scripts" / "python.exe"), []),
-    ("本目录 .venv（可选）", str(ROOT / ".venv" / "Scripts" / "python.exe"), []),
+]
+if IS_WINDOWS:
+    CANDIDATES.append(("py 启动器（-3）", shutil.which("py") or "", ["-3"]))
+CANDIDATES += [
+    ("本目录 venv（可选）", str(ROOT / "venv" / _VENV_PY), []),
+    ("本目录 .venv（可选）", str(ROOT / ".venv" / _VENV_PY), []),
 ]
 
 print("=" * 62)
@@ -74,18 +91,29 @@ if not dist_index.is_file():
     if legacy.is_file():
         dist_index = legacy   # 旧发行包根级布局兼容（web_index_path 同口径）
 shell_releases = ROOT / "xccv" / "webapp" / "src-tauri" / "target" / "release"
-shell_count = len(list(shell_releases.glob("XCcv*.exe"))) if shell_releases.is_dir() else 0
+if IS_WINDOWS:
+    shell_count = len([
+        p for p in shell_releases.glob("XCcv*.exe")
+        if p.stem in _SHELL_KEYS.values()
+    ]) if shell_releases.is_dir() else 0
+    shell_total = _SHELL_TOTAL
+else:
+    shell_count = len([
+        p for p in shell_releases.glob("XCcv*")
+        if p.is_file() and p.suffix == "" and p.stem in _SHELL_KEYS.values()
+    ]) if shell_releases.is_dir() else 0
+    shell_total = _SHELL_TOTAL
 if dist_index.is_file():
     print(f"[可用]   Web 构建产物: {dist_index}")
-elif shell_count >= 10:
+elif shell_count >= shell_total:
     print("[可选]   Web 构建产物未构建：预编译壳已内嵌前端产物，不影响使用"
           "（源码构建桌面壳时才需要）。")
 else:
-    print("[缺失]   Web 构建产物: xccv\\webapp\\dist\\index.html，且预编译壳"
-          f"缺失（{shell_count}/10）。")
+    print(f"[缺失]   Web 构建产物: {dist_index}，且预编译壳"
+          f"缺失（{shell_count}/{shell_total}）。")
     print("         主界面/训练/测试/模型工具等桌面平台无法启动。")
-    print("         请重跑 install.bat（检测到缺壳会自动一键构建：前端 + cargo），"
-          "或在 xccv\\webapp\\src-tauri 目录执行")
+    print(f"         请重跑 {_INSTALL_SCRIPT}（检测到缺壳会自动一键构建：前端 + cargo），"
+          f"或在 {_SHELL_DIR} 目录执行")
     print("         cargo build --release --workspace --features custom-protocol"
           "（需 Node 与 Rust 工具链）。")
     dist_ok = False
@@ -93,7 +121,7 @@ else:
 print("-" * 62)
 if ok and dist_ok:
     print(f"结论：将使用「{ok[0]}」-> {ok[1]}")
-    print("      run_*.bat 会自动选中它，可直接双击启动。")
+    print(f"      启动脚本会自动选中它，可直接运行 {_RUN_SCRIPT}。")
 elif ok and not dist_ok:
     print(f"结论：解释器可用（「{ok[0]}」-> {ok[1]}），但桌面壳与前端产物缺失，"
           "桌面平台无法启动；请先执行上方指引完成安装/构建。")
@@ -101,11 +129,13 @@ else:
     print("结论：没有找到可用的解释器（需要 torch 与项目依赖）。")
     print("      任选一种方式指定：")
     print("        1. 在本目录新建 python_path.txt，写入一行完整路径，例如：")
-    print("             C:\\Python311\\python.exe")
+    print("             C:\\Python311\\python.exe" if IS_WINDOWS
+          else "             /usr/bin/python3.11")
     print("        2. 启动前设置环境变量：")
-    print("             set XCCV_PY=C:\\Python311\\python.exe")
+    print(f"             {_SET_ENV}C:\\Python311\\python.exe" if IS_WINDOWS
+          else f"             {_SET_ENV}/usr/bin/python3.11")
     print("        3. 或给某个 Python 3.11 安装依赖后使用：")
-    print("             <python.exe> -m pip install -r requirements.txt")
+    print("             <python> -m pip install -r requirements.txt")
 print("=" * 62)
 raise SystemExit(0 if (ok and dist_ok) else 1)
 
