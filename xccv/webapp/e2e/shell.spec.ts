@@ -1,7 +1,7 @@
 ﻿import { test, expect, type Page } from '@playwright/test'
 
 async function openStandard(page: Page) {
-  // 二十轮主界面重做后卡片墙已删：平台页直接经 ?route= 锚定进入
+  // 主界面重做后卡片墙已删：平台页直接经 ?route= 锚定进入
   await page.goto('/?bridge=mock&route=testing')
   await expect(page.getByTestId('params-panel')).toBeVisible()
 }
@@ -59,7 +59,7 @@ test('本地桥不可达时给出启动指引且首页可用', async ({ page }) 
   })
   page.on('pageerror', (e) => errors.push(String(e)))
   await page.goto('/')
-  // 二十轮主界面（对齐 Qt）：侧栏导航 7 项 + AI 页 4 平台卡
+  // 主界面（对齐 Qt）：侧栏导航 7 项 + AI 页 4 平台卡
   await expect(page.locator('.home-shell')).toHaveCount(1)
   await expect(page.locator('.home-nav .home-nav-btn')).toHaveCount(4)
   await expect(page.locator('.home-nav-foot .home-nav-btn')).toHaveCount(3)

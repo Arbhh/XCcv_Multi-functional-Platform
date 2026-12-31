@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 
-/** 打开训练平台：二十轮主界面重做后卡片墙已删，直接 ?route= 锚定进入。 */
+/** 打开训练平台：主界面重做后卡片墙已删，直接 ?route= 锚定进入。 */
 async function openTraining(page: Page) {
   await page.goto('/?bridge=mock&route=training')
   await expect(page.getByTestId('project-card').first()).toBeVisible()

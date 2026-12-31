@@ -10,7 +10,7 @@ post（结果行构建）/ serialize（响应编码，含渲染 imencode）/ tot
     resp.headers["X-XCcv-Timing"] = timer.header()
 
 cfg.timing_enabled=False 时端点直接不挂 header（计时对象本身开销 <1µs/段，
-可忽略）。CPU 基线与【G】GPU 基线共用同一分段口径（runs/perf_baseline_v06.py）。
+可忽略）。CPU 基线与【G】GPU 基线共用同一分段口径。
 """
 
 import time

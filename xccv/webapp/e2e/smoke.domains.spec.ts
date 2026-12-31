@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 
-// 冒烟 2：主界面 1:1 对齐 Qt HomeWindow（二十轮重做后卡片墙已删除）。
+// 冒烟 2：主界面 1:1 对齐 Qt HomeWindow（重做后卡片墙已删除）。
 // 左侧导航（AI平台/传统平台/流程图/部署平台）+ 底部系统区（设置/使用文档/关于）
 // + 顶栏（品牌/页标题/搜索/服务胶囊）+ AI 页（Hero + 最近项目 + 2×2 平台卡）。
 test('主界面形态对齐 Qt', async ({ page }) => {
