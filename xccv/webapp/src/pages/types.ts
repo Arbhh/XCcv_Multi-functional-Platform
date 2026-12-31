@@ -11,6 +11,6 @@ export interface DomainMeta {
   /** 开放后进入的页面路由段（未开放为空） */
   route?: string
   /** 宿主主界面分发键（launcher 平台键；主界面=分发枢纽，点击拉起
-   *  既有平台独立进程——未 Web 化的平台照常可用，十九轮用户裁决） */
+   *  既有平台独立进程——未 Web 化的平台照常可用） */
   launchKey?: string
 }
