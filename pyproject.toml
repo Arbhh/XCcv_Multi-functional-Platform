@@ -51,7 +51,7 @@ torch = [
   "anomalib==2.8.0",
   "transformers==5.23.0",
   "torch-pruning==1.6.1",
-  "onnx==1.23.2",
+  "onnx==1.24.0",
 ]
 web = [
   "fastapi==0.168.0",
