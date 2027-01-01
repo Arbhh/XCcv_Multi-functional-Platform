@@ -58,7 +58,7 @@ requests==2.34.2
 
 # 本地推理服务与缺陷样本合成 Web 服务
 # （websockets：uvicorn 的 WebSocket 协议实现，桌面壳回环桥必需；测试亦作客户端）
-fastapi==0.168.0
+fastapi==0.170.1
 uvicorn==0.56.0
 websockets==17.1
 pydantic==2.13.5
